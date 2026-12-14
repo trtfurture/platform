@@ -1,7 +1,7 @@
 <article class="school-card{% if not school.cover_path %} school-card-text-only{% endif %}">
   {% if school.cover_path %}
   <a class="school-card-image" href="/school/{{ school.slug }}">
-    <img src="{{ school.cover_path }}" alt="Photograph of {{ school.name }}" loading="lazy" onerror="const card=this.closest('.school-card');card.classList.add('school-card-text-only');this.closest('.school-card-image').remove();const credit=card.querySelector('.photo-credit-card');if(credit)credit.remove();">
+    <img src="{{ school.cover_path }}" alt="{{ school.name }} campus photograph in {{ school.town or school.county or 'Kenya' }}, Kenya" loading="lazy" onerror="const card=this.closest('.school-card');card.classList.add('school-card-text-only');this.closest('.school-card-image').remove();const credit=card.querySelector('.photo-credit-card');if(credit)credit.remove();">
     <span class="card-category">{{ ('University' if school.category == 'university' else ('College / TVET' if school.category == 'college' else (school.levels or 'School'))) }}</span>
   </a>
   {% set cardCredit=photoAttribution(school.cover_path) %}{% if cardCredit %}<div class="photo-credit photo-credit-card">Photo: <a href="{{ cardCredit.source }}" target="_blank" rel="noopener">{{ cardCredit.author }}</a> · <a href="{{ cardCredit.licenseUrl }}" target="_blank" rel="noopener">{{ cardCredit.licenseLabel }}</a></div>{% endif %}

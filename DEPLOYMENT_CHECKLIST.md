@@ -3,7 +3,7 @@
 - [ ] Replace the code in the existing GitHub repository and push to the connected branch.
 - [ ] Confirm the service is on a paid plan that supports its `/var/data` persistent disk; the original Render spec uses Starter + a 1 GB disk. Free Render services cannot retain SQLite/uploads across spin-down or redeploy.
 - [ ] Confirm Python runtime, `pip install -r requirements.txt`, and `gunicorn app:app --workers 1 --threads 8 --timeout 120`.
-- [ ] Supply only `ADMIN_USERNAME` and `ADMIN_PASSWORD` as application credentials.
+- [ ] Supply `ADMIN_USERNAME` and `ADMIN_PASSWORD`; set `CANONICAL_SITE_URL=https://kenyanschools.co.ke` (also declared in `render.yaml`).
 - [ ] Wait for `/healthz` to report `ok: true`.
 - [ ] Verify Private schools, Public schools, Colleges & TVET, and Universities separately.
 - [ ] Test county and directory filters.
@@ -15,8 +15,8 @@
 - [ ] Test parent enquiry, campus accommodation submission and school-portal sales enquiry.
 - [ ] Sign in to `/admin/login`; test moderation, trust status, VIP/VVIP controls and renewal.
 - [ ] Download an admin SQLite backup and confirm audit/error information.
-- [ ] Check `/sitemap.xml`, `/robots.txt`, PWA manifest and offline fallback.
-- [ ] Confirm canonical links, sitemap and QR destinations use the Render hostname; after the custom domain is connected, confirm they use that domain automatically.
+- [ ] Check `/sitemap.xml`, `/robots.txt`, `/map`, PWA manifest and offline fallback. Confirm thin filtered pages are `noindex` and omitted from the sitemap.
+- [ ] Confirm `http://`, `www`, and the Render hostname redirect to `https://kenyanschools.co.ke`; canonical tags, sitemap, Open Graph URLs and QR destinations must use only the custom domain.
 
 - [ ] After deploying the referral update, open `/invite-and-earn`, register a test partner with a test mobile number and save the one-time private dashboard URL. Test a referral in a separate browser/device using the generated `/r/<code>` link.
 - [ ] Submit a test school through `/advertise`, request VIP/VVIP, confirm that the admin payment record is linked to the correct referral, and test the manual payment status flow using a clearly identified test record. Do not pay a real reward during testing.

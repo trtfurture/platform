@@ -16,8 +16,12 @@
   <meta property="og:title" content="{{ metaTitle }}">
   <meta property="og:description" content="{{ metaDescription }}">
   <meta property="og:url" content="{{ canonical }}">
-  <meta property="og:image" content="{{ pageImage }}">
+  {% if pageImage %}<meta property="og:image" content="{{ pageImage }}">
+  <meta property="og:image:alt" content="{{ pageImageAlt or 'Kenya Schools education directory' }}">{% endif %}
+  <meta property="og:locale" content="en_KE">
   <meta name="twitter:card" content="summary_large_image">
+  {% if pageImage %}<meta name="twitter:image" content="{{ pageImage }}">
+  <meta name="twitter:image:alt" content="{{ pageImageAlt or 'Kenya Schools education directory' }}">{% endif %}
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/images/schools-icon-192.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,6 +29,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="preconnect" href="https://upload.wikimedia.org">
   <link rel="preload" as="image" href="https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/University_of_Nairobi_Entrance.jpg/1280px-University_of_Nairobi_Entrance.jpg">
+  {% if includeLeaflet %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">{% endif %}
   <link rel="stylesheet" href="/css/site.css">
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
 </head>

@@ -5,7 +5,7 @@
     <div class="hero-scrim"></div>
     <div class="container hero-content">
       <div class="eyebrow light">KENYA'S EDUCATION DISCOVERY PLATFORM</div>
-      <h1>Find the right place<br>to <em>learn and grow.</em></h1>
+      <h1>Find schools in Kenya.<br><em>Find your next step.</em></h1>
       <p class="hero-lede">Explore schools, colleges and universities. Compare what matters and connect with the institutions that fit your next step.</p>
       <form class="hero-search-form" action="/schools" method="get">
         <label class="search-field"><span class="search-field-label">What are you looking for?</span><input type="search" name="q" placeholder="Try boarding schools, nursing, Ruiru..." aria-label="Search by institution, course or location"></label>
@@ -13,7 +13,7 @@
         <button class="button button-primary" type="submit">Find institutions</button>
       </form>
       <div class="search-hint">Search by school name, education level, course or town. Choose a county only when you want to narrow the results.</div>
-      <div class="hero-shortcuts"><span class="popular-label">Popular searches</span><a href="/schools?category=school&amp;accommodation=Boarding">Boarding schools</a><a href="/schools?category=school&amp;ownership=Private">Private schools</a><a href="/schools?category=school&amp;ownership=Public">Public schools</a><a href="/directory/college">Colleges &amp; TVET</a><a href="/directory/university">Universities</a><a href="/schools-in-nairobi">Nairobi institutions</a></div>
+      <div class="hero-shortcuts"><span class="popular-label">Popular searches</span><a href="/schools?category=school&amp;accommodation=Boarding">Boarding schools</a><a href="/schools?category=school&amp;ownership=Private">Private schools</a><a href="/schools?category=school&amp;ownership=Public">Public schools</a><a href="/directory/college">Colleges &amp; TVET</a><a href="/directory/university">Universities</a><a href="/schools-in-nairobi">Nairobi schools</a><a href="/map">Schools on the map</a></div>
     </div>
     <div class="hero-note"><span>01</span> DISCOVER WITH CONFIDENCE <small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
   </section>
@@ -25,6 +25,8 @@
     <div><span class="guide-number">02</span><div><strong>Narrow by county</strong><small>County is optional. Leave “Nationwide · all counties” selected to search everywhere.</small></div></div>
     <div><span class="guide-number">03</span><div><strong>Open a profile</strong><small>Check details, contact the institution and share feedback.</small></div></div>
   </section>
+
+  <section class="container map-discovery-strip"><div><div class="eyebrow">FIND BY LOCATION</div><h2>Explore schools across Kenya.</h2><p>Browse institution profiles by county, then use the school map to see locations with confirmed coordinates.</p></div><a class="button button-outline" href="/map">Open school map</a></section>
 
   {% if photo_featured|length %}
   <section class="container section photo-first-section">
