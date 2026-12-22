@@ -135,12 +135,3 @@ Record a baseline before making SEO changes. In Search Console, verify the domai
 - Segment performance by device and country; review weekly for the first month and monthly thereafter.
 
 Search-volume status: **not independently measured in this document**. The supplied Google related-search phrases are included as observed query ideas; all other phrases are a target/expansion list to validate in Search Console and Keyword Planner.
-
-
-## 12. Swahili discovery
-
-Use natural Swahili language on `/shule-za-kenya` and populated `/shule-za-{county}` pages. Initial phrase families include: shule za Kenya; orodha ya shule Kenya; shule za msingi Kenya; shule za sekondari Kenya; shule za umma; shule za binafsi; shule za bweni; shule katika Nairobi; shule katika Kiambu; shule karibu na [mji]. Do not claim primary/junior coverage on a county page unless records of those levels actually exist. Keep Swahili descriptions helpful and concise; do not repeat keyword lists as page copy.
-
-## 13. County map discovery
-
-The `/map` landing page is intended for: ramani ya shule Kenya; shule kwa kaunti; shule zilizo karibu; school map Kenya; schools by county Kenya; schools in [county] map. County-seat reference markers are approximate discovery aids, not school pins. Only stored school latitude/longitude fields count as submitted campus coordinates. Never use an approximate county marker as a school's exact location, in directions, or as an institution's `GeoCoordinates` schema.

@@ -1,0 +1,86 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main>
+  <section class="hero-search">
+    <div class="hero-scrim"></div>
+    <div class="container hero-content">
+      <div class="eyebrow light">KENYA'S EDUCATION DISCOVERY PLATFORM</div>
+      <h1>Find schools in Kenya.<br><em>Find your next step.</em></h1>
+      <p class="hero-lede">Explore schools, colleges and universities. Compare what matters and connect with the institutions that fit your next step.</p>
+      <form class="hero-search-form" action="/schools" method="get">
+        <label class="search-field"><span class="search-field-label">What are you looking for?</span><input type="search" name="q" placeholder="Try boarding schools, nursing, Ruiru..." aria-label="Search by institution, course or location"></label>
+        <label class="search-select"><span>Where? (optional)</span><select name="county" aria-label="Choose a county, or search nationwide"><option value="">Nationwide · all counties</option>{% for county in counties %}<option value="{{ county }}">{{ county }}</option>{% endfor %}</select></label>
+        <button class="button button-primary" type="submit">Find institutions</button>
+      </form>
+      <div class="search-hint">Search by school name, education level, course or town. Choose a county only when you want to narrow the results.</div>
+      <div class="hero-shortcuts"><span class="popular-label">Popular searches</span><a href="/schools?category=school&amp;accommodation=Boarding">Boarding schools</a><a href="/schools?category=school&amp;ownership=Private">Private schools</a><a href="/schools?category=school&amp;ownership=Public">Public schools</a><a href="/directory/college">Colleges &amp; TVET</a><a href="/directory/university">Universities</a><a href="/schools-in-nairobi">Nairobi schools</a><a href="/map">Schools on the map</a></div>
+    </div>
+    <div class="hero-note"><span>01</span> DISCOVER WITH CONFIDENCE <small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
+  </section>
+
+
+
+  <section class="container search-guide-strip" aria-label="How to search">
+    <div><span class="guide-number">01</span><div><strong>Start with a name or course</strong><small>Type a school, subject, programme or town.</small></div></div>
+    <div><span class="guide-number">02</span><div><strong>Narrow by county</strong><small>County is optional. Leave “Nationwide · all counties” selected to search everywhere.</small></div></div>
+    <div><span class="guide-number">03</span><div><strong>Open a profile</strong><small>Check details, contact the institution and share feedback.</small></div></div>
+  </section>
+
+  <section class="container map-discovery-strip"><div><div class="eyebrow">FIND BY LOCATION</div><h2>Explore schools across Kenya.</h2><p>Browse institution profiles by county, then use the school map to see locations with confirmed coordinates.</p></div><a class="button button-outline" href="/map">Open school map</a></section>
+
+  {% if photo_featured|length %}
+  <section class="container section photo-first-section">
+    <div class="section-heading"><div><div class="eyebrow">REAL CAMPUS PHOTOGRAPHS</div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
+    <div class="school-grid photo-first-grid">{% for school in photo_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div>
+  </section>
+  {% endif %}
+
+  {% if vvip|length %}
+  <section class="featured-ribbon"><div class="container ribbon-inner"><div><span class="eyebrow light">FEATURED SPOTLIGHT</span><h2>Institutions worth discovering.</h2></div><div class="ribbon-logos">{% for school in vvip %}<a href="/school/{{ school.slug }}"><span class="promo-badge vvip">VVIP</span><strong>{{ school.name }}</strong><small>{{ join_nonempty([school.town, school.county]) }}</small></a>{% endfor %}</div></div></section>
+  {% endif %}
+
+  {% if countyDirectory|length %}
+  <section class="container section county-browse-section">
+    <div class="section-heading"><div><div class="eyebrow">SCHOOLS BY COUNTY</div><h2>Browse the Kenyan school directory by county.</h2><p>Open a county directory to explore published school profiles, locations and available details.</p></div><a href="/map" class="text-link">Explore the map</a></div>
+    <nav class="county-browse-grid" aria-label="Browse schools by county">
+      {% for item in countyDirectory %}<a href="/schools-in-{{ item.slug }}"><strong>{{ item.name }}</strong><span>{{ item.count }} school profile{{ '' if item.count==1 else 's' }}</span></a>{% endfor %}
+    </nav>
+    <p class="county-browse-swahili"><a href="/shule-za-kenya">Tafuta shule kwa Kiswahili · Shule za Kenya</a></p>
+  </section>
+  {% endif %}
+
+  <section class="container section category-section">
+    <div class="section-heading"><div><div class="eyebrow">EXPLORE EDUCATION</div><h2>Where are you headed?</h2><p>Choose the type of institution you want to explore.</p></div><a href="/schools" class="text-link">Browse everything</a></div>
+    <div class="category-grid">
+      <a class="category-button" href="/schools?category=school&amp;ownership=Private"><strong>Private schools</strong><small>Nursery, primary &amp; secondary</small></a>
+      <a class="category-button" href="/schools?category=school&amp;ownership=Public"><strong>Public schools</strong><small>Explore public institutions</small></a>
+      <a class="category-button" href="/directory/college"><strong>Colleges &amp; TVET</strong><small>Technical and professional training</small></a>
+      <a class="category-button" href="/directory/university"><strong>Universities</strong><small>Explore higher education</small></a>
+    </div>
+  </section>
+
+  {% if text_featured|length %}
+  <section class="container section text-directory-section">
+    <div class="section-heading"><div><div class="eyebrow">MORE IN THE DIRECTORY</div><h2>Schools and institutions by name.</h2><p>Explore schools and institutions by name, education level and location.</p></div><a href="/schools" class="text-link">Open full directory</a></div>
+    <div class="home-directory-list">
+      {% for school in text_featured %}
+      <article class="home-directory-row">
+        <div class="home-directory-copy"><h3><a href="/school/{{ school.slug }}">{{ school.name }}</a></h3><p>{{ join_nonempty([school.town, school.county]) or 'Kenya' }}{% if school.ownership %} · {{ school.ownership }}{% endif %}{% if school.category == 'college' %} · College / TVET{% elif school.category == 'university' %} · University{% else %} · School{% endif %}</p></div>
+        <a class="button button-outline home-directory-action" href="/school/{{ school.slug }}">View profile</a>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="container partner-section">
+    <div class="partner-panel"><div class="partner-symbol"><img src="/images/kenya-flag.svg" alt="Kenya" width="34" height="23"></div><div><div class="eyebrow light">FOR Kenya Schools & INSTITUTIONS</div><h2>Make your campus<br>easy to discover.</h2><p>Showcase your facilities, admissions information, photos and videos to people actively exploring education options.</p><a class="button button-light" href="/advertise">Advertise your institution</a></div></div>
+    <div class="portal-panel"><div class="eyebrow">YOUR DIGITAL FRONT DOOR</div><h2>Give your institution<br>a website of its own.</h2><p>Get a modern school website with a simple dashboard to manage news, admissions and campus information.</p><a class="button button-outline" href="/school-portal">Explore school portals</a><div class="portal-art"><div class="portal-window"><div class="portal-lines"></div><div class="portal-blocks"></div></div></div></div>
+  </section>
+
+  <section class="container section living-section">
+    <div class="living-copy"><div class="eyebrow">BEYOND THE CLASSROOM</div><h2>Find your place<br>around campus.</h2><p>Explore student accommodation, hostels and nearby services as the campus marketplace grows.</p><a class="button button-dark" href="/campus-living">Explore campus living</a></div>
+    <div class="living-card"><div class="living-photo"></div><div class="living-card-copy"><span class="promo-badge vip">CAMPUS LIVING</span><h3>Student stays & rentals</h3><p>Discover places to stay near colleges and universities.</p><a href="/campus-living" class="button button-outline">Explore listings</a></div></div>
+  </section>
+</main>
+{% include 'partials/footer.html' %}
