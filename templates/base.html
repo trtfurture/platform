@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0C1B2D">
+  <meta name="application-name" content="PataMahali">
+  <meta name="author" content="Toror Technology &amp; Innovations Ltd">
+  <meta name="publisher" content="Toror Technology &amp; Innovations Ltd">
+  <meta property="og:site_name" content="PataMahali"><meta property="og:locale" content="en_KE"><meta name="application-url" content="https://trorinovationstech.co.ke/">
+  <script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'Organization','name':'Toror Technology & Innovations Ltd','url':'https://trorinovationstech.co.ke/','brand':{'@type':'Brand','name':'PataMahali'},'makesOffer':{'@type':'Offer','itemOffered':{'@type':'Service','name':'PataMahali property marketplace','areaServed':{'@type':'Country','name':'Kenya'}}}}|tojson }}</script>
+  <meta name="description" content="{% block meta_description %}{{ site_settings.get('site_description', 'Find houses for rent, apartments, bedsitters, Airbnb-style stays, land and property for sale, shops and offices across Kenya on PataMahali.') }}{% endblock %}">
+  <link rel="manifest" href="{{ url_for('manifest') }}">
+  {% if site_settings.get('site_logo') %}<link rel="icon" href="{{ url_for('branding_media', filename=site_settings.get('site_logo')) }}">{% else %}<link rel="icon" href="{{ url_for('icon_svg') }}" type="image/svg+xml">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261222b') }}">
+  <title>{% block title %}{{ site_settings.get('site_name', 'PataMahali') }} Kenya | Property, Rentals & Accommodation{% endblock %}</title>
+  <style>:root{--brand:{{ site_settings.get('brand_primary','#102641') }};--accent:{{ site_settings.get('brand_accent','#C8A45D') }};}</style>
+  {% block head %}{% endblock %}
+</head>
+<body class="{{ 'landing-body' if request.endpoint == 'index' else ('admin-body' if (request.endpoint or '').startswith('admin_') else 'app-body') }}">
+  {% if request.endpoint != 'index' and not (request.endpoint or '').startswith('admin_') %}<div class="offline-banner" id="offlineBanner" hidden>You are offline. Saved details may be out of date. Confirm availability when connected.</div>{% endif %}
+  {% if request.endpoint != 'index' and not (request.endpoint or '').startswith('admin_') %}
+  <header class="site-header">
+    <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" data-menu-toggle><span></span><span></span><span></span></button>
+    <a class="brand" href="{{ url_for('index') }}" aria-label="{{ site_settings.get('site_name','PataMahali') }} home">
+      <span class="brand-mark">{% if site_settings.get('site_logo') %}<img src="{{ url_for('branding_media', filename=site_settings.get('site_logo')) }}" alt="" width="34" height="34">{% else %}<img src="{{ url_for('icon_svg') }}" alt="" width="30" height="30">{% endif %}</span>
+      <span class="brand-copy"><strong>{{ site_settings.get('site_name', 'PataMahali') }}</strong></span>
+    </a>
+    <div class="site-header-actions">
+      <button class="header-partner-cta header-more-toggle" type="button" data-more-toggle aria-expanded="false" aria-controls="headerMoreMenu">Partner &amp; more <span aria-hidden="true">⌄</span></button>
+      <div class="header-more-menu" id="headerMoreMenu" data-more-menu hidden>
+        <div class="header-more-kicker">FOR OWNERS &amp; VISITORS</div>
+        {% if current_user and current_user['role'] in ['owner','agent','host','business'] %}
+          <a class="header-menu-primary" href="{{ url_for('partner_dashboard') }}"><span>My properties</span><span aria-hidden="true">↗</span></a>
+        {% else %}
+          <a class="header-menu-primary" href="{{ url_for('partner_register') }}"><span>Become a partner</span><span aria-hidden="true">↗</span></a>
+        {% endif %}
+        {% if current_user and current_user['role'] in ['owner','agent','host','business'] %}<a class="header-more-link" href="{{ url_for('partner_register') }}">List another property <span aria-hidden="true">↗</span></a>{% endif %}
+        {% if site_settings.get('show_partner_directory_enabled','1') == '1' %}<a class="header-more-link" href="{{ url_for('partners_directory') }}">Property partners <span aria-hidden="true">↗</span></a>{% endif %}
+        {% if site_settings.get('promo_enabled','0') == '1' and (site_settings.get('promo_title') or site_settings.get('promo_text') or (site_settings.get('promo_link') and not is_competitor_property_portal_url(site_settings.get('promo_link'))) ) %}
+          <div class="header-menu-featured">
+            {% if site_settings.get('promo_title') %}<strong>{{ site_settings.get('promo_title') }}</strong>{% endif %}
+            {% if site_settings.get('promo_text') %}<p>{{ site_settings.get('promo_text') }}</p>{% endif %}
+            {% if site_settings.get('promo_link') and not is_competitor_property_portal_url(site_settings.get('promo_link')) %}<a href="{{ site_settings.get('promo_link') }}" target="_blank" rel="noopener noreferrer">{{ site_settings.get('promo_link_label') or 'Explore' }} <span aria-hidden="true">↗</span></a>{% endif %}
+          </div>
+        {% endif %}
+        {% for resource in header_resource_links %}<a class="header-more-link" href="{{ resource.url }}" target="_blank" rel="noopener noreferrer">{{ resource.label }} <span aria-hidden="true">↗</span></a>{% endfor %}
+        {% if site_settings.get('support_phone') or site_settings.get('support_email') %}
+          <div class="header-more-contact">{% if site_settings.get('support_phone') %}<a href="https://wa.me/{{ site_settings.get('support_phone','')|replace('+','')|replace(' ','')|replace('-','')|replace('(','')|replace(')','') }}" target="_blank" rel="noopener noreferrer">Talk to the team</a>{% elif site_settings.get('support_email') %}<a href="mailto:{{ site_settings.get('support_email') }}">Talk to the team</a>{% endif %}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% if request.endpoint != 'homes' %}
+    <nav class="main-nav" id="mainNav" data-nav aria-label="Site navigation">
+      <div class="drawer-heading"><strong>Explore PataMahali</strong><span>Choose where to go</span></div>
+      <a href="/real-estate-kenya">Real estate &amp; property in Kenya</a>
+      {% if 'residential' in public_categories %}<a href="/rentals-kenya">Houses for rent · Nyumba za kupanga</a>{% endif %}
+      {% if 'short_stay' in public_categories %}<a href="/airbnb-kenya">Airbnb-style stays & accommodation</a><a href="/hotels-guesthouses-kenya">Hotels, lodges & guest houses</a>{% endif %}
+      {% if 'residential' in public_categories %}<a href="/student-accommodation-kenya">Student hostels & campus rentals</a>{% endif %}
+      {% if 'commercial' in public_categories %}<a href="/commercial-property-kenya">Shops, offices & biashara</a>{% endif %}
+      {% if 'industrial' in public_categories %}<a href="/warehouses-godowns-kenya">Warehouses, godowns & maghala</a>{% endif %}
+      {% if 'land_sale' in public_categories %}<a href="/land-for-sale-kenya">Land, plots & viwanja</a>{% endif %}
+      {% if 'property_sale' in public_categories %}<a href="/property-for-sale-kenya">Houses for sale · Nyumba za kuuza</a>{% endif %}
+      {% if site_settings.get('show_partner_directory_enabled','1') == '1' %}<a href="{{ url_for('partners_directory') }}">Property partners</a>{% endif %}
+      {% if current_user and current_user['role'] != 'admin' %}<form method="post" action="{{ url_for('logout') }}" class="nav-inline">{{ csrf_field() }}<button class="nav-link-button" type="submit">Sign out</button></form>{% endif %}
+    </nav>
+    {% endif %}
+  </header>
+  {% endif %}
+  <main id="main-content">
+    {% if request.endpoint != 'index' %}
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}<div class="flash-stack page-shell">{% for category, message in messages %}<div class="flash flash-{{ category }}" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}
+      {% endwith %}
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    {% if request.endpoint != 'index' %}
+    <div class="footer-inner">
+      <div class="footer-brand"><strong>{{ site_settings.get('site_name','PataMahali') }}</strong><small>Kenya property discovery, operated by <a href="https://trorinovationstech.co.ke/" target="_blank" rel="noopener noreferrer">Toror Technology &amp; Innovations Ltd</a>.</small></div>
+      <div class="footer-links"><a href="{{ url_for('homes') }}">Explore properties</a><a href="/real-estate-kenya">Real estate in Kenya</a><a href="/rentals-kenya">Houses for rent / Nyumba za kupanga</a><a href="/airbnb-kenya">Airbnb & short stays</a><a href="/property-for-sale-kenya">Houses for sale</a><a href="/land-for-sale-kenya">Land & plots</a><a href="/commercial-property-kenya">Shops & offices</a><a href="/student-accommodation-kenya">Student accommodation</a><a href="/hotels-guesthouses-kenya">Hotels & guest houses</a><a href="/warehouses-godowns-kenya">Warehouses & godowns</a><a href="{{ url_for('places_index') }}">Browse all 47 counties</a>{% if site_settings.get('show_partner_directory_enabled','1') == '1' %}<a href="{{ url_for('partners_directory') }}">Property partners</a>{% endif %}<a href="{{ url_for('partner_register') }}">List a property</a><a href="{{ url_for('privacy_policy') }}">Privacy notice</a><a href="{{ url_for('terms_of_use') }}">Terms of use</a><a href="{{ url_for('qr_platform') }}" target="_blank" rel="noopener">Invite QR</a></div>
+      <div class="footer-contact">{% if site_settings.get('support_phone') %}<p>Site support: <a href="https://wa.me/{{ site_settings.get('support_phone','')|replace('+','')|replace(' ','')|replace('-','')|replace('(','')|replace(')','') }}" target="_blank" rel="noopener noreferrer">WhatsApp</a></p>{% endif %}{% if site_settings.get('support_email') %}<p><a href="mailto:{{ site_settings.get('support_email') }}">{{ site_settings.get('support_email') }}</a></p>{% endif %}<button type="button" class="button button-small button-outline" data-install-pwa hidden>Install app</button></div>
+    </div>
+    {% endif %}
+    {% if request.endpoint != 'index' %}
+    <div class="footer-socials" aria-label="Official social accounts">
+      {% for social_key, social_label in [('instagram','Instagram'),('facebook','Facebook'),('tiktok','TikTok'),('youtube','YouTube'),('linkedin','LinkedIn'),('x','X')] %}
+        {% if site_settings.get('social_' ~ social_key ~ '_enabled') == '1' and site_settings.get('social_' ~ social_key ~ '_url') %}<a href="{{ site_settings.get('social_' ~ social_key ~ '_url') }}" target="_blank" rel="noopener noreferrer">{{ social_label }}</a>{% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if request.endpoint != 'index' and not (request.endpoint or '').startswith('admin_') and (site_settings.get('support_phone') or site_settings.get('support_email')) %}
+    <div class="developer-contact-strip"><div><strong>Have a project in mind?</strong><span>Get a platform designed around your business.</span></div><div class="developer-contact-actions">{% if site_settings.get('support_phone') %}<a href="https://wa.me/{{ site_settings.get('support_phone','')|replace('+','')|replace(' ','')|replace('-','')|replace('(','')|replace(')','') }}" target="_blank" rel="noopener noreferrer">Talk to the developer <span aria-hidden="true">↗</span></a>{% endif %}{% if site_settings.get('support_email') %}<a href="mailto:{{ site_settings.get('support_email') }}">Email <span aria-hidden="true">↗</span></a>{% endif %}</div></div>
+    {% endif %}
+    <div class="footer-bottom"><span>© {{ current_year }} PataMahali · A property platform by <a href="https://trorinovationstech.co.ke/" target="_blank" rel="noopener noreferrer">Toror Technology &amp; Innovations Ltd</a>.</span></div>
+  </footer>
+  <script>window.APP_CSRF={{ session.get('csrf_token','')|tojson }};</script>
+  <script src="{{ url_for('static', filename='js/app.js', v='20261222c') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
