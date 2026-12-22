@@ -2,7 +2,7 @@
 {% include 'partials/header.html' %}
 {% include 'partials/promo-strip.html' %}
 <main class="map-page">
-  <section class="page-hero"><div class="container"><div class="eyebrow">KENYA SCHOOLS · LOCATION DIRECTORY</div><h1>Map of schools in Kenya</h1><p>Explore schools, colleges and universities by location. Pins appear only where a campus coordinate has been submitted and recorded.</p></div></section>
+  <section class="page-hero"><div class="container"><div class="eyebrow">KENYA SCHOOLS · LOCATION DIRECTORY</div><h1>Map of schools in Kenya</h1><p>Explore school coverage across Kenya's counties. County reference markers show the general county-seat area; separate campus markers appear only where a school has supplied exact coordinates.</p></div></section>
   <section class="container section map-browser-section">
     <form class="map-filter-form" action="/map" method="get">
       <label>County<select name="county"><option value="">All counties</option>{% for county in counties %}<option value="{{ county }}" {{ 'selected' if filters.county==county else '' }}>{{ county }}</option>{% endfor %}</select></label>
@@ -10,11 +10,16 @@
       <label>School or town<input name="q" value="{{ filters.q }}" placeholder="Search by name or town"></label>
       <button class="button button-dark" type="submit">Filter map</button>
     </form>
-    <div class="map-summary-row"><div><strong>{{ '{:,}'.format(totalPinned) }}</strong><span>recorded map pin{{ '' if totalPinned==1 else 's' }}{% if totalPinned>2500 %} · showing first 2,500{% endif %}</span></div><a href="/advertise#school-form" class="text-link">Add or update an institution</a></div>
-    <div id="schools-map" class="schools-map-canvas" role="application" aria-label="Interactive map of Kenyan institutions"></div>
-    {% if not mapSchools %}<div class="map-empty-state"><strong>No recorded campus pins match this view yet.</strong><p>School profiles are still searchable by name and county. Institution owners can provide exact coordinates, which are reviewed before appearing as a pin.</p><a class="button button-outline" href="/schools">Search the directory</a></div>{% endif %}
-    {% if mapSchools %}<div class="map-results-list"><h2>Institutions shown on this map</h2><div class="map-result-grid">{% for item in mapSchools[:18] %}<a href="/school/{{ item.slug }}"><strong>{{ item.name }}</strong><span>{{ item.town or item.county }}, {{ item.county }}</span></a>{% endfor %}</div></div>{% endif %}
-    <p class="map-source-note">Map tiles © OpenStreetMap contributors. A pin represents coordinates recorded on the profile; it is not independently certified by the map provider.</p>
+    <div class="map-summary-row map-summary-dual">
+      <div><strong>{{ '{:,}'.format(totalCountyAreas) }}</strong><span>county reference areas with institution listings</span></div>
+      <div><strong>{{ '{:,}'.format(totalPinned) }}</strong><span>exact campus coordinate{{ '' if totalPinned==1 else 's' }}{% if totalPinned>2500 %} · showing first 2,500{% endif %}</span></div>
+      <a href="/advertise#school-form" class="text-link">Add or update an institution</a>
+    </div>
+    <div class="map-legend"><span><i class="map-legend-county"></i> County reference area (approximate)</span><span><i class="map-legend-school"></i> Submitted campus coordinates</span></div>
+    <div id="schools-map" class="schools-map-canvas" role="application" aria-label="Interactive map of Kenyan school coverage and campus coordinates"></div>
+    {% if not mapSchools %}<div class="map-empty-state"><strong>No school records match those filters.</strong><p>Remove a filter or search the directory to explore published institution profiles.</p><a class="button button-outline" href="/schools">Search the directory</a></div>{% endif %}
+    {% if mapSchoolProfiles %}<div class="map-results-list"><h2>Schools with submitted campus coordinates</h2><div class="map-result-grid">{% for item in mapSchoolProfiles %}<a href="/school/{{ item.slug }}"><strong>{{ item.name }}</strong><span>{{ item.town or item.county }}, {{ item.county }}</span></a>{% endfor %}</div></div>{% endif %}
+    <p class="map-source-note">County markers are approximate town references and must not be used as school directions. A campus marker appears only when latitude and longitude are stored on that school's profile. Map tiles © OpenStreetMap contributors.</p>
   </section>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -24,24 +29,32 @@
   const node=document.getElementById('schools-map');
   const dataNode=document.getElementById('map-schools-data');
   if(!node||!dataNode||!window.L)return;
-  let schools=[];try{schools=JSON.parse(dataNode.textContent||'[]')}catch(e){schools=[]}
+  let places=[];try{places=JSON.parse(dataNode.textContent||'[]')}catch(e){places=[]}
   const map=L.map(node,{scrollWheelZoom:false}).setView([-0.8,37.8],6);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-  const pins=[];schools.forEach(function(s){
-    if(typeof s.lat!=='number'||typeof s.lon!=='number')return;
-    const link='/school/'+encodeURIComponent(s.slug);
-    const title=String(s.name||'Institution').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]});
-    const where=[s.town,s.county,'Kenya'].filter(Boolean).join(', ');
-    const marker=L.marker([s.lat,s.lon]).addTo(map);
-    marker.bindPopup('<strong>'+title+'</strong><br>'+where+'<br><a href="'+link+'">View institution profile</a>');pins.push(marker);
+  const bounds=[];
+  function safeText(value){return String(value||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  places.forEach(function(p){
+    if(typeof p.lat!=='number'||typeof p.lon!=='number')return;
+    const point=[p.lat,p.lon];bounds.push(point);
+    if(p.kind==='county'){
+      const marker=L.circleMarker(point,{radius:8,color:'#9a762c',weight:2,fillColor:'#d8b45a',fillOpacity:.9}).addTo(map);
+      const url=p.href||('/schools-in-'+encodeURIComponent(p.slug));
+      marker.bindPopup('<strong>'+safeText(p.name)+' County</strong><br>'+safeText(p.count)+' published institution profiles<br><small>Approximate county reference: '+safeText(p.town)+'</small><br><a href="'+url+'">Browse schools in '+safeText(p.name)+'</a>');
+    }else{
+      const marker=L.circleMarker(point,{radius:6,color:'#1d5a83',weight:2,fillColor:'#4f91ba',fillOpacity:.95}).addTo(map);
+      const link='/school/'+encodeURIComponent(p.slug);
+      const where=[p.town,p.county,'Kenya'].filter(Boolean).join(', ');
+      marker.bindPopup('<strong>'+safeText(p.name)+'</strong><br>'+safeText(where)+'<br><small>Submitted campus coordinates</small><br><a href="'+link+'">View school profile</a>');
+    }
   });
-  if(pins.length===1)map.setView(pins[0].getLatLng(),13);
-  else if(pins.length>1)map.fitBounds(L.featureGroup(pins).getBounds().pad(0.12));
+  if(bounds.length===1)map.setView(bounds[0],9);
+  else if(bounds.length>1)map.fitBounds(bounds,{padding:[24,24]});
 })();
 </script>
 <style>
-.map-browser-section{padding-top:30px}.map-filter-form{display:grid;grid-template-columns:1fr 1fr 1.2fr auto;gap:12px;align-items:end;padding:18px;border:1px solid #e4eaf0;border-radius:13px;background:#f8fafb}.map-filter-form label{display:grid;gap:6px;color:#536777;font-size:.72rem;font-weight:700}.map-filter-form input,.map-filter-form select{width:100%;min-height:43px;padding:10px 12px;border:1px solid #dce4ea;border-radius:8px;background:#fff;color:#263e52;font:inherit}.map-summary-row{display:flex;justify-content:space-between;align-items:center;gap:15px;margin:22px 0 12px}.map-summary-row>div{display:flex;align-items:baseline;gap:8px;color:#687987;font-size:.76rem}.map-summary-row strong{font:800 1.5rem Manrope;color:#203b54}.schools-map-canvas{width:100%;height:600px;border:1px solid #dce4ea;border-radius:13px;overflow:hidden;background:#edf1f3;z-index:0}.map-empty-state{margin-top:14px;padding:22px;border:1px dashed #d6e0e7;border-radius:12px;background:#f8fafb}.map-empty-state strong{color:#27445d}.map-empty-state p{max-width:750px;color:#71808d;font-size:.82rem;line-height:1.6}.map-results-list{margin-top:25px}.map-results-list h2{font-size:1.25rem}.map-result-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.map-result-grid a{display:grid;gap:3px;padding:12px;border:1px solid #e4eaf0;border-radius:9px;text-decoration:none}.map-result-grid strong{color:#29465e;font-size:.78rem}.map-result-grid span,.map-source-note{color:#7b8994;font-size:.68rem}.map-source-note{margin-top:13px}.institution-map-frame{height:340px;border:1px solid #e0e7ec;border-radius:12px;overflow:hidden;background:#f0f3f5}.institution-map-frame iframe{display:block;width:100%;height:100%;border:0}.map-action-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:13px}.map-accuracy-note{display:block;margin-top:10px;color:#7b8994;font-size:.68rem;line-height:1.5}.map-discovery-strip{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:23px;margin-bottom:15px;padding:20px 22px;border:1px solid #e4eaf0;border-radius:13px;background:#f8fafb}.map-discovery-strip h2{margin:2px 0 5px;font-size:1.1rem}.map-discovery-strip p{margin:0;color:#71808d;font-size:.76rem}.profile-hero{position:relative;overflow:hidden}.profile-hero-index-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}.profile-hero:after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(90deg,rgba(13,35,57,.92),rgba(13,35,57,.40))}.profile-hero-content{position:relative;z-index:2}.profile-hero-content h1,.profile-hero-content p{position:relative}.profile-hero .photo-credit-hero{position:relative;z-index:3}
-@media(max-width:760px){.map-filter-form{grid-template-columns:1fr 1fr}.map-filter-form button{grid-column:1/-1}.schools-map-canvas{height:430px}.map-result-grid{grid-template-columns:1fr 1fr}.map-discovery-strip{align-items:flex-start;flex-direction:column}.institution-map-frame{height:270px}}
+.map-browser-section{padding-top:30px}.map-filter-form{display:grid;grid-template-columns:1fr 1fr 1.2fr auto;gap:12px;align-items:end;padding:18px;border:1px solid #e4eaf0;border-radius:13px;background:#f8fafb}.map-filter-form label{display:grid;gap:6px;color:#536777;font-size:.72rem;font-weight:700}.map-filter-form input,.map-filter-form select{width:100%;min-height:43px;padding:10px 12px;border:1px solid #dce4ea;border-radius:8px;background:#fff;color:#263e52;font:inherit}.map-summary-row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:22px 0 12px}.map-summary-row>div{display:grid;gap:3px;color:#687987;font-size:.76rem}.map-summary-row strong{font:800 1.5rem Manrope;color:#203b54}.map-legend{display:flex;gap:20px;flex-wrap:wrap;margin:13px 0;color:#637483;font-size:.73rem}.map-legend span{display:flex;align-items:center;gap:7px}.map-legend i{display:inline-block;width:11px;height:11px;border-radius:50%}.map-legend-county{background:#d8b45a;border:2px solid #9a762c}.map-legend-school{background:#4f91ba;border:2px solid #1d5a83}.schools-map-canvas{width:100%;height:600px;border:1px solid #dce4ea;border-radius:13px;overflow:hidden;background:#edf1f3;z-index:0}.map-empty-state{margin-top:14px;padding:22px;border:1px dashed #d6e0e7;border-radius:12px;background:#f8fafb}.map-empty-state strong{color:#27445d}.map-empty-state p{max-width:750px;color:#71808d;font-size:.82rem;line-height:1.6}.map-results-list{margin-top:25px}.map-results-list h2{font-size:1.25rem}.map-result-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.map-result-grid a{display:grid;gap:3px;padding:12px;border:1px solid #e4eaf0;border-radius:9px;text-decoration:none}.map-result-grid strong{color:#29465e;font-size:.78rem}.map-result-grid span,.map-source-note{color:#7b8994;font-size:.68rem}.map-source-note{margin-top:13px;line-height:1.6}.institution-map-frame{height:340px;border:1px solid #e0e7ec;border-radius:12px;overflow:hidden;background:#f0f3f5}.institution-map-frame iframe{display:block;width:100%;height:100%;border:0}.map-action-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:13px}.map-accuracy-note{display:block;margin-top:10px;color:#7b8994;font-size:.68rem;line-height:1.5}.map-discovery-strip{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:23px;margin-bottom:15px;padding:20px 22px;border:1px solid #e4eaf0;border-radius:13px;background:#f8fafb}.map-discovery-strip h2{margin:2px 0 5px;font-size:1.1rem}.map-discovery-strip p{margin:0;color:#71808d;font-size:.76rem}.profile-hero{position:relative;overflow:hidden}.profile-hero-index-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}.profile-hero:after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(90deg,rgba(13,35,57,.92),rgba(13,35,57,.40))}.profile-hero-content{position:relative;z-index:2}.profile-hero-content h1,.profile-hero-content p{position:relative}.profile-hero .photo-credit-hero{position:relative;z-index:3}
+@media(max-width:760px){.map-filter-form{grid-template-columns:1fr 1fr}.map-filter-form button{grid-column:1/-1}.schools-map-canvas{height:460px}.map-result-grid{grid-template-columns:1fr 1fr}.map-summary-dual{align-items:flex-start;justify-content:flex-start}.map-discovery-strip{align-items:flex-start;flex-direction:column}.institution-map-frame{height:270px}}
 @media(max-width:460px){.map-filter-form{grid-template-columns:1fr}.map-result-grid{grid-template-columns:1fr}.map-summary-row{align-items:flex-start;flex-direction:column}}
 </style>
 {% include 'partials/footer.html' %}

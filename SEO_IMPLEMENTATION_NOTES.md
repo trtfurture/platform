@@ -68,3 +68,36 @@ The project must acquire a substantially broader, deduplicated institution datas
 - Google Business Profile: the Search/Maps local pack is separate from the map embedded on this website. Only create a profile for the directory operator if it has a real eligible customer-facing location and makes in-person contact; do not create fake locations or claim schools as locations owned by the directory.
 - Outreach: get real institutions to claim, correct and enrich their listings; earn links from schools, education partners and reputable Kenyan education organisations.
 - Editorial: publish sourced, dated guides on senior schools, school fees, admissions, school terms and school selection. Refresh them when official information changes.
+
+
+## December 22, 2026 — crawlability and county-map upgrade
+
+The December update makes the following changes without replacing the live SQLite database:
+
+- `/robots.txt` explicitly allows all public paths and disallows only `/admin` and `/admin/`; it points to the canonical `/sitemap.xml` and uses a short cache lifetime. Static assets, uploads, school profiles, the public directory and the map are not blocked by this application rule.
+- `/map` is now an indexable landing page even when only a small number of exact campus coordinates have been submitted. It shows exact campus coordinates separately from approximate county-seat reference markers. The latter are explicitly labelled as county references and must not be used for school directions. Filtered map URLs remain `noindex,follow`.
+- The homepage now links to populated county directories with visible profile counts, improving navigation and crawl paths to deeper listings.
+- Added Swahili search landing pages at `/shule-za-kenya` and `/shule-za-{county}`. These reuse the same published school records; they do not create duplicate institution records. Thin county pages remain noindex.
+- Directory pages now emit `CollectionPage`, `ItemList` and `BreadcrumbList` JSON-LD based on the actual visible school records. Removed duplicate school-profile JSON-LD output from the profile template.
+- Removed the referral landing page from the sitemap because it is a private/noindex conversion route.
+
+### Robots warning diagnosis
+
+The supplied Flask application already had `Allow: /` and only `Disallow: /admin` when this patch was prepared. Google Search Console's label “Indexed, though blocked by robots.txt” means Google found the URL but its then-current robots rules prevented Googlebot from fetching its contents; it can therefore show only a limited URL-based result. This can reflect an older robots file or an edge/firewall rule outside this Flask app. After deployment, inspect the exact affected URL in Search Console and run the live robots test. Confirm `https://kenyanschools.co.ke/robots.txt` returns HTTP 200, contains `Allow: /`, and has no broader `Disallow` rule. If the live test still says blocked, inspect Cloudflare/WAF/hosting rules and the exact URL path; changing page metadata alone will not resolve a robots block.
+
+### Competitive positioning snapshot (22 December 2026)
+
+Public pages currently make different scope claims: KenyanSchools.com advertises 36,042 records (29,097 primary, 6,493 secondary and 390 university/college listings, plus 62 international schools); KenyanSchools.org presents a narrower secondary-school resource of about 1,066 records with source notes and community corrections. These are site-published figures, not an independently reconciled count. The uploaded project includes a 204-row 2026 C1 senior-school CSV plus five seed records; it must not claim to match a broader national register until additional source datasets are reconciled, deduplicated and cited. The strategic next step is safe coverage expansion from dated official registers—not inflated totals or mass-generated thin pages.
+
+SchoolSphere (schoolsphere.co.ke) is a school-management product, not a directly comparable public school directory. Its visible positioning is around integrated school operations/modules. Kenya Schools should compete on searchable public institution profiles, broad county coverage, transparent source/status labels, map discovery, photos, and parent/student search needs rather than copying school-management software claims.
+
+
+## Direct institution contact, review trust and December 22 reliability update
+
+Public institution profiles now offer direct call, WhatsApp, email and official-website links using the public contacts recorded on each school. WhatsApp opens a `wa.me` conversation with a prefilled note; the Gmail button opens a pre-addressed Gmail compose window, with a `mailto:` alternative for another email app. These actions are initiated by the parent's device. Kenya Schools does not send or forward those messages. The directory support address defaults to `tororinnovations@gmail.com`, but this is explicitly a support channel rather than an admissions address.
+
+The listing form distinguishes private account-holder contact information from public institution contacts. Existing profiles need a human to confirm and populate official contact information; no private owner phone or unverified school contact should be assumed to be an admissions line.
+
+Routine reviews are auto-published. Exact duplicate submissions are blocked for 90 days; obvious link-containing or very low-variety content is held for admin review. Admin can hide published reviews and restore hidden ones. A one-time startup cleanup hides exact duplicate approved review rows while retaining the oldest copy; rows are not deleted. Reviews are labelled as user-submitted opinions.
+
+The `/sitemap.xml` handler was changed to materialize all SQLite query results inside its connection context, preventing the previous closed-database cursor error. Unsupported methods now get a plain HTTP 405 response rather than an application-error entry.

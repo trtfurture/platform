@@ -809,3 +809,26 @@ textarea { resize: vertical; }
 .admin-price-summary p{grid-column:1/-1;margin:7px 0 0;padding-top:10px;border-top:1px solid #e4eaf0}
 @media(max-width:850px){.pricing-grid{grid-template-columns:1fr 1fr}.standard-price-card{grid-column:1/-1}.pricing-heading{align-items:flex-start;flex-direction:column}.pricing-note{max-width:none}}
 @media(max-width:560px){.pricing-section{padding-top:45px;padding-bottom:35px}.pricing-grid{grid-template-columns:1fr}.standard-price-card{grid-column:auto}.pricing-card{padding:19px}.package-choice-row{display:grid;grid-template-columns:1fr}.admin-price-summary{grid-template-columns:1fr 1fr}}
+
+
+/* Crawlable county directory navigation */
+.county-browse-section{padding-top:28px}
+.county-browse-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.county-browse-grid a{display:grid;gap:4px;padding:12px 13px;border:1px solid #e2e8ed;border-radius:9px;background:#fff;text-decoration:none;transition:border-color .18s ease,transform .18s ease}
+.county-browse-grid a:hover{border-color:#9db2c2;transform:translateY(-1px)}
+.county-browse-grid strong{font:750 .78rem Manrope,sans-serif;color:#29465e}
+.county-browse-grid span{font-size:.68rem;color:#788794}
+.county-browse-swahili{margin:14px 0 0;font-size:.78rem}
+.county-browse-swahili a{color:#315c7b;font-weight:750}
+@media(max-width:760px){.county-browse-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.county-browse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.county-browse-grid a{padding:11px}}
+
+
+/* Direct institution contact and transparent directory support */
+.button-whatsapp{display:flex;align-items:center;justify-content:center;background:#16854b;color:#fff;border:1px solid #16854b;text-decoration:none;font-weight:700}
+.button-whatsapp:hover{background:#116d3d;color:#fff}
+.contact-card .contact-line{display:flex;flex-direction:column;gap:4px;margin:10px 0;padding:11px 12px;border:1px solid #e1e8ed;border-radius:9px;text-decoration:none}
+.contact-card .contact-line strong{color:#243f55;font-size:.88rem}
+.contact-card .contact-line span,.contact-card small.contact-line{color:#63788a;font-size:.8rem;overflow-wrap:anywhere}
+.directory-support-card p{font-size:.83rem;line-height:1.6;color:#647789}
+.review-form-note{max-width:680px}

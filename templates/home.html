@@ -39,6 +39,16 @@
   <section class="featured-ribbon"><div class="container ribbon-inner"><div><span class="eyebrow light">FEATURED SPOTLIGHT</span><h2>Institutions worth discovering.</h2></div><div class="ribbon-logos">{% for school in vvip %}<a href="/school/{{ school.slug }}"><span class="promo-badge vvip">VVIP</span><strong>{{ school.name }}</strong><small>{{ join_nonempty([school.town, school.county]) }}</small></a>{% endfor %}</div></div></section>
   {% endif %}
 
+  {% if countyDirectory|length %}
+  <section class="container section county-browse-section">
+    <div class="section-heading"><div><div class="eyebrow">SCHOOLS BY COUNTY</div><h2>Browse the Kenyan school directory by county.</h2><p>Open a county directory to explore published school profiles, locations and available details.</p></div><a href="/map" class="text-link">Explore the map</a></div>
+    <nav class="county-browse-grid" aria-label="Browse schools by county">
+      {% for item in countyDirectory %}<a href="/schools-in-{{ item.slug }}"><strong>{{ item.name }}</strong><span>{{ item.count }} school profile{{ '' if item.count==1 else 's' }}</span></a>{% endfor %}
+    </nav>
+    <p class="county-browse-swahili"><a href="/shule-za-kenya">Tafuta shule kwa Kiswahili · Shule za Kenya</a></p>
+  </section>
+  {% endif %}
+
   <section class="container section category-section">
     <div class="section-heading"><div><div class="eyebrow">EXPLORE EDUCATION</div><h2>Where are you headed?</h2><p>Choose the type of institution you want to explore.</p></div><a href="/schools" class="text-link">Browse everything</a></div>
     <div class="category-grid">

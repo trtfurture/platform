@@ -133,6 +133,7 @@ SCHEMA=r'''
     latitude REAL,
     longitude REAL,
     phone TEXT DEFAULT '',
+    whatsapp TEXT DEFAULT '',
     email TEXT DEFAULT '',
     website TEXT DEFAULT '',
     description TEXT DEFAULT '',
@@ -312,7 +313,7 @@ SCHEMA=r'''
 with conn() as c:
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
- for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''")]:
+ for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
  c.execute("""UPDATE payment_records
@@ -323,7 +324,17 @@ with conn() as c:
    status='awaiting_payment',
    notes=COALESCE(notes,'') || ' Updated to the published fixed advertising tariff.'
   WHERE purpose='Institution promotion' AND tier IN ('vip','vvip') AND status='awaiting_quote' AND (amount IS NULL OR TRIM(amount)='')""")
+ # One-time clean-up: keep one copy of each exact duplicate public review.
+ # Extra copies are hidden, never deleted; the admin can restore them later.
+ duplicate_cleanup_done=c.execute("SELECT value FROM site_settings WHERE key='review_duplicate_cleanup_v1'").fetchone()
+ if not duplicate_cleanup_done:
+  c.execute("UPDATE institution_reviews SET status='rejected',moderated_at=? WHERE status='approved' AND id NOT IN (SELECT MIN(id) FROM institution_reviews WHERE status='approved' GROUP BY school_id,lower(trim(reviewer_name)),lower(trim(review_text)),rating)",(datetime.now(timezone.utc).isoformat(),))
+  c.execute("INSERT INTO site_settings(key,value) VALUES('review_duplicate_cleanup_v1','done')")
  c.execute("DELETE FROM admin_errors WHERE route='/pulse_receiver' AND message LIKE '%405 Method Not Allowed%'")
+ # These are known stale log entries for the sitemap connection bug just fixed,
+ # and for unsupported-method probes now handled as ordinary HTTP 405 responses.
+ c.execute("DELETE FROM admin_errors WHERE route='/sitemap.xml' AND message LIKE 'Cannot operate on a closed database%'")
+ c.execute("DELETE FROM admin_errors WHERE route='/' AND message LIKE '405 Method Not Allowed%'")
  c.executescript("CREATE INDEX IF NOT EXISTS idx_visitors_created ON visitor_events(created_at); CREATE INDEX IF NOT EXISTS idx_visitors_path ON visitor_events(path); CREATE INDEX IF NOT EXISTS idx_schools_status_category ON schools(status, category); CREATE INDEX IF NOT EXISTS idx_schools_county ON schools(county); CREATE INDEX IF NOT EXISTS idx_schools_promotions ON schools(promotion_tier, promotion_expires_at); CREATE INDEX IF NOT EXISTS idx_reviews_school_status ON institution_reviews(school_id,status,created_at); CREATE INDEX IF NOT EXISTS idx_referral_code ON referral_partners(code); CREATE INDEX IF NOT EXISTS idx_school_referrals_referrer ON school_referrals(referrer_id,status); CREATE INDEX IF NOT EXISTS idx_referral_rewards_status ON referral_rewards(status,available_at);")
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -347,6 +358,19 @@ def safe_url(v):
  if not v:return ''
  if not v.startswith(('http://','https://')):v='https://'+v
  return v if urlparse(v).scheme in ('http','https') and urlparse(v).netloc else ''
+def school_whatsapp_url(phone, school_name='the institution'):
+ digits=re.sub(r'\D','',str(phone or ''))
+ if digits.startswith('2540') and len(digits)==13:
+  digits='254'+digits[4:]
+ elif len(digits)==10 and digits.startswith('0'):
+  digits='254'+digits[1:]
+ elif len(digits)==9 and digits.startswith(('7','1')):
+  digits='254'+digits
+ elif digits.startswith('00'):
+  digits=digits[2:]
+ if not (10 <= len(digits) <= 15):return ''
+ message=quote_plus(f'Hello {school_name}, I found your contact on Kenya Schools and would like to make an enquiry.')
+ return f'https://wa.me/{digits}?text={message}'
 def get_or_create_customer(name,phone,email=''):
  name=safe(name,160); phone=safe(phone,60); email=safe(email,160)
  if not name or not phone: raise ValueError('A contact name and phone number are required to create a customer account.')
@@ -392,6 +416,35 @@ def format_date(v):
 def join_nonempty(items,sep=', '):return sep.join(str(x) for x in items if x)
 def filter_nonempty(items):return [x for x in items if x]
 COUNTIES=['Baringo','Bomet','Bungoma','Busia','Elgeyo-Marakwet','Embu','Garissa','Homa Bay','Isiolo','Kajiado','Kakamega','Kericho','Kiambu','Kilifi','Kirinyaga','Kisii','Kisumu','Kitui','Kwale','Laikipia','Lamu','Machakos','Makueni','Mandera','Marsabit','Meru','Migori','Mombasa','Murang’a','Nairobi','Nakuru','Nandi','Narok','Nyamira','Nyandarua','Nyeri','Samburu','Siaya','Taita-Taveta','Tana River','Tharaka-Nithi','Trans Nzoia','Turkana','Uasin Gishu','Vihiga','Wajir','West Pokot']
+
+# Approximate county-seat reference positions for map discovery. These markers show a
+# county's general reference town only; they are NOT school locations or verified campus pins.
+COUNTY_MAP_REFERENCES={
+ 'Baringo':('Kabarnet',-0.4911,35.7434),'Bomet':('Bomet',-0.7813,35.3416),
+ 'Bungoma':('Bungoma',0.5635,34.5606),'Busia':('Busia',0.4608,34.1115),
+ 'Elgeyo-Marakwet':('Iten',0.6703,35.5081),'Embu':('Embu',-0.5389,37.4596),
+ 'Garissa':('Garissa',-0.4532,39.6461),'Homa Bay':('Homa Bay',-0.5273,34.4571),
+ 'Isiolo':('Isiolo',0.3546,37.5822),'Kajiado':('Kajiado',-1.8524,36.7768),
+ 'Kakamega':('Kakamega',0.2827,34.7519),'Kericho':('Kericho',-0.3676,35.2831),
+ 'Kiambu':('Kiambu',-1.1714,36.8356),'Kilifi':('Kilifi',-3.6305,39.8499),
+ 'Kirinyaga':('Kerugoya',-0.4989,37.2803),'Kisii':('Kisii',-0.6817,34.7667),
+ 'Kisumu':('Kisumu',-0.0917,34.7680),'Kitui':('Kitui',-1.3667,38.0106),
+ 'Kwale':('Kwale',-4.1737,39.4521),'Laikipia':('Rumuruti',0.2642,36.5385),
+ 'Lamu':('Lamu',-2.2717,40.9020),'Machakos':('Machakos',-1.5177,37.2634),
+ 'Makueni':('Wote',-1.7808,37.6288),'Mandera':('Mandera',3.9366,41.8670),
+ 'Marsabit':('Marsabit',2.3347,37.9899),'Meru':('Meru',0.0463,37.6559),
+ 'Migori':('Migori',-1.0634,34.4731),'Mombasa':('Mombasa',-4.0435,39.6682),
+ 'Murang’a':('Murang’a',-0.7210,37.1526),'Nairobi':('Nairobi',-1.2864,36.8172),
+ 'Nakuru':('Nakuru',-0.3031,36.0800),'Nandi':('Kapsabet',0.2039,35.1050),
+ 'Narok':('Narok',-1.0783,35.8601),'Nyamira':('Nyamira',-0.5633,34.9358),
+ 'Nyandarua':('Ol Kalou',-0.2700,36.3798),'Nyeri':('Nyeri',-0.4167,36.9500),
+ 'Samburu':('Maralal',1.0960,36.6980),'Siaya':('Siaya',0.0607,34.2881),
+ 'Taita-Taveta':('Mwatate',-3.5050,38.3770),'Tana River':('Hola',-1.4820,40.0334),
+ 'Tharaka-Nithi':('Kathwana',-0.3104,37.7700),'Trans Nzoia':('Kitale',1.0157,35.0062),
+ 'Turkana':('Lodwar',3.1190,35.5973),'Uasin Gishu':('Eldoret',0.5143,35.2698),
+ 'Vihiga':('Mbale',0.0810,34.7239),'Wajir':('Wajir',1.7471,40.0573),
+ 'West Pokot':('Kapenguria',1.2389,35.1110)
+}
 
 # Real photographs with confirmed Creative Commons Attribution-ShareAlike licences.
 # Only records with the matching institution slug are eligible; no institution is added or recategorised.
@@ -564,6 +617,7 @@ def base_context():
   with conn() as c: rows=[dict(x) for x in c.execute("SELECT * FROM schools WHERE status='published' AND promotion_tier='vvip' AND promotion_expires_at>? AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY COALESCE(last_featured_at,'') ASC LIMIT 8",(t,t)).fetchall()]
   promos=feature_rotation(rows,3)
  with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address')")}
+ if not public_settings.get('contact_email'):public_settings['contact_email']='tororinnovations@gmail.com'
  site=current_site(); qrurl=site+'/?source=toror-signature-qr'
  qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True); im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
  from base64 import b64encode
@@ -576,6 +630,13 @@ def page(template,**kwargs):
   ctx.setdefault('canonical', current_site()+request.path)
   if request.args: ctx['robots']='noindex,follow'
   if len(kwargs.get('schools',[]))<3: ctx['robots']='noindex,follow'
+  directory_rows=kwargs.get('schools',[]) or []
+  directory_url=ctx.get('canonical',current_site()+request.path)
+  list_items=[{'@type':'ListItem','position':i+1,'name':row.get('name','Institution'),'url':current_site()+'/school/'+row.get('slug','')} for i,row in enumerate(directory_rows[:100]) if row.get('slug')]
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'CollectionPage','@id':directory_url+'#collection','name':ctx.get('metaTitle'),'description':ctx.get('metaDescription'),'url':directory_url,'numberOfItems':len(directory_rows),'mainEntity':{'@type':'ItemList','numberOfItems':len(directory_rows),'itemListElement':list_items}},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Schools directory','item':current_site()+'/schools'},{'@type':'ListItem','position':3,'name':ctx.get('title') or 'Institutions','item':directory_url}]}
+  ]}
  elif template=='home':
   ctx.update(metaTitle='Kenyan Schools Directory | Find Schools in Kenya | Kenyanschools.co.ke',
    metaDescription='Find schools in Kenya by name, county, level and location. Explore nursery, primary, junior, secondary, private, public and boarding schools, colleges, TVET institutions and universities.')
@@ -691,12 +752,14 @@ def health():
 def home():
  with conn() as c:
   counts={k:c.execute('SELECT COUNT(*) FROM schools WHERE status="published"'+(f' AND category="{cat}"' if cat else '')).fetchone()[0] for k,cat in [('allCount',''),('schoolCount','school'),('collegeCount','college'),('universityCount','university')]}
+  county_rows=c.execute("SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county ORDER BY county COLLATE NOCASE",(now(),)).fetchall()
+ countyDirectory=[{'name':r['county'],'count':r['count'],'slug':slugify(r['county'])} for r in county_rows]
  # Real-photo profiles form the visual first phase; profiles without photos stay searchable as text entries.
  photo_rows=active_schools("AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")
  photo_featured=photo_rows[:6]
  text_featured=active_schools("AND (cover_path IS NULL OR TRIM(cover_path)='')")[:12]
  vvip=feature_rotation(active_schools("AND promotion_tier='vvip' AND promotion_expires_at>?",[now()]),3)
- return page('home',photo_featured=photo_featured,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES)
+ return page('home',photo_featured=photo_featured,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory)
 @app.get('/schools')
 def schools():
  fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100)]}
@@ -732,24 +795,62 @@ def county_kind(schoolKind,county):
 def county_all(county):
  county=next((x for x in COUNTIES if slugify(x)==county),county.replace('-',' ').title()); results=active_schools('AND lower(county)=lower(?) AND category=?',[county,'school']); f={'category':'','q':'','county':county,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':''}
  return page('directory',schools=results,filters=f,title=f'Schools in {county}, Kenya',intro=f'Explore published primary, junior and secondary school profiles in {county}, Kenya. Filter by ownership, education level, boarding and locality.',counties=COUNTIES)
+@app.get('/shule-za-kenya')
+def shule_za_kenya():
+ results=active_schools("AND category='school'")
+ fields={'category':'school','q':'','county':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':''}
+ return page('directory',schools=results,filters=fields,title='Shule za Kenya',intro='Tafuta shule nchini Kenya kwa jina, kaunti na kiwango cha masomo. Angalia taarifa za shule, eneo na mawasiliano yaliyowasilishwa. Thibitisha ada, udahili na nafasi moja kwa moja na shule.',counties=COUNTIES,metaTitle='Shule za Kenya | Orodha ya Shule Nchini Kenya',metaDescription='Tafuta shule za Kenya kwa kaunti, jina na kiwango cha masomo. Vinjari profaili za shule, maeneo, picha na mawasiliano yaliyowasilishwa.')
+
+@app.get('/shule-za-<county>')
+def shule_za_county(county):
+ match=next((x for x in COUNTIES if slugify(x)==county),None)
+ if not match: abort(404)
+ results=active_schools("AND category='school' AND lower(county)=lower(?)",[match])
+ fields={'category':'school','q':'','county':match,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':''}
+ return page('directory',schools=results,filters=fields,title=f'Shule katika {match}',intro=f'Tafuta na vinjari shule zilizoorodheshwa katika Kaunti ya {match}, Kenya. Taarifa za ada, udahili na nafasi zinapaswa kuthibitishwa moja kwa moja na shule.',counties=COUNTIES,metaTitle=f'Shule katika {match}, Kenya | Kenya Schools',metaDescription=f'Orodha ya shule katika Kaunti ya {match}, Kenya. Tafuta profaili za shule, maeneo, picha na mawasiliano yaliyowasilishwa.')
+
 @app.get('/map')
 def school_map():
  county=safe(request.args.get('county'),80)
  category=safe(request.args.get('category'),30)
  query=safe(request.args.get('q'),120)
- cond=['latitude IS NOT NULL','longitude IS NOT NULL','latitude BETWEEN -5.0 AND 5.5','longitude BETWEEN 33.5 AND 42.5']
- vals=[]
- if county: cond.append('lower(county)=lower(?)'); vals.append(county)
- if category in ('school','college','university'): cond.append('category=?'); vals.append(category)
+ filters=[]; filter_vals=[]
+ if county: filters.append('lower(county)=lower(?)'); filter_vals.append(county)
+ if category in ('school','college','university'): filters.append('category=?'); filter_vals.append(category)
  if query:
-  cond.append('(name LIKE ? OR town LIKE ? OR county LIKE ?)')
-  vals.extend([f'%{query}%']*3)
- where=' AND '.join(cond)
+  filters.append('(name LIKE ? OR town LIKE ? OR county LIKE ?)')
+  filter_vals.extend([f'%{query}%']*3)
+ filter_sql=(' AND '+' AND '.join(filters)) if filters else ''
+ pin_where='latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -5.0 AND 5.5 AND longitude BETWEEN 33.5 AND 42.5'
  with conn() as c:
-  total=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {where}",(now(),*vals)).fetchone()[0]
-  rows=c.execute(f"SELECT id,name,slug,category,ownership,levels,county,town,latitude,longitude,trust_status FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {where} ORDER BY name COLLATE NOCASE LIMIT 2500",(now(),*vals)).fetchall()
- points=[{'id':r['id'],'name':r['name'],'slug':r['slug'],'category':r['category'],'ownership':r['ownership'],'levels':r['levels'],'county':r['county'],'town':r['town'],'lat':r['latitude'],'lon':r['longitude'],'trust':r['trust_status']} for r in rows]
- return page('map',includeLeaflet=True,mapSchools=points,totalPinned=total,filters={'county':county,'category':category,'q':query},counties=COUNTIES,metaTitle='Map of Schools in Kenya | Find Schools by Location',metaDescription='Explore schools, colleges and universities with confirmed map coordinates across Kenya. Filter the map by county and institution type.',canonical=current_site()+'/map',robots='noindex,follow' if request.args else ('index,follow' if total>=3 else 'noindex,follow'),structured_data={'@context':'https://schema.org','@type':'CollectionPage','name':'Map of Schools in Kenya','url':current_site()+'/map','description':'Explore institution locations across Kenya.'})
+  total=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {pin_where}{filter_sql}",(now(),*filter_vals)).fetchone()[0]
+  rows=c.execute(f"SELECT id,name,slug,category,ownership,levels,county,town,latitude,longitude,trust_status FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {pin_where}{filter_sql} ORDER BY name COLLATE NOCASE LIMIT 2500",(now(),*filter_vals)).fetchall()
+  county_rows=c.execute(f"SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) {filter_sql} GROUP BY county ORDER BY county COLLATE NOCASE",(now(),*filter_vals)).fetchall()
+ exact_points=[{'id':r['id'],'kind':'school','name':r['name'],'slug':r['slug'],'category':r['category'],'ownership':r['ownership'],'levels':r['levels'],'county':r['county'],'town':r['town'],'lat':r['latitude'],'lon':r['longitude'],'trust':r['trust_status']} for r in rows]
+ county_points=[]
+ for row in county_rows:
+  reference=COUNTY_MAP_REFERENCES.get(row['county'])
+  if not reference: continue
+  town,lat,lon=reference
+  county_slug=slugify(row['county'])
+  if category in ('college','university'):
+   county_href='/directory/'+category+'?county='+quote_plus(row['county'])
+  elif category=='school':
+   county_href='/schools-in-'+county_slug
+  else:
+   county_href='/schools?county='+quote_plus(row['county'])
+  county_points.append({'id':'county-'+county_slug,'kind':'county','name':row['county'],'slug':county_slug,'town':town,'count':row['count'],'href':county_href,'lat':lat,'lon':lon})
+ points=county_points+exact_points
+ profiles=exact_points[:18]
+ robots='noindex,follow' if request.args else 'index,follow'
+ map_url=current_site()+'/map'
+ schema_items=[]
+ for item in county_points[:47]:
+  schema_items.append({'@type':'ListItem','position':len(schema_items)+1,'name':item['name']+' County directory','url':current_site()+item['href'].split('?',1)[0]})
+ for item in profiles[:100]:
+  schema_items.append({'@type':'ListItem','position':len(schema_items)+1,'name':item['name'],'url':current_site()+'/school/'+item['slug']})
+ schema={'@context':'https://schema.org','@type':'CollectionPage','name':'Map of Schools in Kenya','url':map_url,'description':'Explore Kenyan school and institution profiles by county, with exact campus pins shown separately from county reference locations.','mainEntity':{'@type':'ItemList','itemListElement':schema_items}}
+ return page('map',includeLeaflet=True,mapSchools=points,mapSchoolProfiles=profiles,totalPinned=total,totalCountyAreas=len(county_points),filters={'county':county,'category':category,'q':query},counties=COUNTIES,metaTitle='Map of Schools in Kenya | School Locations by County',metaDescription='Explore schools across Kenya on an interactive map. See county-level school coverage and separately identified campus locations where exact coordinates have been submitted.',canonical=map_url,robots=robots,structured_data=schema)
 
 @app.get('/school/<slug>')
 def school_profile(slug):
@@ -793,7 +894,7 @@ def school_profile(slug):
  webpage_schema={'@type':'WebPage','@id':origin+'/school/'+slug+'#webpage','url':origin+'/school/'+slug,'name':school['name']+' | Kenya Schools','mainEntity':{'@id':origin+'/school/'+slug+'#institution'}}
  if photo_urls: webpage_schema['primaryImageOfPage']=photo_urls[0]
  structured_profile={'@context':'https://schema.org','@graph':[entity,webpage_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':origin+'/'},{'@type':'ListItem','position':2,'name':'Schools','item':origin+'/schools'},{'@type':'ListItem','position':3,'name':school['name'],'item':origin+'/school/'+slug}]}]}
- ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,publicReviews=public_reviews,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='submitted',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,structured_data=structured_profile)
+ ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,publicReviews=public_reviews,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),structured_data=structured_profile)
 
  return render_template('school.html',**ctx)
 @app.post('/school/<slug>/enquiry')
@@ -812,7 +913,7 @@ def submit_review(slug):
   school=c.execute("SELECT id,slug FROM schools WHERE slug=? AND status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(slug,now())).fetchone()
  if not school:abort(404)
  # A hidden honeypot field catches basic automated spam without collecting extra personal data.
- if safe(request.form.get('website_url'),200):return redirect('/school/'+slug+'?review=submitted#reviews')
+ if safe(request.form.get('website_url'),200):return redirect('/school/'+slug+'#reviews')
  name=safe(request.form.get('reviewer_name'),100)
  relationship=safe(request.form.get('relationship'),40)
  try: rating=int(request.form.get('rating','0'))
@@ -821,10 +922,24 @@ def submit_review(slug):
  allowed_relationships=('Parent / guardian','Current student','Former student','Staff member','Other')
  if not name or relationship not in allowed_relationships or rating not in (1,2,3,4,5) or len(message)<20:
   return error_page('Please check your review','Enter your name, choose how you know the institution, select a 1–5 rating and write at least 20 characters.')
+ status='approved'
+ review_time=now()
+ looks_spam=bool(re.search(r'(https?://|www\.)',message,re.I)) or len(set(message.lower().split()))<=2
+ duplicate=False
  with conn() as c:
-  c.execute('INSERT INTO institution_reviews(school_id,reviewer_name,relationship,rating,review_text,status,created_at) VALUES(?,?,?,?,?,?,?)',(school['id'],name,relationship,rating,message,'pending',now()))
- audit('institution_review_submitted','review',None,f"Review submitted for school {school['id']}; awaiting moderation")
- return redirect('/school/'+slug+'?review=submitted#reviews')
+  duplicate=bool(c.execute("SELECT id FROM institution_reviews WHERE school_id=? AND lower(trim(reviewer_name))=lower(trim(?)) AND lower(trim(review_text))=lower(trim(?)) AND created_at>=? LIMIT 1",(school['id'],name,message,(datetime.now(timezone.utc)-timedelta(days=90)).isoformat())).fetchone())
+  if duplicate:status='duplicate'
+  elif looks_spam:status='pending'
+  else:
+   status='approved'
+   c.execute('INSERT INTO institution_reviews(school_id,reviewer_name,relationship,rating,review_text,status,created_at,moderated_at) VALUES(?,?,?,?,?,?,?,?)',(school['id'],name,relationship,rating,message,status,review_time,review_time))
+  if not duplicate and status=='pending':
+   c.execute('INSERT INTO institution_reviews(school_id,reviewer_name,relationship,rating,review_text,status,created_at) VALUES(?,?,?,?,?,?,?)',(school['id'],name,relationship,rating,message,status,review_time))
+ if duplicate:
+  audit('duplicate_review_blocked','review',None,f"Repeated review blocked for school {school['id']}")
+  return redirect('/school/'+slug+'?review=duplicate#reviews')
+ audit('institution_review_submitted','review',None,f"Review submitted for school {school['id']}; status={status}")
+ return redirect('/school/'+slug+('?review=check' if status=='pending' else '?review=published')+'#reviews')
 
 @app.get('/r/<code>')
 def referral_redirect(code):
@@ -889,7 +1004,7 @@ def advertise():
 def advertise_post():
  if safe(request.form.get('website_confirm'),150):return redirect('/advertise?sent=1')
  name=safe(request.form.get('name'),160)
- owner_name=safe(request.form.get('contact_name'),120); owner_phone=safe(request.form.get('phone'),60)
+ owner_name=safe(request.form.get('contact_name'),120); owner_phone=safe(request.form.get('phone'),60); owner_email=safe(request.form.get('account_email'),160)
  if not name:return error_page('School name required','Please enter the institution name and submit again.')
  if not owner_name or not owner_phone:return error_page('Contact details required','Enter the account holder name and phone number so the submission can be linked to a customer record.')
  lat_raw=safe(request.form.get('latitude'),40); lon_raw=safe(request.form.get('longitude'),40)
@@ -909,19 +1024,19 @@ def advertise_post():
   fn=f"{slug}-campus-photo-{len(photos)+1}-{secrets.token_hex(3)}{ext}"; f.save(UPLOAD/fn); photos.append('/uploads/'+fn)
  with conn() as c:account_rows=c.execute('SELECT id,phone FROM customer_accounts').fetchall()
  existing_account=next((row for row in account_rows if normalise_contact(row['phone'])==normalise_contact(owner_phone)),None)
- account_id=existing_account['id'] if existing_account else get_or_create_customer(owner_name,owner_phone,request.form.get('email',''))
+ account_id=existing_account['id'] if existing_account else get_or_create_customer(owner_name,owner_phone,owner_email)
  tier=request.form.get('requested_tier','none'); tier=tier if tier in ('none','vip','vvip') else 'none'
  try: duration_days=int(request.form.get('promotion_duration_days','30'))
  except (TypeError,ValueError): duration_days=30
  duration_days=duration_days if duration_days in PROMOTION_DURATIONS else 30
  package_amount=promotion_price(tier,duration_days) if tier!='none' else 0
  t=now()
- vals=[name,slug,safe(request.form.get('category'),30) or 'school',safe(request.form.get('ownership'),40),safe(request.form.get('levels'),150),safe(request.form.get('county'),80),safe(request.form.get('town'),80),safe(request.form.get('accommodation'),40),safe(request.form.get('gender'),40),safe(request.form.get('curriculum'),100),safe(request.form.get('fees_range'),100),safe(request.form.get('address'),250),latitude,longitude,safe(request.form.get('phone'),60),safe(request.form.get('email'),160),safe_url(request.form.get('website')),safe(request.form.get('description'),2500),photos[0] if photos else '',json.dumps(photos),safe_url(request.form.get('video_url')),tier,duration_days,t,t,account_id]
+ vals=[name,slug,safe(request.form.get('category'),30) or 'school',safe(request.form.get('ownership'),40),safe(request.form.get('levels'),150),safe(request.form.get('county'),80),safe(request.form.get('town'),80),safe(request.form.get('accommodation'),40),safe(request.form.get('gender'),40),safe(request.form.get('curriculum'),100),safe(request.form.get('fees_range'),100),safe(request.form.get('address'),250),latitude,longitude,safe(request.form.get('school_phone'),60),safe(request.form.get('whatsapp'),60),safe(request.form.get('email'),160),safe_url(request.form.get('website')),safe(request.form.get('description'),2500),photos[0] if photos else '',json.dumps(photos),safe_url(request.form.get('video_url')),tier,duration_days,t,t,account_id]
  partner=current_referral_partner(); referral_id=None
  # Only a genuinely new customer account can be attributed. Self-referrals are excluded.
- self_referral=bool(partner and (normalise_contact(partner['phone'])==normalise_contact(owner_phone) or (partner['email'] and partner['email'].lower()==safe(request.form.get('email'),160).lower())))
+ self_referral=bool(partner and (normalise_contact(partner['phone'])==normalise_contact(owner_phone) or (partner['email'] and partner['email'].lower()==owner_email.lower())))
  with conn() as c:
-  cur=c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,fees_range,address,latitude,longitude,phone,email,website,description,cover_path,photos_json,video_url,trust_status,promotion_tier,requested_tier,requested_duration_days,status,source_note,is_seeded,created_at,updated_at,owner_account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none',?,?,'pending','',0,?,?,?)",vals)
+  cur=c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,fees_range,address,latitude,longitude,phone,whatsapp,email,website,description,cover_path,photos_json,video_url,trust_status,promotion_tier,requested_tier,requested_duration_days,status,source_note,is_seeded,created_at,updated_at,owner_account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none',?,?,'pending','',0,?,?,?)",vals)
   school_id=cur.lastrowid
   prior_same_partner_account=False
   if partner and existing_account:
@@ -1023,6 +1138,7 @@ def admin_dashboard():
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
   stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
+  if not settings.get('contact_email'):settings['contact_email']='tororinnovations@gmail.com'
   visitor_paths=[dict(x) for x in c.execute("SELECT path,COUNT(*) AS hits,COUNT(DISTINCT visitor_key) AS visitors FROM visitor_events WHERE created_at>=? GROUP BY path ORDER BY hits DESC LIMIT 12",((datetime.now(timezone.utc)-timedelta(days=7)).isoformat(),)).fetchall()]
   visitor_days=[dict(x) for x in c.execute("SELECT date(created_at) AS day,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS views FROM visitor_events WHERE created_at>=? GROUP BY date(created_at) ORDER BY day DESC LIMIT 14",((datetime.now(timezone.utc)-timedelta(days=14)).isoformat(),)).fetchall()]
   accounts=[dict(x) for x in c.execute('SELECT * FROM customer_accounts ORDER BY id DESC LIMIT 30').fetchall()]
@@ -1051,7 +1167,7 @@ def school_edit(rid):
   'county':safe(request.form.get('county'),80),'town':safe(request.form.get('town'),100),
   'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),
   'curriculum':safe(request.form.get('curriculum'),150),'fees_range':safe(request.form.get('fees_range'),120),
-  'address':safe(request.form.get('address'),300),'latitude':safe_coordinate(request.form.get('latitude'),-5.0,5.5) if safe(request.form.get('latitude'),40) else None,'longitude':safe_coordinate(request.form.get('longitude'),33.5,42.5) if safe(request.form.get('longitude'),40) else None,'phone':safe(request.form.get('phone'),60),
+  'address':safe(request.form.get('address'),300),'latitude':safe_coordinate(request.form.get('latitude'),-5.0,5.5) if safe(request.form.get('latitude'),40) else None,'longitude':safe_coordinate(request.form.get('longitude'),33.5,42.5) if safe(request.form.get('longitude'),40) else None,'phone':safe(request.form.get('phone'),60),'whatsapp':safe(request.form.get('whatsapp'),60),
   'email':safe(request.form.get('email'),160),'website':safe_url(request.form.get('website')),
   'description':safe(request.form.get('description'),3000),'video_url':safe_url(request.form.get('video_url'))
  }
@@ -1074,7 +1190,7 @@ def school_edit(rid):
   try:photos=json.loads(current['photos_json'] or '[]')
   except Exception:photos=[]
   if media_updates.get('cover_path') and media_updates['cover_path'] not in photos:photos.insert(0,media_updates['cover_path'])
-  c.execute('UPDATE schools SET name=:name,category=:category,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,fees_range=:fees_range,address=:address,phone=:phone,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
+  c.execute('UPDATE schools SET name=:name,category=:category,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
    {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':media_updates.get('cover_path') or current['cover_path'],'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
  audit('institution_profile_edited','school',rid,name)
  return redirect('/admin#institutions')
@@ -1137,6 +1253,16 @@ def review_reject(rid):
   cur=c.execute("UPDATE institution_reviews SET status='rejected',moderated_at=? WHERE id=?",(now(),rid))
   if cur.rowcount==0:abort(404)
  audit('institution_review_rejected','review',rid,'Review rejected; not shown publicly')
+ return redirect('/admin#reviews')
+
+@app.post('/admin/reviews/<int:rid>/restore')
+def review_restore(rid):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  cur=c.execute("UPDATE institution_reviews SET status='approved',moderated_at=? WHERE id=?",(now(),rid))
+  if cur.rowcount==0:abort(404)
+ audit('institution_review_restored','review',rid,'Review restored to public display by administrator')
  return redirect('/admin#reviews')
 
 @app.post('/admin/properties/<int:rid>/approve')
@@ -1322,47 +1448,57 @@ def referral_partner_status(rid):
 def clear_errors():return admin_action('DELETE FROM admin_errors',(),'admin_error_log_cleared','admin',None)
 @app.get('/sitemap.xml')
 def sitemap():
+ # Fetch all data before leaving the SQLite connection context. The old handler
+ # continued querying the cursor afterwards, causing 'Cannot operate on a closed database'.
+ t=now()
  with conn() as c:
-  rows=c.execute("SELECT name,slug,updated_at,logo_path,cover_path,photos_json FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY slug",(now(),)).fetchall()
-  counties=[r[0] for r in c.execute("SELECT county FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county",(now(),)).fetchall()]
+  rows=[dict(r) for r in c.execute("SELECT name,slug,updated_at,logo_path,cover_path,photos_json FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY slug",(t,)).fetchall()]
+  counties=[r[0] for r in c.execute("SELECT county FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county",(t,)).fetchall()]
   county_kind_pages=[]
   for county in counties:
    for kind,condition in [('private',"ownership='Private'"),('public',"ownership='Public'"),('boarding',"accommodation LIKE '%Boarding%'")]:
-    count=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {condition}",(county,now())).fetchone()[0]
-    if count>=3: county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
- # The sitemap must not advertise routes that the page renderer currently
- # marks noindex because their result set is too small.
- category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(now(),)).fetchall()}
- map_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -5.0 AND 5.5 AND longitude BETWEEN 33.5 AND 42.5 AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(now(),)).fetchone()[0]
- fixed=['/','/advertise','/school-portal','/campus-living','/invite-and-earn','/about','/privacy','/contact','/help']
- if sum(category_counts.values())>=3: fixed.append('/schools')
+    count=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {condition}",(county,t)).fetchone()[0]
+    if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
+  category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
+ fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/school-portal','/campus-living','/about','/privacy','/contact','/help']
  for category in ('school','college','university'):
-  if category_counts.get(category,0)>=3: fixed.append('/directory/'+category)
- if map_count>=3: fixed.append('/map')
- fixed += [f'/schools-in-{slugify(x)}' for x in counties]+county_kind_pages
- origin=current_site()
- entries=[]
+  if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
+ fixed += [f'/schools-in-{slugify(x)}' for x in counties]
+ fixed += [f'/shule-za-{slugify(x)}' for x in counties]
+ fixed += county_kind_pages
+ origin=current_site(); entries=[]
  for path in fixed:
   entries.append('<url><loc>'+xml_escape(origin+path)+'</loc></url>')
  for r in rows:
   page_url=origin+'/school/'+r['slug']
-  try: gallery=json.loads(r['photos_json'] or '[]')
-  except Exception: gallery=[]
+  try:gallery=json.loads(r.get('photos_json') or '[]')
+  except Exception:gallery=[]
   candidates=[]
-  for item in [r['logo_path'],r['cover_path']]+(gallery if isinstance(gallery,list) else []):
-   if item and item not in candidates and not str(item).endswith('/school-hero.webp'): candidates.append(item)
-  image_xml=''.join('<image:image><image:loc>'+xml_escape(public_image_url(photo,origin))+'</image:loc><image:title>'+xml_escape(r['name']+(' logo' if photo==r['logo_path'] else ' campus photograph'))+'</image:title></image:image>' for photo in candidates[:12])
-  lastmod=(r['updated_at'] or '')[:10]
+  for item in [r.get('logo_path'),r.get('cover_path')]+(gallery if isinstance(gallery,list) else []):
+   if item and item not in candidates and not str(item).endswith('/school-hero.webp'):candidates.append(item)
+  image_xml=''.join('<image:image><image:loc>'+xml_escape(public_image_url(photo,origin))+'</image:loc><image:title>'+xml_escape(r['name']+(' logo' if photo==r.get('logo_path') else ' campus photograph'))+'</image:title></image:image>' for photo in candidates[:12])
+  lastmod=(r.get('updated_at') or '')[:10]
   lastmod_xml='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
  xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'+''.join(entries)+'</urlset>'
  return app.response_class(xml,mimetype='application/xml')
 @app.get('/robots.txt')
-def robots():return f'User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: {current_site()}/sitemap.xml\n',200,{'Content-Type':'text/plain; charset=utf-8'}
+def robots():
+ rules=(f'User-agent: *\n'
+        'Allow: /\n'
+        'Disallow: /admin\n'
+        'Disallow: /admin/\n'
+        f'Sitemap: {current_site()}/sitemap.xml\n')
+ response=app.response_class(rules,status=200,mimetype='text/plain')
+ response.headers['Cache-Control']='public, max-age=300'
+ return response
 @app.get('/uploads/<path:name>')
 def uploaded(name):return send_from_directory(UPLOAD,name)
 @app.errorhandler(404)
 def not_found(e):return page('error',title='Page not found',message='The page may have moved, or the address may be incorrect.'),404
+@app.errorhandler(405)
+def method_not_allowed(e):
+ return app.response_class('Method Not Allowed',status=405,mimetype='text/plain')
 @app.errorhandler(413)
 def too_large(e):return error_page('Upload too large','The uploaded file is too large.',413)
 @app.errorhandler(Exception)
