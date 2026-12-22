@@ -38,6 +38,31 @@
       banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }));
   }
+  // Send a prepared copy of directory-support enquiries to the configured WhatsApp inbox.
+  // The ordinary POST still saves the message in the website inbox; WhatsApp requires the
+  // visitor to tap Send inside WhatsApp, so the site never claims a message was sent for them.
+  document.querySelectorAll('[data-whatsapp-support-form]').forEach((form) => {
+    form.addEventListener('submit', () => {
+      const raw = form.getAttribute('data-whatsapp-phone') || '';
+      let digits = raw.replace(/\D/g, '');
+      if (digits.startsWith('2540') && digits.length === 13) digits = '254' + digits.slice(4);
+      else if (digits.length === 10 && digits.startsWith('0')) digits = '254' + digits.slice(1);
+      else if (digits.length === 9 && /^[17]/.test(digits)) digits = '254' + digits;
+      else if (digits.startsWith('00')) digits = digits.slice(2);
+      if (digits.length < 10 || digits.length > 15) return;
+      const value = (name) => form.querySelector(`[name="${name}"]`)?.value?.trim() || '';
+      const message = [
+        'Hello Kenya Schools team. I am contacting you through kenyanschools.co.ke.',
+        `Name: ${value('name')}`,
+        `Email: ${value('email')}`,
+        `Phone: ${value('phone')}`,
+        `Subject: ${value('subject')}`,
+        `Message: ${value('message')}`
+      ].filter((line) => !line.endsWith(': ')).join('\n');
+      const url = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+  });
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js').catch(() => {}));
   }

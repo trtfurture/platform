@@ -371,6 +371,19 @@ def school_whatsapp_url(phone, school_name='the institution'):
  if not (10 <= len(digits) <= 15):return ''
  message=quote_plus(f'Hello {school_name}, I found your contact on Kenya Schools and would like to make an enquiry.')
  return f'https://wa.me/{digits}?text={message}'
+def support_whatsapp_url(phone):
+  digits=re.sub(r'\D','',str(phone or ''))
+  if digits.startswith('2540') and len(digits)==13:
+   digits='254'+digits[4:]
+  elif len(digits)==10 and digits.startswith('0'):
+   digits='254'+digits[1:]
+  elif len(digits)==9 and digits.startswith(('7','1')):
+   digits='254'+digits
+  elif digits.startswith('00'):
+   digits=digits[2:]
+  if not (10 <= len(digits) <= 15):return ''
+  message=quote_plus('Hello Kenya Schools team. I found your directory and would like assistance.')
+  return f'https://wa.me/{digits}?text={message}'
 def get_or_create_customer(name,phone,email=''):
  name=safe(name,160); phone=safe(phone,60); email=safe(email,160)
  if not name or not phone: raise ValueError('A contact name and phone number are required to create a customer account.')
@@ -621,7 +634,7 @@ def base_context():
  site=current_site(); qrurl=site+'/?source=toror-signature-qr'
  qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True); im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
  from base64 import b64encode
- return dict(current_year=datetime.now().year,publicSettings=public_settings,siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@type':'WebSite','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'description':'Find schools in Kenya by name, county and education level. Explore school, college, TVET and university profiles.','publisher':{'@type':'Organization','name':'Kenya Schools','url':site,'logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'}},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}})
+ return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@type':'WebSite','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'description':'Find schools in Kenya by name, county and education level. Explore school, college, TVET and university profiles.','publisher':{'@type':'Organization','name':'Kenya Schools','url':site,'logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'}},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}})
 def page(template,**kwargs):
  ctx=base_context(); ctx.update(kwargs)
  if template=='directory':

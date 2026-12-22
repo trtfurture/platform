@@ -832,3 +832,30 @@ textarea { resize: vertical; }
 .contact-card .contact-line span,.contact-card small.contact-line{color:#63788a;font-size:.8rem;overflow-wrap:anywhere}
 .directory-support-card p{font-size:.83rem;line-height:1.6;color:#647789}
 .review-form-note{max-width:680px}
+
+
+/* Kenya Schools direct WhatsApp support */
+.nav-whatsapp-link{display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border:1px solid #cde8d7;border-radius:999px;background:#effaf3;color:#126b3b!important;font-weight:800;white-space:nowrap}
+.nav-whatsapp-link:hover{background:#e0f4e7;color:#0b552d!important}
+.whatsapp-float{position:fixed;right:22px;bottom:22px;z-index:820;display:flex;align-items:center;gap:11px;min-width:238px;padding:11px 15px;border:1px solid rgba(255,255,255,.3);border-radius:16px;background:#087c46;color:#fff!important;text-decoration:none;box-shadow:0 12px 34px rgba(8,74,43,.28);transition:transform .18s ease,box-shadow .18s ease}
+.whatsapp-float:hover{transform:translateY(-2px);box-shadow:0 16px 38px rgba(8,74,43,.34)}
+.whatsapp-float-mark,.contact-whatsapp-mark{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border:1px solid rgba(255,255,255,.48);border-radius:50%;font-size:17px;font-weight:900;color:#fff}
+.whatsapp-float-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.whatsapp-float-copy strong{font-size:13px;line-height:1.2;color:#fff}
+.whatsapp-float-copy small{font-size:10px;line-height:1.3;color:rgba(255,255,255,.86)}
+.whatsapp-float-arrow{font-size:18px;color:#fff}
+.contact-whatsapp-panel{display:flex;align-items:center;gap:12px;margin:0 0 18px;padding:14px 16px;border:1px solid #cce8d6;border-radius:13px;background:#f0faf4;color:#145b35;text-decoration:none}
+.contact-whatsapp-panel:hover{background:#e5f6eb}
+.contact-whatsapp-mark{background:#087c46;border-color:#087c46}
+.contact-whatsapp-panel>span:nth-child(2){display:flex;flex:1;flex-direction:column;gap:3px}
+.contact-whatsapp-panel strong{font-size:14px;color:#145b35}
+.contact-whatsapp-panel small{font-size:11px;color:#567664}
+.whatsapp-form-note{margin:10px 0;color:#52705f;font-size:12px;line-height:1.55}
+.admin-field-help{display:block;margin-top:5px;color:#697989;font-size:11px;font-weight:450;line-height:1.45}
+@media(max-width:700px){
+ .whatsapp-float{right:12px;bottom:calc(78px + env(safe-area-inset-bottom));min-width:0;max-width:calc(100vw - 24px);padding:10px 12px;border-radius:14px}
+ .whatsapp-float-mark{width:34px;height:34px;flex-basis:34px}
+ .whatsapp-float-copy strong{font-size:12px}
+ .whatsapp-float-copy small{font-size:9px}
+ .nav-whatsapp-link{margin:5px 0}
+}
