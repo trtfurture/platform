@@ -90,19 +90,28 @@ def _writable_directory(path):
   return False
 
 configured_data=os.environ.get('DATA_DIR','').strip()
+# Prefer the Render persistent disk, but do not prevent a code deployment from
+# starting when an existing Render service has not attached that disk yet.
+# The admin can restore the site's SQLite backup after the code is live.
+_candidates=[]
 if configured_data:
- candidate=Path(configured_data).expanduser().resolve()
+ _candidates.append(Path(configured_data).expanduser())
+if PROD:
+ _candidates.extend([Path('/var/data'), BASE/'storage', Path('/tmp/schools-data')])
 else:
- candidate=Path('/var/data') if PROD else (BASE/'storage')
- candidate=candidate.resolve()
-if _writable_directory(candidate):
- DATA=candidate
- if PROD and DATA == Path('/var/data'):
-  print('SCHOOLS storage: using Render persistent disk at /var/data.')
-elif PROD and candidate == Path('/var/data'):
- raise RuntimeError('SCHOOLS cannot start safely: /var/data is not mounted/writable. Attach a persistent Render disk mounted at /var/data (or set DATA_DIR to a mounted persistent path). Refusing to use temporary storage so the database, uploads, backups and session key are not silently displaced.')
-else:
- raise RuntimeError(f'SCHOOLS storage directory is not writable: {candidate}. Attach a writable Render persistent disk or correct DATA_DIR.')
+ _candidates.append(BASE/'storage')
+DATA=None
+for _candidate in _candidates:
+ _candidate=_candidate.resolve()
+ if _writable_directory(_candidate):
+  DATA=_candidate
+  if PROD and _candidate == Path('/var/data'):
+   print('SCHOOLS storage: using Render persistent disk at /var/data.')
+  elif PROD:
+   print(f'WARNING: SCHOOLS persistent disk is not mounted; using temporary writable storage at {_candidate}. Restore the SQLite backup after attaching persistent storage.')
+  break
+if DATA is None:
+ raise RuntimeError('SCHOOLS cannot find a writable data directory. Check DATA_DIR and Render disk permissions.')
 UPLOAD=DATA/'uploads'; BACKUP=DATA/'backups'
 for folder in (UPLOAD,BACKUP):
  folder.mkdir(parents=True,exist_ok=True)
