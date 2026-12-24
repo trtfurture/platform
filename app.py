@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-07'
+APP_RELEASE='ks-2026-12-24-release-08'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -440,9 +440,14 @@ SCHEMA=r'''
 with conn() as c:
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
- for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
+ for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','placement',"TEXT NOT NULL DEFAULT ''"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
+ # Add a third advert placement without rebuilding the legacy site_ads table.
+ # The original slot column remains left/right for backwards compatibility;
+ # placement independently identifies screen1 (VVIP), screen2 (VIP), screen3 (regular).
+ c.execute("UPDATE site_ads SET placement=CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END WHERE COALESCE(placement,'')=''")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_site_ads_placement ON site_ads(placement,active,sort_order)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_portal_tracking ON portal_enquiries(tracking_code)")
  c.execute("""UPDATE payment_records
@@ -523,20 +528,22 @@ def normalise_whatsapp(value):
     return digits if 9 <= len(digits) <= 15 else ''
 
 def active_side_ads():
-    """Return the active advert queue for the two independent homepage screens."""
+    """Return active advert queues for the VVIP, VIP and regular homepage screens."""
     t=now()
     with conn() as c:
-        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY slot,sort_order ASC,id DESC",(t,t)).fetchall()]
-    result={'left':[],'right':[]}
+        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order ASC,id DESC",(t,t)).fetchall()]
+    result={'screen1':[],'screen2':[],'screen3':[]}
     for row in rows:
-        if row.get('slot') in result:
-            result[row['slot']].append(row)
+        placement=row.get('placement') or ('screen1' if row.get('slot')=='left' else 'screen2')
+        if placement in result:
+            row['placement']=placement
+            result[placement].append(row)
     return result
 
 def site_ad_snapshot(row):
     if not row: return None
     data=dict(row)
-    return {key:data.get(key,'') for key in ('id','title','subtitle','image_path','video_path','target_url','slot','sort_order','active','starts_at','ends_at','created_at','updated_at')}
+    return {key:data.get(key,'') for key in ('id','title','subtitle','image_path','video_path','target_url','slot','placement','sort_order','active','starts_at','ends_at','created_at','updated_at')}
 
 def store_ad_version(c, ad_id, action, before=None, after=None):
     c.execute('INSERT INTO site_ad_versions(ad_id,action,before_json,after_json,changed_by,created_at) VALUES(?,?,?,?,?,?)',
@@ -1442,7 +1449,7 @@ def about():return page('about')
 @app.get('/help')
 def help_centre():return page('help',metaTitle='Help Centre | Kenya Schools',metaDescription='Simple guidance for searching institutions, understanding profiles, submitting reviews and contacting Kenya Schools.')
 @app.get('/contact')
-def contact():return page('contact',sent=request.args.get('sent')=='1')
+def contact():return page('contact',sent=request.args.get('sent')=='1',prefillSubject=safe(request.args.get('subject'),160))
 @app.post('/contact')
 @limiter.limit('8 per hour')
 def contact_post():
@@ -1616,8 +1623,11 @@ def admin_featured_reorder():
 def admin_ad_save():
  r=admin_guard()
  if r:return r
- title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); slot=safe(request.form.get('slot'),10)
- if not title or not target or slot not in ('left','right'):return error_page('Complete the advert','Enter a title, valid destination URL and screen position.')
+ title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); placement=safe(request.form.get('placement'),12)
+ if not placement:
+  legacy_slot=safe(request.form.get('slot'),10); placement='screen1' if legacy_slot=='left' else 'screen2' if legacy_slot=='right' else ''
+ if not title or not target or placement not in ('screen1','screen2','screen3'):return error_page('Complete the advert','Enter a title, valid destination URL and one of the three screen positions.')
+ slot='left' if placement=='screen1' else 'right'
  try:
   sort_order=max(0,min(10000,int(request.form.get('sort_order') or 0)))
   starts_at=parse_ad_datetime(request.form.get('starts_at'))
@@ -1650,17 +1660,17 @@ def admin_ad_save():
    before=dict(old)
    image_path= new_image or ('' if new_video else old['image_path'])
    video_path= new_video or ('' if new_image else old['video_path'])
-   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,slot=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',
-    (title,subtitle,image_path,video_path,target,slot,sort_order,active,starts_at,ends_at,now(),ad_id))
+   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,slot=?,placement=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',
+    (title,subtitle,image_path,video_path,target,slot,placement,sort_order,active,starts_at,ends_at,now(),ad_id))
    after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
    store_ad_version(c,ad_id,'updated',before,after)
   else:
-   cur=c.execute('INSERT INTO site_ads(title,subtitle,image_path,video_path,target_url,slot,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-    (title,subtitle,new_image,new_video,target,slot,sort_order,active,starts_at,ends_at,now(),now()))
+   cur=c.execute('INSERT INTO site_ads(title,subtitle,image_path,video_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    (title,subtitle,new_image,new_video,target,slot,placement,sort_order,active,starts_at,ends_at,now(),now()))
    ad_id=cur.lastrowid
    after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
    store_ad_version(c,ad_id,'created',None,after)
- audit('side_ad_saved','advert',ad_id,title+' · '+slot+(' · video' if new_video else (' · image' if new_image else '')))
+ audit('side_ad_saved','advert',ad_id,title+' · '+placement+(' · video' if new_video else (' · image' if new_image else '')))
  return redirect('/admin#advertising')
 
 @app.post('/admin/ads/<int:ad_id>/delete')
@@ -1712,9 +1722,9 @@ def admin_portal_pricing_save():
 def sponsored_ad_impression(ad_id):
  t=now()
  with conn() as c:
-  ad=c.execute("SELECT id,slot FROM site_ads WHERE id=? AND COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
+  ad=c.execute("SELECT id,COALESCE(NULLIF(placement,''),slot) AS placement FROM site_ads WHERE id=? AND COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
   if not ad:return {'ok':False},404
-  c.execute('INSERT INTO site_ad_impressions(ad_id,slot,created_at) VALUES(?,?,?)',(ad_id,ad['slot'],t))
+  c.execute('INSERT INTO site_ad_impressions(ad_id,slot,created_at) VALUES(?,?,?)',(ad_id,ad['placement'],t))
  return {'ok':True}
 
 @app.get('/sponsored/<int:ad_id>')
@@ -1792,7 +1802,7 @@ def admin_dashboard():
   for reply in c.execute('SELECT * FROM message_thread_replies ORDER BY id DESC LIMIT 1000').fetchall():
    key=f"{reply['message_type']}:{reply['message_id']}"
    message_thread_replies.setdefault(key,[]).append(dict(reply))
-  site_ads=[dict(x) for x in c.execute('SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY slot,sort_order,id DESC').fetchall()]
+  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order,id DESC").fetchall()]
   for ad in site_ads:
    ad['versions']=[dict(v) for v in c.execute('SELECT action,created_at,changed_by,before_json,after_json FROM site_ad_versions WHERE ad_id=? ORDER BY id DESC LIMIT 8',(ad['id'],)).fetchall()]
    for version in ad['versions']:

@@ -18,13 +18,13 @@
     <div class="hero-note"><span>01</span> DISCOVER WITH CONFIDENCE <small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
   </section>
 
-  <section class="container home-ad-screens" aria-label="Sponsored school and campus advertising">
-    {% for slot,label,number in [('left','School spotlight','01'),('right','Campus spotlight','02')] %}
-    <article class="home-ad-screen home-ad-screen-{{ slot }}">
-      <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">SPONSORED EDUCATION</span><h2>{{ label }}</h2></div></div><span class="home-ad-screen-tag">{{ 'SCREEN 01' if slot=='left' else 'SCREEN 02' }}</span></div>
-      {% if sideAds[slot] %}
+  <section class="container home-ad-screens" aria-label="Three sponsored education advertising screens">
+    {% for placement,label,number,tier in [('screen1','School spotlight','01','VVIP'),('screen2','Campus spotlight','02','VIP')] %}
+    <article class="home-ad-screen home-ad-screen-{{ placement }}" data-ad-tier="{{ tier|lower }}">
+      <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">{{ tier }} SPONSORED EDUCATION</span><h2>{{ label }}</h2></div></div><span class="home-ad-screen-tag">SCREEN {{ number }}</span></div>
+      {% if sideAds[placement] %}
       <div class="home-ad-screen-rotator" data-ad-rotator aria-label="{{ label }} adverts">
-        {% for ad in sideAds[slot] %}
+        {% for ad in sideAds[placement] %}
         <article class="home-ad-screen-slide{% if loop.first %} is-active{% endif %}" data-ad-slide data-ad-id="{{ ad.id }}" data-ad-impression-url="/sponsored/{{ ad.id }}/impression" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>
           <a class="home-ad-screen-link" href="/sponsored/{{ ad.id }}" target="_blank" rel="sponsored noopener" aria-label="Open sponsored advert: {{ ad.title }}">
             <div class="home-ad-screen-media">
@@ -32,16 +32,30 @@
               {% elif ad.image_path %}<img src="{{ ad.image_path }}" alt="{{ ad.title }}" loading="lazy">
               {% else %}<div class="home-ad-screen-placeholder"><span>KENYA SCHOOLS</span><strong>{{ ad.title[:2]|upper }}</strong></div>{% endif %}
             </div>
-            <div class="home-ad-screen-copy"><span class="home-ad-label">FEATURED INSTITUTION</span><h3>{{ ad.title }}</h3><p>{{ ad.subtitle or 'Discover this institution, its programmes and admissions information.' }}</p><span class="home-ad-cta">Explore advert <span aria-hidden="true">↗</span></span></div>
+            <div class="home-ad-screen-copy"><span class="home-ad-label">{{ tier }} FEATURED INSTITUTION</span><h3>{{ ad.title }}</h3><p>{{ ad.subtitle or 'Discover this institution, its programmes and admissions information.' }}</p><span class="home-ad-cta">Explore school <span aria-hidden="true">↗</span></span></div>
           </a>
         </article>
         {% endfor %}
       </div>
+      {% elif placement == 'screen1' %}
+      <div class="home-ad-demo home-ad-screen-empty">
+        <a class="home-ad-demo-visual" href="/schools?q=Alliance%20High%20School" aria-label="View Alliance High School search results">
+          <img class="home-ad-demo-main" src="https://upload.wikimedia.org/wikipedia/commons/8/8f/New_Complex_at_Alliance_High_School.jpg" alt="A house block at Alliance High School" loading="lazy">
+          <img class="home-ad-demo-inset" src="https://upload.wikimedia.org/wikipedia/commons/8/8a/Alliance_High_School_Chapel.jpg" alt="The chapel at Alliance High School" loading="lazy">
+          <span class="home-ad-demo-stamp">VVIP · SAMPLE CREATIVE</span>
+        </a>
+        <div class="home-ad-screen-copy home-ad-demo-copy"><span class="home-ad-label">ILLUSTRATIVE SCHOOL CAMPAIGN</span><h3>Alliance High School</h3><p>A campus with history. A future full of possibility.</p><a class="home-ad-cta" href="/schools?q=Alliance%20High%20School">Preview school search <span aria-hidden="true">↗</span></a><small class="home-ad-demo-disclaimer">Design example only. Not an official or paid Alliance High School campaign.</small></div>
+      </div>
+      <div class="home-ad-demo-credits"><span>Photographs:</span> <a href="https://commons.wikimedia.org/wiki/File:New_Complex_at_Alliance_High_School.jpg" target="_blank" rel="noopener">Hansie453</a> and <a href="https://commons.wikimedia.org/wiki/File:Alliance_High_School_Chapel.jpg" target="_blank" rel="noopener">NevilleOmangi</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></div>
       {% else %}
-      <div class="home-ad-screen-empty"><div class="home-ad-screen-media"><div class="home-ad-screen-placeholder"><span>YOUR SCHOOL HERE</span><strong>{{ number }}</strong></div></div><div class="home-ad-screen-copy"><span class="home-ad-label">OPEN ADVERTISING SPACE</span><h3>Show your school to families and learners.</h3><p>Feature admissions, campus life, programmes, events, photographs or a short video.</p><a class="home-ad-cta" href="/advertise">Book this screen <span aria-hidden="true">↗</span></a></div></div>
+      <div class="home-ad-screen-empty home-ad-open-space"><div class="home-ad-screen-placeholder"><span>YOUR SCHOOL · YOUR STORY</span><strong>02</strong></div><div class="home-ad-screen-copy"><span class="home-ad-label">VIP ADVERTISING SPACE</span><h3>Put your school in the spotlight.</h3><a class="home-ad-cta" href="/advertise#packages">Book Screen 02 <span aria-hidden="true">↗</span></a></div></div>
       {% endif %}
     </article>
     {% endfor %}
+  </section>
+  <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
+    <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>
+    <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
   </section>
 
   {% if manual_featured|length %}<section class="container section manual-featured-section"><div class="section-heading"><div><div class="eyebrow">FEATURED INSTITUTIONS</div><h2>Schools selected for you to discover.</h2><p>A curated selection of institutions across the directory.</p></div><a href="/schools" class="text-link">Explore all schools</a></div><div class="school-grid">{% for school in manual_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div></section>{% endif %}
@@ -97,9 +111,22 @@
     <div class="portal-panel"><div class="eyebrow">YOUR DIGITAL FRONT DOOR</div><h2>Give your institution<br>a website of its own.</h2><p>Get a modern school website with a simple dashboard to manage news, admissions and campus information.</p><a class="button button-outline" href="/school-portal">Explore school portals</a><div class="portal-art"><div class="portal-window"><div class="portal-lines"></div><div class="portal-blocks"></div></div></div></div>
   </section>
 
-  <section class="container section living-section">
-    <div class="living-copy"><div class="eyebrow">BEYOND THE CLASSROOM</div><h2>Find your place<br>around campus.</h2><p>Explore student accommodation, hostels and nearby services as the campus marketplace grows.</p><a class="button button-dark" href="https://trorinovationstech.co.ke" target="_blank" rel="noopener">Open campus living hub</a><a class="text-link" href="/campus-living">Browse property listings on Kenya Schools</a></div>
-    <div class="living-card"><div class="living-photo"></div><div class="living-card-copy"><span class="promo-badge vip">CAMPUS LIVING</span><h3>Student stays & rentals</h3><p>Discover places to stay near colleges and universities.</p><a href="/campus-living" class="button button-outline">Explore listings</a></div></div>
+  <section class="container section home-ad-screen home-ad-screen-screen3" data-ad-tier="regular" aria-label="Screen 03 regular school advertising">
+    <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">03</span><div><span class="eyebrow">STANDARD · REGULAR ADVERTISING</span><h2>School noticeboard</h2></div></div><span class="home-ad-screen-tag">SCREEN 03</span></div>
+    {% if sideAds['screen3'] %}
+    <div class="home-ad-screen-rotator" data-ad-rotator aria-label="Regular school adverts">
+      {% for ad in sideAds['screen3'] %}
+      <article class="home-ad-screen-slide{% if loop.first %} is-active{% endif %}" data-ad-slide data-ad-id="{{ ad.id }}" data-ad-impression-url="/sponsored/{{ ad.id }}/impression" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>
+        <a class="home-ad-screen-link" href="/sponsored/{{ ad.id }}" target="_blank" rel="sponsored noopener" aria-label="Open sponsored advert: {{ ad.title }}">
+          <div class="home-ad-screen-media">{% if ad.video_path %}<video src="{{ ad.video_path }}" {% if ad.image_path %}poster="{{ ad.image_path }}"{% endif %} muted autoplay loop playsinline preload="metadata" aria-label="{{ ad.title }} advert video"></video>{% elif ad.image_path %}<img src="{{ ad.image_path }}" alt="{{ ad.title }}" loading="lazy">{% else %}<div class="home-ad-screen-placeholder"><span>KENYA SCHOOLS</span><strong>03</strong></div>{% endif %}</div>
+          <div class="home-ad-screen-copy"><span class="home-ad-label">REGULAR SCHOOL ADVERT</span><h3>{{ ad.title }}</h3><p>{{ ad.subtitle or 'Share your school news, admissions and events with families.' }}</p><span class="home-ad-cta">View advert <span aria-hidden="true">↗</span></span></div>
+        </a>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="home-ad-screen-empty home-ad-open-space home-ad-open-space-wide"><div class="home-ad-screen-placeholder"><span>YOUR SCHOOL · YOUR MESSAGE</span><strong>03</strong></div><div class="home-ad-screen-copy"><span class="home-ad-label">REGULAR ADVERTISING SPACE</span><h3>Reach families with your school's next announcement.</h3><a class="home-ad-cta" href="/advertise#packages">Ask about regular advertising <span aria-hidden="true">↗</span></a></div></div>
+    {% endif %}
   </section>
 </main>
 {% include 'partials/footer.html' %}

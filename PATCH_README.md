@@ -24,3 +24,8 @@ This is a replacement-only patch for the existing Render + GitHub project. It do
 ## Important image note
 
 The five credited campus images are served directly from Wikimedia Commons; the application itself remains hosted on Render. All other seeded institutions intentionally show a monogram until a real, properly authorised photograph is supplied. New institution submissions now explicitly request actual campus photographs only, not AI-generated or generic stock images.
+
+
+## Release 08 update
+
+Release 08 adds the VVIP, VIP and regular three-screen advertising layout. See `KENYANSCHOOLS_RELEASE_08_UPGRADE.md` for the placement mapping, database migration, pricing note and deployment checks.

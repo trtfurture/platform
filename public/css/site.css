@@ -1111,3 +1111,87 @@ textarea { resize: vertical; }
 @media(max-width:380px){.service-hub-strip{grid-template-columns:1fr}.home-ad-screen-tag{font-size:.53rem}.home-ad-screen-number{width:32px;height:32px;flex-basis:32px}}
 .ad-version-diff{display:grid;gap:3px;margin-top:4px;padding:6px 8px;border-radius:6px;background:#fff;overflow-wrap:anywhere}
 .ad-version-diff small{color:#71808b;font-size:.66rem;line-height:1.4}
+
+/* Release 08: landscape advertising ladder (VVIP, VIP, regular). */
+.home-ad-screens{align-items:stretch;gap:16px;margin-top:24px;margin-bottom:20px}
+.home-ad-screen{border-radius:16px;box-shadow:0 9px 26px rgba(22,49,70,.075)}
+.home-ad-screen-link,.home-ad-screen-empty{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);min-height:258px}
+.home-ad-screen-media{height:100%;min-height:258px;aspect-ratio:auto}
+.home-ad-screen-copy{padding:18px;gap:9px}
+.home-ad-screen-copy h3{font-size:clamp(1.05rem,1.45vw,1.4rem)}
+.home-ad-screen-copy p{font-size:.78rem}
+.home-ad-screen-number{background:#fff1db;color:#9a5a11}
+.home-ad-screen-1 .home-ad-screen-number,.home-ad-screen-screen1 .home-ad-screen-number{background:#fff0d4;color:#9b5810}
+.home-ad-screen-screen2 .home-ad-screen-number{background:#eaf0ff;color:#284e9b}
+.home-ad-demo{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);min-height:258px;background:#102b42}
+.home-ad-demo-visual{position:relative;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.75fr);grid-template-rows:1fr 1fr;gap:5px;min-width:0;min-height:258px;overflow:hidden;background:#1c3b4f}
+.home-ad-demo-visual img{display:block;width:100%;height:100%;min-height:0;object-fit:cover}
+.home-ad-demo-main{grid-row:1/3}
+.home-ad-demo-inset{grid-column:2;grid-row:1/3}
+.home-ad-demo-stamp{position:absolute;left:12px;top:12px;padding:7px 10px;border-radius:999px;background:#f4b64d;color:#2d281e;font-size:.58rem;font-weight:950;letter-spacing:.08em}
+.home-ad-demo-copy{background:linear-gradient(145deg,#17354d,#0e2539);color:#fff}
+.home-ad-demo-copy .home-ad-label{color:#ffc66f}
+.home-ad-demo-copy h3{color:#fff;font-size:clamp(1.12rem,1.7vw,1.55rem)}
+.home-ad-demo-copy p{color:#d4e0e8}
+.home-ad-demo-copy .home-ad-cta{color:#ffd083}
+.home-ad-demo-disclaimer{margin-top:2px;color:#b7c7d1;font-size:.62rem;line-height:1.4}
+.home-ad-demo-credits{padding:7px 12px;border-top:1px solid #e8edf0;background:#fbfcfd;color:#82909a;font-size:.59rem;line-height:1.4}
+.home-ad-demo-credits a{color:#506c80;text-decoration:underline}
+.home-ad-open-space{background:linear-gradient(120deg,#132f48,#285c6c);color:#fff}
+.home-ad-open-space .home-ad-screen-placeholder{background:linear-gradient(140deg,#14354d,#287b76);min-height:258px}
+.home-ad-open-space .home-ad-screen-copy{color:#fff}
+.home-ad-open-space .home-ad-label{color:#ffcf82}
+.home-ad-open-space .home-ad-screen-copy h3{color:#fff}
+.home-ad-open-space .home-ad-cta{color:#ffcf82}
+.home-ad-screen-screen3{margin-top:34px;margin-bottom:30px}
+.home-ad-screen-screen3 .home-ad-screen-link,.home-ad-open-space-wide{grid-template-columns:minmax(0,1.75fr) minmax(0,.75fr);min-height:225px}
+.home-ad-screen-screen3 .home-ad-screen-media,.home-ad-open-space-wide .home-ad-screen-placeholder{min-height:225px}
+.home-ad-open-space-wide .home-ad-screen-placeholder{background:linear-gradient(120deg,#243e65,#4d7792)}
+.ad-contact-strip{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:0;margin-bottom:38px;padding:14px 18px;border-radius:13px;background:#102b42;color:#fff}
+.ad-contact-strip>div{display:grid;gap:4px;min-width:0}
+.ad-contact-strip .eyebrow{color:#f7bf68;font-size:.58rem;letter-spacing:.12em}
+.ad-contact-strip strong{font-size:.9rem;line-height:1.35}
+.ad-contact-strip nav{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px}
+.ad-contact-strip nav a{display:inline-flex;align-items:center;justify-content:center;padding:8px 11px;border:1px solid rgba(255,255,255,.25);border-radius:999px;color:#fff;font-size:.7rem;font-weight:850;text-decoration:none;white-space:nowrap}
+.ad-contact-strip nav a:first-child{border-color:#f4b64d;background:#f4b64d;color:#302718}
+.ad-contact-strip nav a:hover{background:rgba(255,255,255,.12)}
+.home-ad-screen-tag{background:#f6f8fa}
+@media(max-width:980px){
+ .home-ad-screen-link,.home-ad-screen-empty,.home-ad-demo{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}
+ .home-ad-screen-link,.home-ad-screen-empty,.home-ad-demo,.home-ad-screen-media,.home-ad-demo-visual{min-height:230px}
+}
+@media(max-width:720px){
+ .home-ad-screens{grid-template-columns:1fr;gap:14px;margin-top:18px;margin-bottom:16px}
+ .home-ad-screen-link,.home-ad-screen-empty,.home-ad-demo{grid-template-columns:1fr;min-height:0}
+ .home-ad-screen-media,.home-ad-demo-visual{min-height:0;height:auto;aspect-ratio:16/9}
+ .home-ad-screen-copy{min-height:0;padding:14px 16px 16px}
+ .home-ad-demo-copy{padding:15px 16px 16px}
+ .home-ad-open-space .home-ad-screen-placeholder{min-height:0;aspect-ratio:16/6}
+ .home-ad-screen-screen3{margin-top:25px;margin-bottom:24px}
+ .home-ad-screen-screen3 .home-ad-screen-link,.home-ad-open-space-wide{grid-template-columns:1fr;min-height:0}
+ .home-ad-screen-screen3 .home-ad-screen-media,.home-ad-open-space-wide .home-ad-screen-placeholder{min-height:0;aspect-ratio:16/7}
+ .ad-contact-strip{align-items:flex-start;flex-direction:column;margin-bottom:27px;padding:14px}
+ .ad-contact-strip nav{justify-content:flex-start}
+}
+@media(max-width:390px){
+ .home-ad-demo-visual{grid-template-columns:1fr .7fr}
+ .home-ad-demo-stamp{font-size:.51rem}
+ .ad-contact-strip nav a{padding:7px 9px;font-size:.66rem}
+}
+.regular-advert-rate{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:18px 0 12px;padding:17px 19px;border:1px solid #e1e8ed;border-left:4px solid #dca34b;border-radius:12px;background:#fbfcfd}
+.regular-advert-rate>div{display:grid;gap:5px;min-width:0}
+.regular-advert-rate .eyebrow{color:#9a681f;font-size:.6rem;letter-spacing:.12em}
+.regular-advert-rate strong{color:#17324d;font-size:.95rem}
+.regular-advert-rate small{color:#6e7d88;font-size:.76rem;line-height:1.45}
+@media(max-width:600px){.regular-advert-rate{align-items:flex-start;flex-direction:column;padding:14px}}
+/* Slightly lower profile keeps the top advertising cards visibly landscape. */
+.home-ad-screen-link,.home-ad-screen-empty,.home-ad-demo{min-height:226px}
+.home-ad-screen-media,.home-ad-demo-visual{min-height:226px}
+.home-ad-demo-visual{display:block}
+.home-ad-demo-visual img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.home-ad-demo-visual .home-ad-demo-main{inset:0}
+.home-ad-demo-visual .home-ad-demo-inset{inset:auto 12px 12px auto;width:34%;height:43%;border:4px solid #fff;border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.28)}
+@media(max-width:720px){.home-ad-screen-media,.home-ad-demo-visual{min-height:0}}
+.ad-studio-slot-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.ad-studio-slot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.ad-studio-slot-grid{grid-template-columns:1fr}}
