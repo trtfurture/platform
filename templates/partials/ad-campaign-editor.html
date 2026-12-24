@@ -1,7 +1,7 @@
 {% macro scene_card(scene) -%}
-<div class="ad-scene-card" data-ad-scene-card draggable="true">
+<div class="ad-scene-card ad-creative-card" data-ad-scene-card draggable="true">
   <div class="ad-scene-card-head">
-    <strong><span data-ad-scene-number>01</span> · Creative scene</strong>
+    <strong><span data-ad-scene-number>01</span> · Creative scene</strong><span class="ad-drag-hint">⠿ Drag to arrange</span>
     <div class="ad-scene-move-tools">
       <button type="button" class="mini-button" data-scene-up aria-label="Move scene up">↑</button>
       <button type="button" class="mini-button" data-scene-down aria-label="Move scene down">↓</button>
@@ -15,9 +15,18 @@
     <label class="ad-scene-destination">Scene destination (optional)<input type="url" name="scene_target_url[]" value="{{ scene.target_url|default('') }}" placeholder="Blank uses the campaign destination"></label>
   </div>
   <div class="ad-scene-fields ad-scene-fields-bottom">
-    <label>Artwork / video<input type="file" name="scene_media[]" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"><small>JPG/PNG/WebP up to 8MB · MP4/WebM up to 30MB. Leave blank to keep the current scene.</small></label>
+    <label class="ad-upload-field">Media for this scene
+      <span class="ad-dropzone" data-ad-dropzone><span class="ad-drop-icon">＋</span><strong>Drop image or video here</strong><small>or click to browse · JPG, PNG, WebP, MP4, WebM</small><input type="file" name="scene_media[]" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" data-ad-media-input></span>
+      <small>Images up to 8MB · videos up to 30MB. Leave empty to keep the current media.</small></label>
     <label>Image display time (seconds)<input type="number" name="scene_duration[]" min="3" max="60" value="{{ scene.duration_seconds|default(8) }}"><small>Videos play to completion. This is their fallback time if playback cannot start.</small></label>
     <label>Transition<select name="scene_transition[]"><option value="fade" {{ 'selected' if scene.transition|default('fade')=='fade' else '' }}>Smooth fade</option><option value="cut" {{ 'selected' if scene.transition|default('fade')=='cut' else '' }}>Clean cut</option><option value="slide" {{ 'selected' if scene.transition|default('fade')=='slide' else '' }}>Slide</option></select></label>
+  </div>
+  <div class="ad-scene-fields ad-creative-controls">
+    <label>Font style<select name="scene_font[]"><option value="modern" {{ 'selected' if scene.font_family|default('modern')=='modern' else '' }}>Modern sans</option><option value="editorial" {{ 'selected' if scene.font_family|default('modern')=='editorial' else '' }}>Editorial</option><option value="rounded" {{ 'selected' if scene.font_family|default('modern')=='rounded' else '' }}>Rounded</option><option value="condensed" {{ 'selected' if scene.font_family|default('modern')=='condensed' else '' }}>Condensed bold</option><option value="classic" {{ 'selected' if scene.font_family|default('modern')=='classic' else '' }}>Classic serif</option></select></label>
+    <label>Text animation<select name="scene_animation[]"><option value="fade-up" {{ 'selected' if scene.text_animation|default('fade-up')=='fade-up' else '' }}>Fade up</option><option value="fade" {{ 'selected' if scene.text_animation|default('fade-up')=='fade' else '' }}>Fade in</option><option value="zoom" {{ 'selected' if scene.text_animation|default('fade-up')=='zoom' else '' }}>Zoom in</option><option value="type" {{ 'selected' if scene.text_animation|default('fade-up')=='type' else '' }}>Type reveal</option><option value="none" {{ 'selected' if scene.text_animation|default('fade-up')=='none' else '' }}>No animation</option></select></label>
+    <label>Composition<select name="scene_layout[]"><option value="cinematic" {{ 'selected' if scene.layout_style|default('cinematic')=='cinematic' else '' }}>Cinematic overlay</option><option value="clean" {{ 'selected' if scene.layout_style|default('cinematic')=='clean' else '' }}>Clean split</option><option value="poster" {{ 'selected' if scene.layout_style|default('cinematic')=='poster' else '' }}>Bold poster</option><option value="minimal" {{ 'selected' if scene.layout_style|default('cinematic')=='minimal' else '' }}>Minimal</option></select></label>
+    <label>Text alignment<select name="scene_position[]"><option value="left" {{ 'selected' if scene.text_position|default('left')=='left' else '' }}>Left</option><option value="center" {{ 'selected' if scene.text_position|default('left')=='center' else '' }}>Centre</option><option value="right" {{ 'selected' if scene.text_position|default('left')=='right' else '' }}>Right</option></select></label>
+    <label>Text colour<input type="color" name="scene_color[]" value="{{ scene.text_color|default('#ffffff') }}"></label>
   </div>
   <div class="ad-scene-current-media" data-scene-current-media data-existing-image="{{ scene.image_path|default('') }}" data-existing-video="{{ scene.video_path|default('') }}">
     {% if scene.video_path %}<video src="{{ scene.video_path }}" muted controls preload="metadata"></video>{% elif scene.image_path %}<img src="{{ scene.image_path }}" alt="Current scene artwork">{% else %}<span>New scene · upload an image or video</span>{% endif %}
@@ -26,7 +35,7 @@
 {%- endmacro %}
 {% macro scene_editor(scenes) -%}
 <div class="ad-tv-editor" data-ad-tv-editor>
-  <div class="ad-tv-editor-heading"><div><span class="eyebrow">CAMPAIGN TIMELINE</span><strong>Build the advert scene by scene</strong><small>One campaign can feature several schools. Scene 1 plays, then scene 2, then scene 3. The next campaign starts only after this campaign finishes.</small></div><div class="ad-scene-toolbar"><button class="mini-button mini-primary" type="button" data-add-ad-scene>＋ Add scene</button><button class="mini-button" type="button" data-preview-campaign>▶ Preview campaign</button></div></div>
+  <div class="ad-tv-editor-heading"><div><span class="eyebrow">VISUAL ADVERT BUILDER</span><strong>Design each scene like a mini advert</strong><small>Upload photos or videos, drag scenes into order, choose typography, composition, text colour and motion. Preview before publishing.</small></div><div class="ad-scene-toolbar"><button class="mini-button mini-primary" type="button" data-add-ad-scene>＋ Add scene</button><button class="mini-button" type="button" data-preview-campaign>▶ Preview campaign</button></div></div>
   <div class="ad-scene-list" data-ad-scene-list>
     {% for scene in scenes %}{{ scene_card(scene) }}{% endfor %}
   </div>

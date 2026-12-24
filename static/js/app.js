@@ -222,10 +222,39 @@
       if (play) startPreview();
       if (stop) stopPreview();
     });
+    const acceptMediaFile = (card, file) => {
+      if (!card || !file) return;
+      const allowed = ['image/jpeg','image/png','image/webp','video/mp4','video/webm'];
+      const limit = file.type.startsWith('video/') ? 30 * 1024 * 1024 : 8 * 1024 * 1024;
+      if (!allowed.includes(file.type) || file.size > limit) {
+        window.alert('Choose JPG, PNG or WebP up to 8MB, or MP4/WebM video up to 30MB.');
+        return;
+      }
+      const input = card.querySelector('input[name="scene_media[]"]');
+      if (!input) return;
+      const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files;
+      updateCurrentMedia(card, file);
+      const drop = card.querySelector('[data-ad-dropzone]');
+      if (drop) { const strong = drop.querySelector('strong'); if (strong) strong.textContent = file.name; drop.classList.add('has-file'); }
+    };
     editor.addEventListener('change', (event) => {
       if (event.target.matches('input[type="file"][name="scene_media[]"]')) {
-        updateCurrentMedia(event.target.closest('[data-ad-scene-card]'), event.target.files?.[0]);
+        acceptMediaFile(event.target.closest('[data-ad-scene-card]'), event.target.files?.[0]);
       }
+    });
+    editor.addEventListener('dragover', (event) => {
+      const zone = event.target.closest('[data-ad-dropzone]');
+      if (zone && event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); zone.classList.add('is-over'); }
+    });
+    editor.addEventListener('dragleave', (event) => {
+      const zone = event.target.closest('[data-ad-dropzone]');
+      if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('is-over');
+    });
+    editor.addEventListener('drop', (event) => {
+      const zone = event.target.closest('[data-ad-dropzone]');
+      if (!zone || !event.dataTransfer?.files?.length) return;
+      event.preventDefault(); zone.classList.remove('is-over');
+      acceptMediaFile(zone.closest('[data-ad-scene-card]'), event.dataTransfer.files[0]);
     });
     let dragging = null;
     list.addEventListener('dragstart', (event) => {
@@ -256,6 +285,11 @@
         subtitle: value('input[name="scene_subtitle[]"]') || form.querySelector('[name="subtitle"]')?.value || '',
         duration: Math.max(3, Math.min(60, Number(value('input[name="scene_duration[]"]') || 8))),
         transition: value('select[name="scene_transition[]"]') || 'fade',
+        font: value('select[name="scene_font[]"]') || 'modern',
+        animation: value('select[name="scene_animation[]"]') || 'fade-up',
+        layout: value('select[name="scene_layout[]"]') || 'cinematic',
+        position: value('select[name="scene_position[]"]') || 'left',
+        color: value('input[name="scene_color[]"]') || '#ffffff',
         file,
         src: file ? URL.createObjectURL(file) : (currentVideo || currentImage),
         isVideo: file ? file.type.startsWith('video/') : Boolean(currentVideo)
@@ -284,7 +318,8 @@
       } else {
         const placeholder = document.createElement('div'); placeholder.className = 'ad-preview-live-placeholder'; placeholder.textContent = 'Upload artwork or video for this scene'; mediaWrap.append(placeholder);
       }
-      const copy = document.createElement('div'); copy.className = 'ad-preview-live-copy';
+      const copy = document.createElement('div'); copy.className = `ad-preview-live-copy ad-font-${data.font} ad-layout-${data.layout} ad-text-${data.position} ad-motion-${data.animation}`;
+      copy.style.setProperty('--ad-copy-color', data.color);
       const heading = document.createElement('strong'); heading.textContent = data.title;
       const message = document.createElement('span'); message.textContent = data.subtitle;
       const cta = document.createElement('em'); cta.textContent = 'Discover this school ↗';

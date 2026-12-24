@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-12-1-inbox-house-ads-hotfix'
+APP_RELEASE='ks-2026-12-24-release-12-3-visual-ad-studio'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -481,9 +481,13 @@ def migrate_schema(c):
   id INTEGER PRIMARY KEY AUTOINCREMENT, ad_id INTEGER NOT NULL, title TEXT DEFAULT '', subtitle TEXT DEFAULT '',
   image_path TEXT DEFAULT '', video_path TEXT DEFAULT '', target_url TEXT DEFAULT '',
   duration_seconds INTEGER NOT NULL DEFAULT 8, sort_order INTEGER NOT NULL DEFAULT 0,
-  transition TEXT NOT NULL DEFAULT 'fade', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  transition TEXT NOT NULL DEFAULT 'fade', font_family TEXT NOT NULL DEFAULT 'modern', text_animation TEXT NOT NULL DEFAULT 'fade-up', layout_style TEXT NOT NULL DEFAULT 'cinematic', text_position TEXT NOT NULL DEFAULT 'left', text_color TEXT NOT NULL DEFAULT '#ffffff', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE)""")
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id)")
+ # Visual creative controls are additive; existing adverts keep safe defaults.
+ for col,definition in [('font_family',"TEXT NOT NULL DEFAULT 'modern'"),('text_animation',"TEXT NOT NULL DEFAULT 'fade-up'"),('layout_style',"TEXT NOT NULL DEFAULT 'cinematic'"),('text_position',"TEXT NOT NULL DEFAULT 'left'"),('text_color',"TEXT NOT NULL DEFAULT '#ffffff'")]:
+  cols=[r['name'] for r in c.execute('PRAGMA table_info(site_ad_scenes)')]
+  if col not in cols: c.execute(f'ALTER TABLE site_ad_scenes ADD COLUMN {col} {definition}')
  # First-party house campaigns: fill only empty screen slots; never replace an existing advertiser.
  house_campaigns = [
   ('Kenya Schools · VVIP spotlight','Give your institution the premium stage.','screen1','left',0,[('Your school deserves the spotlight','Premium visibility across Kenya Schools.','/images/ads/screen01-01.svg',9,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/images/ads/screen01-02.svg',9,'slide'),('Own the first impression','Ask about VVIP featured advertising.','/images/ads/screen01-03.svg',9,'fade')]),
@@ -1705,11 +1709,16 @@ def admin_ad_save():
  scene_targets=request.form.getlist('scene_target_url[]')
  scene_durations=request.form.getlist('scene_duration[]')
  scene_transitions=request.form.getlist('scene_transition[]')
+ scene_fonts=request.form.getlist('scene_font[]')
+ scene_animations=request.form.getlist('scene_animation[]')
+ scene_layouts=request.form.getlist('scene_layout[]')
+ scene_positions=request.form.getlist('scene_position[]')
+ scene_colors=request.form.getlist('scene_color[]')
  scene_files=request.files.getlist('scene_media[]')
  # Accept the earlier single-media form during a rolling deployment.
  legacy_upload=request.files.get('media') or request.files.get('image')
  if not scene_ids:
-  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_files=[legacy_upload]
+  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_files=[legacy_upload]
  if not (1 <= len(scene_ids) <= 20):
   return error_page('Campaign scene limit','A campaign must contain between 1 and 20 scenes.')
  scene_payload=[]
@@ -1753,9 +1762,19 @@ def admin_ad_save():
    except (TypeError,ValueError): return error_page('Invalid scene duration','Set each image scene to show for 3–60 seconds.')
    transition=(scene_transitions[idx] if idx<len(scene_transitions) else 'fade')
    if transition not in ('fade','cut','slide'): transition='fade'
+   font_family=(scene_fonts[idx] if idx<len(scene_fonts) else 'modern')
+   if font_family not in ('modern','editorial','rounded','condensed','classic'): font_family='modern'
+   text_animation=(scene_animations[idx] if idx<len(scene_animations) else 'fade-up')
+   if text_animation not in ('fade-up','fade','zoom','type','none'): text_animation='fade-up'
+   layout_style=(scene_layouts[idx] if idx<len(scene_layouts) else 'cinematic')
+   if layout_style not in ('cinematic','clean','poster','minimal'): layout_style='cinematic'
+   text_position=(scene_positions[idx] if idx<len(scene_positions) else 'left')
+   if text_position not in ('left','center','right'): text_position='left'
+   text_color=(scene_colors[idx] if idx<len(scene_colors) else '#ffffff')
+   if not re.fullmatch(r'#[0-9a-fA-F]{6}',text_color): text_color='#ffffff'
    if not image_path and not video_path:
     return error_page('Scene artwork required',f'Add an image or video to scene {idx+1}. Each scene needs its own visual.')
-   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition})
+   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition,'font_family':font_family,'text_animation':text_animation,'layout_style':layout_style,'text_position':text_position,'text_color':text_color})
   if ad_id:
    before=dict(old)
    before['scenes']=[dict(x) for x in old_scenes.values()]
@@ -1769,11 +1788,11 @@ def admin_ad_save():
   for scene in scene_payload:
    values=(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],now())
    if scene['id']:
-    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,updated_at=? WHERE id=? AND ad_id=?',
-      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],now(),scene['id'],ad_id))
+    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,font_family=?,text_animation=?,layout_style=?,text_position=?,text_color=?,updated_at=? WHERE id=? AND ad_id=?',
+      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],now(),scene['id'],ad_id))
     retained.append(scene['id'])
    else:
-    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',values[:9]+(now(),now()))
+    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,font_family,text_animation,layout_style,text_position,text_color,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],now(),now()))
     retained.append(cur.lastrowid)
   placeholders=','.join('?' for _ in retained)
   c.execute(f'DELETE FROM site_ad_scenes WHERE ad_id=? AND id NOT IN ({placeholders})',[ad_id,*retained])
