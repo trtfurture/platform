@@ -28,7 +28,7 @@
   let objectUrl = '';
   let qrObjectUrl = '';
 
-  const tierNames = { screen1: 'VVIP', screen2: 'VIP', screen3: 'REGULAR' };
+  const tierNames = { screen1: 'SCREEN 01', screen2: 'SCREEN 02', screen3: 'SCREEN 03', screen4: 'SCREEN 04' };
   const showToast = (message) => {
     if (!toast) return;
     toast.textContent = message;

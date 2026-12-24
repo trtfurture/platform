@@ -7,10 +7,11 @@
     <div class="ad-studio-top-actions"><button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button><a class="ad-studio-top-link" href="/admin/inbox">Inbox <span data-notification-count hidden>0</span></a><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
   </header>
   <nav class="ad-studio-tierbar" aria-label="Advertising screen">
-    <button type="button" class="ad-tier-tab is-active tier-vvip" data-tier-tab="screen1"><span>01</span><strong>VVIP</strong><small>Premium screen</small></button>
-    <button type="button" class="ad-tier-tab tier-vip" data-tier-tab="screen2"><span>02</span><strong>VIP</strong><small>Featured screen</small></button>
-    <button type="button" class="ad-tier-tab tier-regular" data-tier-tab="screen3"><span>03</span><strong>REGULAR</strong><small>Standard screen</small></button>
-    <div class="ad-studio-tier-note">The three playlists remain independent. Switching tabs only changes the screen you are editing.</div>
+    <button type="button" class="ad-tier-tab is-active" data-tier-tab="screen1"><span>01</span><strong>SCREEN 01</strong><small>First placement</small></button>
+    <button type="button" class="ad-tier-tab" data-tier-tab="screen2"><span>02</span><strong>SCREEN 02</strong><small>Second placement</small></button>
+    <button type="button" class="ad-tier-tab" data-tier-tab="screen3"><span>03</span><strong>SCREEN 03</strong><small>Third placement</small></button>
+    <button type="button" class="ad-tier-tab" data-tier-tab="screen4"><span>04</span><strong>SCREEN 04</strong><small>Fourth placement</small></button>
+    <div class="ad-studio-tier-note">Each screen has its own independent playlist. Switching tabs only changes the screen you are editing.</div>
   </nav>
 
   <div class="ad-studio-workspace">
@@ -43,7 +44,7 @@
     </aside>
 
     <section class="ad-studio-canvas-panel">
-      <div class="ad-studio-canvas-toolbar"><div><strong data-active-campaign-title>New VVIP campaign</strong><small data-active-scene-label>Scene 01 · 16:9 screen preview</small></div><div class="canvas-toolbar-actions"><button type="button" data-open-campaign-settings>Campaign</button><button type="button" data-canvas-fit>Fit</button><button type="button" data-canvas-fullscreen>⛶ Fullscreen</button></div></div>
+      <div class="ad-studio-canvas-toolbar"><div><strong data-active-campaign-title>New screen campaign</strong><small data-active-scene-label>Scene 01 · 16:9 screen preview</small></div><div class="canvas-toolbar-actions"><button type="button" data-open-campaign-settings>Campaign</button><button type="button" data-canvas-fit>Fit</button><button type="button" data-canvas-fullscreen>⛶ Fullscreen</button></div></div>
       <div class="ad-studio-stage-wrap">
         <div class="ad-studio-stage ad-stage-layout-overlay" data-studio-stage aria-label="Advert canvas. Drag heading, subheading and QR code to position them.">
           <div class="ad-stage-background" data-stage-background></div>
@@ -137,7 +138,7 @@
       <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</template>
     </form>
     {% endfor %}
-    {% for tier in ['screen1','screen2','screen3'] %}
+    {% for tier in ['screen1','screen2','screen3','screen4'] %}
     <form class="ad-studio-model-form" data-model-form data-tier="{{ tier }}" data-model-id="new-{{ tier }}" data-new-model method="post" action="/admin/ads/save" enctype="multipart/form-data">
       <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="0"><input type="hidden" name="title" value=""><input type="hidden" name="subtitle" value=""><input type="hidden" name="target_url" value=""><input type="hidden" name="placement" value="{{ tier }}"><input type="hidden" name="sort_order" value="0"><input type="hidden" name="active" value="1"><input type="hidden" name="starts_at" value=""><input type="hidden" name="ends_at" value="">
       <div class="ad-scene-list" data-ad-scene-list>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</div>
@@ -147,5 +148,5 @@
   </div>
   <div class="ad-studio-toast" data-studio-toast role="status" aria-live="polite"></div><div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-13" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-24-release-13" defer></script>
+<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-14" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-24-release-14" defer></script>
 </body></html>

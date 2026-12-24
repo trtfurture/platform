@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'kenya-schools-pwa-20261224-v13-admin-workspace';
+const CACHE_VERSION = 'kenya-schools-pwa-20261224-v14-national-discovery';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-13-admin-workspace-inbox', '/css/admin-workspace.css?v=ks-2026-12-24-release-13', '/css/admin-inbox.css?v=ks-2026-12-24-release-13', '/js/app.js?v=ks-2026-12-24-release-13-admin-workspace-inbox', '/js/admin-workspace.js?v=ks-2026-12-24-release-13', '/manifest.webmanifest?v=ks-2026-12-24-release-13-admin-workspace-inbox', '/offline.html',
+  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-14-national-discovery-owner-claims', '/css/admin-workspace.css?v=ks-2026-12-24-release-14', '/css/admin-inbox.css?v=ks-2026-12-24-release-14', '/js/app.js?v=ks-2026-12-24-release-14-national-discovery-owner-claims', '/js/admin-workspace.js?v=ks-2026-12-24-release-14', '/manifest.webmanifest?v=ks-2026-12-24-release-14-national-discovery-owner-claims', '/offline.html', '/llms.txt',
   '/images/schools-icon-192.png', '/images/schools-icon-512.png',
   '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg',
   '/images/ads/screen01-01.svg', '/images/ads/screen01-02.svg', '/images/ads/screen01-03.svg',

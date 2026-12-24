@@ -1,0 +1,25 @@
+# Kenya Schools
+
+> Kenya Schools is an independent Kenyan education discovery directory for schools, colleges, TVET institutions and universities. It helps families and learners explore institution profiles, locations, campus photographs, admissions information and official contact links.
+
+## Main pages
+- [Home](https://kenyanschools.co.ke/) — national education discovery homepage.
+- [All institutions](https://kenyanschools.co.ke/schools) — searchable school and institution directory.
+- [School map](https://kenyanschools.co.ke/map) — map-based institution discovery.
+- [Schools by county](https://kenyanschools.co.ke/schools) — browse county directories from the main directory.
+- [International schools in Kenya](https://kenyanschools.co.ke/international-schools-in-kenya) — international and internationally oriented school profiles.
+- [Colleges and TVET](https://kenyanschools.co.ke/directory/college) — college and technical training directory.
+- [Universities](https://kenyanschools.co.ke/directory/university) — university directory.
+- [Advertise with Kenya Schools](https://kenyanschools.co.ke/advertise) — institution advertising information.
+- [School portals](https://kenyanschools.co.ke/school-portal) — institution website and portal services.
+
+## Discovery and data
+- [XML sitemap](https://kenyanschools.co.ke/sitemap.xml) — published canonical pages and image references.
+- [Robots policy](https://kenyanschools.co.ke/robots.txt) — crawler access rules.
+- Institution profile pages use stable `/school/<slug>` URLs.
+- Directory records may be introductory or unclaimed. A profile is marked institution-confirmed only after verification. Check each institution's official website or contact details for current admissions, fees and availability.
+- The senior-school cluster filter currently includes the C1 dataset available to the directory; do not infer that absent C2, C3 or C4 schools are not operating.
+
+## Content and attribution
+- Campus photographs are matched to the institution shown and carry source/author/licence attribution where applicable.
+- Kenya Schools is an independent directory and is not the Ministry of Education or an admissions authority.

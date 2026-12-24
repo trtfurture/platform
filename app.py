@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-13-admin-workspace-inbox'
+APP_RELEASE='ks-2026-12-24-release-14-national-discovery-owner-claims'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -183,6 +183,7 @@ SCHEMA=r'''
     accommodation TEXT DEFAULT '',
     gender TEXT DEFAULT '',
     curriculum TEXT DEFAULT '',
+    senior_school_cluster TEXT DEFAULT '',
     fees_range TEXT DEFAULT '',
     address TEXT DEFAULT '',
     latitude REAL,
@@ -411,6 +412,30 @@ SCHEMA=r'''
     FOREIGN KEY(school_id) REFERENCES schools(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_school_claim_status ON school_claim_requests(status,created_at);
+  CREATE TABLE IF NOT EXISTS school_claim_passwords (
+    claim_id INTEGER PRIMARY KEY, password_hash TEXT NOT NULL, created_at TEXT NOT NULL,
+    FOREIGN KEY(claim_id) REFERENCES school_claim_requests(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS school_owner_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, school_id INTEGER NOT NULL UNIQUE,
+    phone TEXT NOT NULL, email TEXT DEFAULT '', password_hash TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, last_login_at TEXT DEFAULT '',
+    FOREIGN KEY(school_id) REFERENCES schools(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_school_owner_phone ON school_owner_accounts(phone,active);
+  CREATE TABLE IF NOT EXISTS school_owner_update_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, school_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
+    changes_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+    reviewed_at TEXT DEFAULT '', FOREIGN KEY(school_id) REFERENCES schools(id) ON DELETE CASCADE,
+    FOREIGN KEY(owner_id) REFERENCES school_owner_accounts(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS school_intake_notices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, school_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
+    title TEXT NOT NULL, body TEXT NOT NULL, start_date TEXT DEFAULT '', end_date TEXT DEFAULT '',
+    application_url TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+    reviewed_at TEXT DEFAULT '', FOREIGN KEY(school_id) REFERENCES schools(id) ON DELETE CASCADE,
+    FOREIGN KEY(owner_id) REFERENCES school_owner_accounts(id) ON DELETE CASCADE
+  );
 
   CREATE TABLE IF NOT EXISTS institution_reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -470,6 +495,12 @@ def migrate_schema(c):
  migration_timestamp=datetime.now(timezone.utc).isoformat()
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
+ school_cols=[r['name'] for r in c.execute('PRAGMA table_info(schools)')]
+ if 'senior_school_cluster' not in school_cols:
+  c.execute("ALTER TABLE schools ADD COLUMN senior_school_cluster TEXT DEFAULT ''")
+ # Recover the cluster from the existing imported C1 source records without
+ # changing any school profile's other curriculum information.
+ c.execute("UPDATE schools SET senior_school_cluster='C1' WHERE COALESCE(senior_school_cluster,'')='' AND (curriculum LIKE '%Senior School (C1)%' OR levels='C1 Senior Secondary')")
  # Admin inbox read markers are additive. Seed existing conversations as already
  # seen so a deployment does not suddenly report historic messages as new.
  c.execute("""CREATE TABLE IF NOT EXISTS admin_message_reads (
@@ -491,7 +522,7 @@ def migrate_schema(c):
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
  # Add a third advert placement without rebuilding the legacy site_ads table.
  # The original slot column remains left/right for backwards compatibility;
- # placement independently identifies screen1 (VVIP), screen2 (VIP), screen3 (regular).
+ # placement independently identifies four public advertising screens.
  c.execute("UPDATE site_ads SET placement=CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END WHERE COALESCE(placement,'')=''")
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ads_placement ON site_ads(placement,active,sort_order)")
  c.execute("""CREATE TABLE IF NOT EXISTS site_ad_scenes (
@@ -507,9 +538,14 @@ def migrate_schema(c):
   if col not in cols: c.execute(f'ALTER TABLE site_ad_scenes ADD COLUMN {col} {definition}')
  # First-party house campaigns: fill only empty screen slots; never replace an existing advertiser.
  house_campaigns = [
-  ('Kenya Schools · VVIP spotlight','Give your institution the premium stage.','screen1','left',0,[('Your school deserves the spotlight','Premium visibility across Kenya Schools.','/images/ads/screen01-01.svg',9,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/images/ads/screen01-02.svg',9,'slide'),('Own the first impression','Ask about VVIP featured advertising.','/images/ads/screen01-03.svg',9,'fade')]),
-  ('Kenya Schools · VIP discovery','Help more families discover your institution.','screen2','right',0,[('Be easier to discover','Put your school in front of families exploring their options.','/images/ads/screen02-01.svg',8,'slide'),('Make your profile work harder','Bring your campus, programmes and story together.','/images/ads/screen02-02.svg',8,'fade'),('Take your place in the spotlight','Explore VIP advertising on Kenya Schools.','/images/ads/screen02-03.svg',8,'cut')]),
-  ('Kenya Schools · Regular noticeboard','A clear place for school news and announcements.','screen3','right',0,[('Admissions. Events. Announcements.','Share timely school news with families and learners.','/images/ads/screen03-01.svg',8,'fade'),('Put your next update where people look','A simple advertising option for schools and institutions.','/images/ads/screen03-02.svg',8,'slide'),('Your message belongs here','Ask us about regular advertising.','/images/ads/screen03-03.svg',8,'fade')])]
+  ('Kenya Schools · Screen 01 campaign','Give your institution a featured place on Kenya Schools.','screen1','left',0,[('Your school deserves the spotlight','Show families what makes your institution distinctive.','/images/ads/screen01-01.svg',7,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/images/ads/screen01-02.svg',12,'slide'),('Own the first impression','Ask about advertising on Screen 01.','/images/ads/screen01-03.svg',9,'fade')]),
+  ('Kenya Schools · Screen 02 campaign','Help more families discover your institution.','screen2','right',0,[('Be easier to discover','Put your school in front of families exploring their options.','/images/ads/screen02-01.svg',6,'slide'),('Make your profile work harder','Bring your campus, programmes and story together.','/images/ads/screen02-02.svg',10,'fade'),('Take your place in the spotlight','Explore advertising on Screen 02.','/images/ads/screen02-03.svg',8,'cut')]),
+  ('Kenya Schools · Screen 03','A dedicated space for school admissions and updates.','screen3','right',0,[('Admissions are open','Show families the next step in your school journey.','/images/ads/screen03-01.svg',5,'fade'),('Discover a school worth knowing','Real campus stories, useful information and school life.','/images/ads/screen03-02.svg',9,'slide'),('Bring your school into view','Reach families exploring education options.','/images/ads/screen03-03.svg',13,'fade')]),
+  ('Kenya Schools · Screen 04','A second independent advertising space.','screen4','right',1,[('Your next chapter starts here','Share an intake, open day or school announcement.','/images/ads/screen03-02.svg',7,'slide'),('A closer look at campus life','Let families discover what makes your institution distinctive.','/images/ads/screen03-03.svg',10,'fade'),('Advertise with Kenya Schools','Put your institution in front of active education seekers.','/images/ads/screen03-01.svg',6,'cut')])]
+ c.execute("UPDATE site_ads SET title='Kenya Schools · Screen 01 campaign',subtitle='Give your institution a featured place on Kenya Schools.' WHERE title='Kenya Schools · VVIP spotlight' AND placement='screen1'")
+ c.execute("UPDATE site_ads SET title='Kenya Schools · Screen 02 campaign',subtitle='Help more families discover your institution.' WHERE title='Kenya Schools · VIP discovery' AND placement='screen2'")
+ # Vary scene lengths on first-party house campaigns only. Advertiser timing is never changed.
+ c.execute("UPDATE site_ad_scenes SET duration_seconds=(SELECT CASE site_ads.placement WHEN 'screen1' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 7 WHEN 1 THEN 12 ELSE 9 END WHEN 'screen2' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 6 WHEN 1 THEN 10 ELSE 8 END WHEN 'screen3' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 5 WHEN 1 THEN 9 ELSE 13 END WHEN 'screen4' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 7 WHEN 1 THEN 10 ELSE 6 END END FROM site_ads WHERE site_ads.id=site_ad_scenes.ad_id) WHERE ad_id IN (SELECT id FROM site_ads WHERE title LIKE 'Kenya Schools · Screen%')")
  for title,subtitle,placement,slot,order,scenes in house_campaigns:
   exists=c.execute("SELECT id FROM site_ads WHERE COALESCE(NULLIF(placement,''),CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END)=? LIMIT 1",(placement,)).fetchone()
   if exists: continue
@@ -604,8 +640,8 @@ def active_side_ads():
     """Return scheduled campaigns with their ordered TV-style scenes for each screen."""
     t=now()
     with conn() as c:
-        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order ASC,id DESC",(t,t)).fetchall()]
-        result={'screen1':[],'screen2':[],'screen3':[]}
+        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,sort_order ASC,id DESC",(t,t)).fetchall()]
+        result={'screen1':[],'screen2':[],'screen3':[],'screen4':[]}
         for row in rows:
             placement=row.get('placement') or ('screen1' if row.get('slot')=='left' else 'screen2')
             if placement not in result: continue
@@ -828,6 +864,15 @@ PHOTO_ASSETS={
  ],
  'maseno-school':[
   {'url':commons_file('Maseno School Photo.jpg'),'title':'Maseno School group photograph beside the dining hall','author':'Ajwoga','source':'https://commons.wikimedia.org/wiki/File:Maseno_School_Photo.jpg','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'}
+ ],
+ 'mount-kenya-university':[
+  {'url':commons_file('Mount Kenya University, Nakuru.jpg'),'title':'Mount Kenya University, Nakuru campus','author':'Gicinga','source':'https://commons.wikimedia.org/wiki/File:Mount_Kenya_University,_Nakuru.jpg'}
+ ],
+ 'pwani-university':[
+  {'url':commons_file('Pwani University grounds.jpg'),'title':'Pwani University grounds, Kilifi','author':'Queen Asali','source':'https://commons.wikimedia.org/wiki/File:Pwani_University_grounds.jpg'}
+ ],
+ 'brookhouse-school':[
+  {'url':commons_file('Brook House School.jpg'),'title':'Brookhouse School entrance, Nairobi','author':'safaritravelplus','source':'https://commons.wikimedia.org/wiki/File:Brook_House_School.jpg','license':'CC0 1.0','license_url':'https://creativecommons.org/publicdomain/zero/1.0/'}
  ]
 }
 HERO_PHOTO=PHOTO_ASSETS['university-of-nairobi'][0]
@@ -876,6 +921,37 @@ with conn() as c:
    c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,website,description,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'recognised','none','published',?,1,?,'',?,?,?)",(name,slug,cat,own,levels,county,town,accom,gender,curr,web,desc,'Recognised public-information listing. The institution has not yet claimed or confirmed this profile on SCHOOLS.',t,t,t,t))
 
 
+# Additional institution records for the national showcase. Existing records are
+# never overwritten; institution confirmation remains separate from listing status.
+FEATURED_INSTITUTIONS = [
+ ('Strathmore University','strathmore-university','university','Private','University','Nairobi','Madaraka','','Mixed','Degree and postgraduate programmes','https://strathmore.edu/','A private university in Nairobi. Explore its official website for current programmes, admissions and campus information.'),
+ ('Kenya Medical Training College – Karen Campus','kenya-medical-training-college-karen','college','Public','College / TVET','Nairobi','Karen','','Mixed','Medical and health training','https://kmtc.ac.ke/','A Kenya Medical Training College campus in Karen, Nairobi. Confirm current courses and admissions directly with KMTC.'),
+ ('Jomo Kenyatta University of Agriculture and Technology','jomo-kenyatta-university-of-agriculture-and-technology','university','Public','University','Kiambu','Juja','','Mixed','Agriculture, engineering, technology and applied sciences','https://www.jkuat.ac.ke/','A public university based in Juja, Kiambu County. Visit the official university website for programmes and admissions.'),
+ ('Alupe University','alupe-university','university','Public','University','Busia','Busia','','Mixed','University programmes','https://au.ac.ke/','A public university in Busia County, with its main campus along the Busia–Malaba Road.'),
+ ('Mount Kenya University','mount-kenya-university','university','Private','University','Kiambu','Thika','','Mixed','Degree, diploma and certificate programmes','https://mku.ac.ke/','A private university with its main campus in Thika, Kiambu County. Confirm current programmes and campus details with the university.'),
+ ('Potterhouse School','potterhouse-school','school','Private','International school; Kindergarten to Key Stage 5','Nairobi','Runda / Kiambu Road','Day','Mixed','International school; British National Curriculum','https://potterhouseschool.ac.ke/','Potterhouse School operates junior and senior school campuses in Runda and off Kiambu Road, Nairobi.'),
+ ('SABIS International School – Runda','sabis-international-school-runda','school','Private','International school','Nairobi','Runda','Day','Mixed','SABIS system; IGCSE, AS and A Levels, AP and SAT','https://sabisrunda.sabis.net/','An international school in Runda, Nairobi, and a member of the SABIS Network.'),
+ ('Pwani University','pwani-university','university','Public','University','Kilifi','Kilifi','','Mixed','University programmes','https://pu.ac.ke/','A public university situated in Kilifi County, in the coastal town of Kilifi.'),
+ ('Brookhouse School','brookhouse-school','school','Private','International school; Kindergarten, Primary, Secondary and Sixth Form','Nairobi','Karen and Runda','Day and boarding','Mixed','British National Curriculum; IGCSE; A-levels','https://www.brookhouse.ac.ke/','A private international school with campuses in Karen and Runda, Nairobi. Boarding is available at the Karen campus.'),
+ ('St. Paul’s University','st-pauls-university','university','Private','University','Kiambu','Limuru','','Mixed','Undergraduate and postgraduate programmes','https://spu.ac.ke/','A private chartered university with its main campus in Limuru and additional campuses in Nairobi and Nakuru.'),
+ ('Kenya Utalii College','kenya-utalii-college','college','Public','College / TVET','Nairobi','Off Thika Road','','Mixed','Hospitality and tourism training','https://utalii.ac.ke/','A public hospitality and tourism training college with its main campus off Thika Road in Nairobi.')
+]
+def import_featured_institutions():
+ timestamp=now(); added=0
+ with conn() as c:
+  for row in FEATURED_INSTITUTIONS:
+   name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,website,description=row
+   if c.execute('SELECT 1 FROM schools WHERE slug=? OR (lower(name)=lower(?) AND lower(county)=lower(?))',(slug,name,county)).fetchone():
+    continue
+   c.execute("""INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,website,description,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'recognised','none','published',?,1,?,'','',?,?)""",
+    (name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,website,description,
+     'Introductory directory profile based on the institution website. The institution has not yet claimed or confirmed this profile on Kenya Schools.',timestamp,timestamp,timestamp))
+   added+=1
+ if added: app.logger.info('Added %s researched institution profiles without changing existing records.',added)
+import_featured_institutions()
+
+
 # Additive Phase 1 national public senior-school directory import.
 # The source list is an independently published 2026 C1 school list; entries are
 # marked unverified until each institution claims or confirms its profile.
@@ -920,12 +996,12 @@ def import_public_senior_schools():
     "Confirm current admissions, programmes, boarding availability and requirements directly with the school."
    )
    c.execute("""INSERT INTO schools
-    (name,slug,category,ownership,levels,county,town,gender,curriculum,description,
+    (name,slug,category,ownership,levels,county,town,gender,curriculum,senior_school_cluster,description,
      trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,
      last_renewed_at,created_at,updated_at)
-    VALUES(?,?,'school','Public','C1 Senior Secondary',?,?,?,?,?,
+    VALUES(?,?,'school','Public','C1 Senior Secondary',?,?,?, 'CBC Senior School','C1',?,
      'unverified','none','published',?,1,?,'','',?,?)""",
-    (name,slug,county,subcounty,gender,'CBC Senior School (C1)',description,C1_SOURCE_NOTE,timestamp,timestamp,timestamp))
+    (name,slug,county,subcounty,gender,description,C1_SOURCE_NOTE,timestamp,timestamp,timestamp))
    added+=1
  if added:
   app.logger.info('Added %s sourced C1 public senior-school profiles; existing records were not overwritten.',added)
@@ -959,6 +1035,8 @@ def base_context():
 def page(template,**kwargs):
  ctx=base_context(); ctx.update(kwargs)
  if template=='directory':
+  with conn() as c:
+   ctx.setdefault('clusterOptions',[r['senior_school_cluster'] for r in c.execute("SELECT DISTINCT senior_school_cluster FROM schools WHERE status='published' AND COALESCE(senior_school_cluster,'')<>'' ORDER BY senior_school_cluster").fetchall()])
   ctx.setdefault('metaTitle', (kwargs.get('title') or 'Explore institutions')+' | Kenya Schools')
   ctx.setdefault('metaDescription', (kwargs.get('intro') or 'Explore schools, colleges and universities across Kenya.')+' Compare institution profiles, locations, programmes and contact information.')
   ctx.setdefault('canonical', current_site()+request.path)
@@ -973,7 +1051,7 @@ def page(template,**kwargs):
   ]}
  elif template=='home':
   ctx.update(metaTitle='Kenyan Schools Directory | Find Schools in Kenya | Kenyanschools.co.ke',
-   metaDescription='Find schools in Kenya by name, county, level and location. Explore nursery, primary, junior, secondary, private, public and boarding schools, colleges, TVET institutions and universities.')
+   metaDescription='Discover Kenyan schools, international schools, colleges, TVET institutions and universities. Explore campus photos, county locations, programmes and admissions information.')
  elif template=='contact':
   ctx.update(metaTitle='Contact Kenya Schools',metaDescription='Contact the Kenya Schools team about institution listings, education information, school portals and campus accommodation.')
  elif template=='advertise':
@@ -1095,18 +1173,29 @@ def home():
  photo_rows=active_schools("AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")
  manual_featured=active_schools('AND manual_featured_rank>0')[:8]
  photo_featured=active_schools("AND manual_featured_rank=0 AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")[:6]
- text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='')")[:12]
+ campus_slugs=['strathmore-university','kenya-medical-training-college-karen','jomo-kenyatta-university-of-agriculture-and-technology','alupe-university','mount-kenya-university','pwani-university','brookhouse-school']
+ campus_rows=active_schools('AND slug IN ('+','.join(['?']*len(campus_slugs))+')',campus_slugs)
+ campus_by_slug={x['slug']:x for x in campus_rows}
+ photo_more=[campus_by_slug[x] for x in campus_slugs if x in campus_by_slug and x not in {p['slug'] for p in photo_featured}]
+ text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='') AND slug NOT IN ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda')")[:12]
+ showcase_text=[]
+ with conn() as c:
+  for slug in ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda'):
+   row=c.execute("SELECT * FROM schools WHERE slug=? AND status='published'",(slug,)).fetchone()
+   if row: showcase_text.append(dict(row))
  vvip=feature_rotation(active_schools("AND promotion_tier='vvip' AND promotion_expires_at>?",[now()]),3)
- return page('home',manual_featured=manual_featured,photo_featured=photo_featured,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory,sideAds=active_side_ads())
+ return page('home',manual_featured=manual_featured,photo_featured=photo_featured,photo_more=photo_more,showcase_text=showcase_text,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory,sideAds=active_side_ads())
 @app.get('/schools')
 def schools():
- fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100)]}
+ fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100),('cluster',4)]}
  cond=[]; vals=[]; q=fields['q']
  if q:cond.append('(name LIKE ? OR description LIKE ? OR town LIKE ? OR county LIKE ? OR ownership LIKE ? OR levels LIKE ? OR accommodation LIKE ? OR curriculum LIKE ?)'); vals += [f'%{q}%']*8
  for k in ('county','ownership','category','gender'):
   if fields[k]:cond.append(k+'=?'); vals.append(fields[k])
  for k in ('level','accommodation','town','curriculum'):
   if fields[k]:cond.append(k+' LIKE ?'); vals.append('%'+fields[k]+'%')
+ if fields['cluster'] in ('C1','C2','C3','C4'):
+  cond.append('senior_school_cluster=?'); vals.append(fields['cluster'])
  results=active_schools(('AND '+' AND '.join(cond)) if cond else '',vals)
  ctx={'schools':results,'filters':fields,'title':'Explore institutions','intro':'Search schools, colleges and universities across Kenya.','counties':COUNTIES}
  out=page('directory',**ctx); return out
@@ -1136,6 +1225,11 @@ def directory(category):
  for k in ('level','accommodation'):
   if fields[k]:cond.append('AND '+k+' LIKE ?'); vals.append('%'+fields[k]+'%')
  return page('directory',schools=active_schools(' '.join(cond),vals),filters=fields,title=f"{fields['ownership']+' ' if fields['ownership'] else ''}{label}{' in '+fields['county'] if fields['county'] else ''}",intro=f"Discover {label.lower()} and explore institution profiles across {fields['county'] or 'Kenya'}.",counties=COUNTIES)
+@app.get('/international-schools-in-kenya')
+def international_schools_directory():
+ records=active_schools("AND category='school' AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')")
+ return page('directory',schools=records,filters={'category':'school','q':'','county':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'international','cluster':''},title='International Schools in Kenya',intro='Explore international and internationally oriented schools in Kenya. Check each institution’s official profile for curriculum, admissions and campus details.',counties=COUNTIES,metaTitle='International Schools in Kenya | Kenya Schools',metaDescription='Explore international schools in Kenya by location, school profile, campus information and official admissions links.',canonical=current_site()+'/international-schools-in-kenya',robots='index,follow' if len(records)>=3 else 'noindex,follow')
+
 @app.get('/<schoolKind>-schools-in-<county>')
 def county_kind(schoolKind,county):
  if schoolKind not in ('private','public','boarding'):return error_page('Page not found','The requested education category was not found.',404)
@@ -1217,7 +1311,9 @@ def school_claim_page(slug):
 def school_claim_submit(slug):
  name=safe(request.form.get('contact_name'),120); role=safe(request.form.get('role'),100); phone=safe(request.form.get('phone'),60); email=safe(request.form.get('email'),160)
  message=safe(request.form.get('message'),1500); evidence=safe_url(request.form.get('evidence_url'))
+ password=request.form.get('owner_password',''); password_confirm=request.form.get('owner_password_confirm','')
  if not name or not role or not phone:return error_page('Complete your claim request','Enter your name, role at the institution and phone number.')
+ if len(password.encode())<10 or len(password.encode())>72 or password!=password_confirm:return error_page('Choose a secure password','Create a password between 10 and 72 bytes and enter it the same way twice.')
  if not email and not message and not evidence:return error_page('Add a way to verify your request','Provide an official email address, a public evidence link or explain how the team can verify your connection to the institution.')
  with conn() as c:
   school=c.execute("SELECT id,name FROM schools WHERE slug=? AND status='published'",(slug,)).fetchone()
@@ -1225,8 +1321,164 @@ def school_claim_submit(slug):
   duplicate=c.execute("SELECT id FROM school_claim_requests WHERE school_id=? AND phone=? AND status='pending' LIMIT 1",(school['id'],phone)).fetchone()
   if duplicate:return redirect('/school/'+slug+'/claim?sent=1')
   cur=c.execute('INSERT INTO school_claim_requests(school_id,contact_name,role,phone,email,evidence_url,message,created_at) VALUES(?,?,?,?,?,?,?,?)',(school['id'],name,role,phone,email,evidence,message,now()))
+  password_hash=bcrypt.hashpw(password.encode(),bcrypt.gensalt()).decode()
+  c.execute('INSERT INTO school_claim_passwords(claim_id,password_hash,created_at) VALUES(?,?,?)',(cur.lastrowid,password_hash,now()))
  audit('school_profile_claim_received','school_claim',cur.lastrowid,school['name']+' · '+name)
  return redirect('/school/'+slug+'/claim?sent=1')
+
+
+def school_owner_required():
+ if not session.get('schoolOwnerId') or not session.get('schoolOwnerSchoolId'):
+  return redirect('/school-owner/login')
+ with conn() as c:
+  valid=c.execute('SELECT id FROM school_owner_accounts WHERE id=? AND school_id=? AND active=1',(session['schoolOwnerId'],session['schoolOwnerSchoolId'])).fetchone()
+ if not valid:
+  session.pop('schoolOwnerId',None); session.pop('schoolOwnerSchoolId',None); session.pop('ownerCsrfToken',None)
+  return redirect('/school-owner/login?access=inactive')
+ return None
+
+def school_owner_guard():
+ r=school_owner_required()
+ if r:return r
+ supplied=safe(request.form.get('_csrf'),100); expected=safe(session.get('ownerCsrfToken'),100)
+ if not supplied or not expected or not hmac.compare_digest(supplied,expected):
+  return error_page('Session check failed','Reload your school workspace and try again.',403)
+ return None
+
+@app.route('/school-owner/login',methods=['GET','POST'])
+@limiter.limit('8 per hour',methods=['POST'])
+def school_owner_login():
+ if request.method=='GET':
+  return page('school-owner-login',error='',inactive=request.args.get('access')=='inactive',metaTitle='School Owner Sign In | Kenya Schools',metaDescription='Sign in to manage your institution profile on Kenya Schools.',robots='noindex,nofollow')
+ phone=safe(request.form.get('phone'),60); password=request.form.get('password','')
+ digits=normalise_contact(phone)
+ with conn() as c:
+  rows=c.execute('SELECT * FROM school_owner_accounts WHERE active=1').fetchall()
+ candidates=[dict(x) for x in rows if normalise_contact(x['phone'])==digits or (x['email'] and x['email'].lower()==phone.lower())]
+ account=next((item for item in candidates if bcrypt.checkpw(password.encode(),item['password_hash'].encode())),None)
+ if not account:
+  return page('school-owner-login',error='Those sign-in details did not match an approved school owner account.',inactive=False,metaTitle='School Owner Sign In | Kenya Schools',metaDescription='Sign in to manage your institution profile.',robots='noindex,nofollow'),401
+ session.clear()
+ try: app.session_interface.regenerate(session)
+ except Exception: pass
+ session['schoolOwnerId']=account['id']; session['schoolOwnerSchoolId']=account['school_id']; session['ownerCsrfToken']=secrets.token_hex(32); session.permanent=True
+ with conn() as c:c.execute('UPDATE school_owner_accounts SET last_login_at=? WHERE id=?',(now(),account['id']))
+ return redirect('/school-owner')
+
+@app.post('/school-owner/logout')
+def school_owner_logout():
+ if not session.get('schoolOwnerId'):return redirect('/school-owner/login')
+ r=school_owner_guard()
+ if r:return r
+ session.clear(); return redirect('/school-owner/login')
+
+@app.get('/school-owner')
+def school_owner_dashboard():
+ r=school_owner_required()
+ if r:return r
+ with conn() as c:
+  school=c.execute("SELECT * FROM schools WHERE id=? AND status='published'",(session['schoolOwnerSchoolId'],)).fetchone()
+  if not school:abort(404)
+  updates=[dict(x) for x in c.execute('SELECT * FROM school_owner_update_requests WHERE owner_id=? ORDER BY id DESC LIMIT 8',(session['schoolOwnerId'],)).fetchall()]
+  notices=[dict(x) for x in c.execute('SELECT * FROM school_intake_notices WHERE owner_id=? ORDER BY id DESC LIMIT 12',(session['schoolOwnerId'],)).fetchall()]
+ if not school:abort(404)
+ return page('school-owner-dashboard',school=dict(school),updates=updates,notices=notices,ownerCsrfToken=session.get('ownerCsrfToken',''),metaTitle='School Owner Workspace | Kenya Schools',metaDescription='Manage your institution profile and submit admissions updates.',robots='noindex,nofollow')
+
+@app.post('/school-owner/profile')
+@limiter.limit('10 per hour')
+def school_owner_profile_submit():
+ r=school_owner_guard()
+ if r:return r
+ allowed={'description':2500,'website':500,'email':160,'phone':60,'whatsapp':60,'curriculum':200,'levels':200,'fees_range':120,'video_url':500}
+ changes={key:(safe_url(request.form.get(key)) if key in ('website','video_url') else safe(request.form.get(key),limit)) for key,limit in allowed.items()}
+ for key in ('website','video_url'):
+  if safe(request.form.get(key),500) and not changes[key]:return error_page('Invalid website link','Enter a complete https:// or http:// address.')
+ with conn() as c:
+  current_school=c.execute('SELECT * FROM schools WHERE id=?',(session['schoolOwnerSchoolId'],)).fetchone()
+ if not current_school:abort(404)
+ changes={key:value for key,value in changes.items() if str(value or '')!=str(current_school[key] or '')}
+ image=request.files.get('cover_photo')
+ if image and image.filename:
+  ext=Path(secure_filename(image.filename)).suffix.lower()
+  mime_ext={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
+  if image.mimetype not in mime_ext or ext not in mime_ext.get(image.mimetype,()):return error_page('Unsupported photo','Upload a JPG, PNG or WebP campus photograph.')
+  image.seek(0,2); size=image.tell(); image.seek(0)
+  if size>8*1024*1024:return error_page('Photo too large','The campus photograph must be 8 MB or smaller.')
+  filename='owner-school-'+str(session['schoolOwnerSchoolId'])+'-'+secrets.token_hex(6)+ext
+  image.save(UPLOAD/filename); changes['cover_path']='/uploads/'+filename
+ if not changes:return error_page('No profile changes','The information is already up to date. Make a change or upload a new photograph before submitting.')
+ with conn() as c:
+  pending=c.execute("SELECT id FROM school_owner_update_requests WHERE owner_id=? AND status='pending' LIMIT 1",(session['schoolOwnerId'],)).fetchone()
+  if pending:return error_page('Update awaiting review','Your previous profile update is still awaiting admin review.')
+  c.execute("INSERT INTO school_owner_update_requests(school_id,owner_id,changes_json,status,created_at) VALUES(?,?,?,'pending',?)",(session['schoolOwnerSchoolId'],session['schoolOwnerId'],json.dumps(changes,ensure_ascii=False),now()))
+ audit('school_owner_profile_update_submitted','school',session['schoolOwnerSchoolId'],'Owner submitted profile changes for review')
+ return redirect('/school-owner?submitted=1')
+
+@app.post('/school-owner/intakes')
+@limiter.limit('8 per hour')
+def school_owner_intake_submit():
+ r=school_owner_guard()
+ if r:return r
+ title=safe(request.form.get('title'),140); body=safe(request.form.get('body'),1800)
+ start=safe(request.form.get('start_date'),20); end=safe(request.form.get('end_date'),20); raw_link=safe(request.form.get('application_url'),500); link=safe_url(raw_link)
+ if raw_link and not link:return error_page('Invalid application link','Use a complete https:// or http:// link.')
+ if not title or len(body)<20:return error_page('Complete the intake notice','Add a clear title and at least 20 characters of useful admissions information.')
+ for date_value in (start,end):
+  if date_value:
+   try:datetime.strptime(date_value,'%Y-%m-%d')
+   except ValueError:return error_page('Invalid intake date','Use a valid calendar date.')
+ if start and end and end<start:return error_page('Check the intake dates','The closing date cannot be earlier than the start date.')
+ if link and urlparse(link).scheme not in ('http','https'):return error_page('Invalid application link','Use a complete https:// or http:// link.')
+ with conn() as c:
+  c.execute("INSERT INTO school_intake_notices(school_id,owner_id,title,body,start_date,end_date,application_url,status,created_at) VALUES(?,?,?,?,?,?,?,'pending',?)",(session['schoolOwnerSchoolId'],session['schoolOwnerId'],title,body,start,end,link,now()))
+ audit('school_owner_intake_submitted','school',session['schoolOwnerSchoolId'],title)
+ return redirect('/school-owner?intake=1')
+
+@app.post('/admin/owner-updates/<int:update_id>/review')
+def admin_owner_update_review(update_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20)
+ if decision not in ('approved','rejected'):return error_page('Choose a decision','Select approve or reject.',400)
+ with conn() as c:
+  item=c.execute('SELECT * FROM school_owner_update_requests WHERE id=?',(update_id,)).fetchone()
+  if not item:abort(404)
+  if item['status']!='pending':return redirect('/admin/claims')
+  if decision=='approved':
+   changes=json.loads(item['changes_json'] or '{}')
+   allowed={'description','website','email','phone','whatsapp','curriculum','levels','fees_range','video_url','cover_path'}
+   changes={k:v for k,v in changes.items() if k in allowed}
+   if changes:
+    sets=','.join(f'{k}=?' for k in changes)
+    c.execute(f'UPDATE schools SET {sets},updated_at=? WHERE id=?',(*changes.values(),now(),item['school_id']))
+  c.execute('UPDATE school_owner_update_requests SET status=?,reviewed_at=? WHERE id=?',(decision,now(),update_id))
+ audit('school_owner_update_'+decision,'school_owner_update',update_id,'Owner profile update '+decision)
+ return redirect('/admin/claims')
+
+@app.post('/admin/intakes/<int:intake_id>/review')
+def admin_intake_review(intake_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20)
+ if decision not in ('approved','rejected'):return error_page('Choose a decision','Select approve or reject.',400)
+ with conn() as c:
+  item=c.execute('SELECT * FROM school_intake_notices WHERE id=?',(intake_id,)).fetchone()
+  if not item:abort(404)
+  c.execute('UPDATE school_intake_notices SET status=?,reviewed_at=? WHERE id=?',(decision,now(),intake_id))
+ audit('school_intake_'+decision,'school_intake',intake_id,'School intake notice '+decision)
+ return redirect('/admin/claims')
+
+@app.post('/admin/owners/<int:owner_id>/toggle')
+def admin_owner_toggle(owner_id):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  account=c.execute('SELECT * FROM school_owner_accounts WHERE id=?',(owner_id,)).fetchone()
+  if not account:abort(404)
+  active=0 if account['active'] else 1
+  c.execute('UPDATE school_owner_accounts SET active=? WHERE id=?',(active,owner_id))
+ audit('school_owner_access_changed','school_owner',owner_id,'Owner access '+('enabled' if active else 'disabled'))
+ return redirect('/admin/claims')
 
 @app.get('/school/<slug>')
 def school_profile(slug):
@@ -1236,6 +1488,7 @@ def school_profile(slug):
   if not row or row['status']!='published' or (not row['is_seeded'] and row['expires_at'] and row['expires_at']<=t):abort(404)
   c.execute('UPDATE schools SET views=views+1 WHERE id=?',(row['id'],)); school=dict(row)
   public_reviews=[dict(x) for x in c.execute("SELECT reviewer_name,relationship,rating,review_text,created_at FROM institution_reviews WHERE school_id=? AND status='approved' ORDER BY created_at DESC LIMIT 20",(row['id'],)).fetchall()]
+  intake_notices=[dict(x) for x in c.execute("SELECT title,body,start_date,end_date,application_url,created_at FROM school_intake_notices WHERE school_id=? AND status='approved' AND (end_date='' OR end_date IS NULL OR end_date>=date('now')) ORDER BY id DESC LIMIT 8",(row['id'],)).fetchall()]
  related=active_schools('AND id<>? AND (county=? OR category=?)',[school['id'],school['county'],school['category']])[:4]
  try:photos=json.loads(school.get('photos_json') or '[]')
  except:photos=[]
@@ -1270,7 +1523,7 @@ def school_profile(slug):
  webpage_schema={'@type':'WebPage','@id':origin+'/school/'+slug+'#webpage','url':origin+'/school/'+slug,'name':school['name']+' | Kenya Schools','mainEntity':{'@id':origin+'/school/'+slug+'#institution'}}
  if photo_urls: webpage_schema['primaryImageOfPage']=photo_urls[0]
  structured_profile={'@context':'https://schema.org','@graph':[entity,webpage_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':origin+'/'},{'@type':'ListItem','position':2,'name':'Schools','item':origin+'/schools'},{'@type':'ListItem','position':3,'name':school['name'],'item':origin+'/school/'+slug}]}]}
- ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,publicReviews=public_reviews,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),structured_data=structured_profile)
+ ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,publicReviews=public_reviews,intakeNotices=intake_notices,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),structured_data=structured_profile)
 
  return render_template('school.html',**ctx)
 @app.post('/school/<slug>/enquiry')
@@ -1512,8 +1765,9 @@ def track_portal_reply(tracking_code):
 def portal_demo(): return page('portal-demo',metaTitle='Sample School Website & Portal | Kenya Schools',robots='noindex,nofollow')
 @app.get('/campus-living')
 def campus():
- with conn() as c:props=[dict(x) for x in c.execute("SELECT * FROM properties WHERE status='published' ORDER BY created_at DESC LIMIT 30").fetchall()]
- return page('campus',properties=props,sent=request.args.get('sent')=='1')
+ # This legacy local marketplace route previously showed an empty-state page.
+ # Public Campus Living navigation now consistently opens the dedicated hub.
+ return redirect('https://trorinovationstech.co.ke/',code=302)
 @app.post('/campus-living')
 @limiter.limit('8 per hour')
 def campus_post():
@@ -1782,7 +2036,7 @@ def admin_ad_save():
  r=admin_guard()
  if r:return r
  title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); placement=safe(request.form.get('placement'),12)
- if not title or not target or placement not in ('screen1','screen2','screen3'):
+ if not title or not target or placement not in ('screen1','screen2','screen3','screen4'):
   return error_page('Complete the campaign','Enter a campaign name, valid destination URL and one of the three screen positions.')
  slot='left' if placement=='screen1' else 'right'
  try:
@@ -2045,8 +2299,14 @@ def admin_claim_review(claim_id):
   with conn() as c:
    c.execute("UPDATE schools SET owner_account_id=?,trust_status=?,updated_at=? WHERE id=?",(account_id,trust,now(),claim['school_id']))
    c.execute("UPDATE school_claim_requests SET status='approved',reviewed_at=? WHERE id=?",(now(),claim_id))
+   credentials=c.execute('SELECT password_hash FROM school_claim_passwords WHERE claim_id=?',(claim_id,)).fetchone()
+   if credentials:
+    c.execute("INSERT INTO school_owner_accounts(school_id,phone,email,password_hash,active,created_at) VALUES(?,?,?,?,1,?) ON CONFLICT(school_id) DO UPDATE SET phone=excluded.phone,email=excluded.email,password_hash=excluded.password_hash,active=1",(claim['school_id'],claim['phone'],claim['email'],credentials['password_hash'],now()))
+   c.execute('DELETE FROM school_claim_passwords WHERE claim_id=?',(claim_id,))
  else:
-  with conn() as c:c.execute("UPDATE school_claim_requests SET status='rejected',reviewed_at=? WHERE id=?",(now(),claim_id))
+  with conn() as c:
+   c.execute("UPDATE school_claim_requests SET status='rejected',reviewed_at=? WHERE id=?",(now(),claim_id))
+   c.execute('DELETE FROM school_claim_passwords WHERE claim_id=?',(claim_id,))
  audit('school_profile_claim_'+decision,'school_claim',claim_id,('Linked customer record and marked '+trust) if decision=='approved' else 'Claim request rejected')
  return redirect('/admin/claims')
 
@@ -2075,7 +2335,7 @@ def admin_dashboard(section='overview'):
   for reply in c.execute('SELECT * FROM message_thread_replies ORDER BY id DESC LIMIT 1000').fetchall():
    key=f"{reply['message_type']}:{reply['message_id']}"
    message_thread_replies.setdefault(key,[]).append(dict(reply))
-  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order,id DESC").fetchall()]
+  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,sort_order,id DESC").fetchall()]
   for ad in site_ads:
    ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
    if not ad['scenes']:
@@ -2087,7 +2347,13 @@ def admin_dashboard(section='overview'):
     try: version['after_data']=json.loads(version.get('after_json') or '{}')
     except Exception: version['after_data']={}
   featured_schools=[dict(x) for x in c.execute("SELECT id,name,county,slug,manual_featured_rank FROM schools WHERE status='published' ORDER BY CASE WHEN manual_featured_rank>0 THEN 0 ELSE 1 END,manual_featured_rank,name COLLATE NOCASE LIMIT 80").fetchall()]
-  school_claims=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug,s.county,s.town FROM school_claim_requests r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 150").fetchall()]
+  school_claims=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug,s.county,s.town,CASE WHEN cp.claim_id IS NULL THEN 0 ELSE 1 END AS owner_access_ready FROM school_claim_requests r JOIN schools s ON s.id=r.school_id LEFT JOIN school_claim_passwords cp ON cp.claim_id=r.id ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 150").fetchall()]
+  school_owner_updates=[dict(x) for x in c.execute("SELECT u.*,s.name AS school_name,o.phone,o.email FROM school_owner_update_requests u JOIN schools s ON s.id=u.school_id JOIN school_owner_accounts o ON o.id=u.owner_id ORDER BY CASE u.status WHEN 'pending' THEN 0 ELSE 1 END,u.id DESC LIMIT 100").fetchall()]
+  for item in school_owner_updates:
+   try:item['changes']=json.loads(item.get('changes_json') or '{}')
+   except Exception:item['changes']={}
+  school_intakes=[dict(x) for x in c.execute("SELECT i.*,s.name AS school_name,o.phone,o.email FROM school_intake_notices i JOIN schools s ON s.id=i.school_id JOIN school_owner_accounts o ON o.id=i.owner_id ORDER BY CASE i.status WHEN 'pending' THEN 0 ELSE 1 END,i.id DESC LIMIT 100").fetchall()]
+  school_owners=[dict(x) for x in c.execute("SELECT o.*,s.name AS school_name FROM school_owner_accounts o JOIN schools s ON s.id=o.school_id ORDER BY o.id DESC LIMIT 100").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
   stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
@@ -2114,7 +2380,7 @@ def admin_dashboard(section='overview'):
    database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
   except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
  if section=='inbox':
   try: selected_id=int(request.args.get('id','0') or 0)
   except (TypeError,ValueError): selected_id=0
@@ -2129,12 +2395,12 @@ def admin_ad_studio():
  r=admin_required()
  if r:return r
  with conn() as c:
-  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order,id DESC").fetchall()]
+  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,sort_order,id DESC").fetchall()]
   for ad in site_ads:
    ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
    if not ad['scenes']:
     ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'fade-up','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}]
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Ad Studio | Kenya Schools',metaDescription='Create and manage Kenya Schools advertising campaigns.',siteAds=site_ads,adDatetime=ad_datetime_input,isAdStudio=True,startingTier=request.args.get('tier') if request.args.get('tier') in ('screen1','screen2','screen3') else 'screen1',startingAd=request.args.get('ad_id',''))
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Ad Studio | Kenya Schools',metaDescription='Create and manage Kenya Schools advertising campaigns.',siteAds=site_ads,adDatetime=ad_datetime_input,isAdStudio=True,startingTier=request.args.get('tier') if request.args.get('tier') in ('screen1','screen2','screen3','screen4') else 'screen1',startingAd=request.args.get('ad_id',''))
  return render_template('admin-ad-studio.html',**ctx)
 
 @app.get('/ad-qr/<int:ad_id>/<int:scene_id>.png')
@@ -2164,7 +2430,7 @@ def school_edit(rid):
   'ownership':safe(request.form.get('ownership'),40),'levels':safe(request.form.get('levels'),250),
   'county':safe(request.form.get('county'),80),'town':safe(request.form.get('town'),100),
   'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),
-  'curriculum':safe(request.form.get('curriculum'),150),'fees_range':safe(request.form.get('fees_range'),120),
+  'curriculum':safe(request.form.get('curriculum'),150),'senior_school_cluster':safe(request.form.get('senior_school_cluster'),2) if safe(request.form.get('senior_school_cluster'),2) in ('C1','C2','C3','C4') else '','fees_range':safe(request.form.get('fees_range'),120),
   'address':safe(request.form.get('address'),300),'latitude':safe_coordinate(request.form.get('latitude'),-5.0,5.5) if safe(request.form.get('latitude'),40) else None,'longitude':safe_coordinate(request.form.get('longitude'),33.5,42.5) if safe(request.form.get('longitude'),40) else None,'phone':safe(request.form.get('phone'),60),'whatsapp':safe(request.form.get('whatsapp'),60),
   'email':safe(request.form.get('email'),160),'website':safe_url(request.form.get('website')),
   'description':safe(request.form.get('description'),3000),'video_url':safe_url(request.form.get('video_url'))
@@ -2188,7 +2454,7 @@ def school_edit(rid):
   try:photos=json.loads(current['photos_json'] or '[]')
   except Exception:photos=[]
   if media_updates.get('cover_path') and media_updates['cover_path'] not in photos:photos.insert(0,media_updates['cover_path'])
-  c.execute('UPDATE schools SET name=:name,category=:category,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
+  c.execute('UPDATE schools SET name=:name,category=:category,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
    {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':media_updates.get('cover_path') or current['cover_path'],'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
  audit('institution_profile_edited','school',rid,name)
  return redirect('/admin/institutions')
@@ -2549,7 +2815,9 @@ def sitemap():
     count=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {condition}",(county,t)).fetchone()[0]
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
- fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/school-portal','/campus-living','/about','/privacy','/contact','/help']
+  international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
+ fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help']
+ if international_count>=3:fixed.append('/international-schools-in-kenya')
  for category in ('school','college','university'):
   if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
  fixed += [f'/schools-in-{slugify(x)}' for x in counties]
@@ -2565,7 +2833,7 @@ def sitemap():
   candidates=[]
   for item in [r.get('logo_path'),r.get('cover_path')]+(gallery if isinstance(gallery,list) else []):
    if item and item not in candidates and not str(item).endswith('/school-hero.webp'):candidates.append(item)
-  image_xml=''.join('<image:image><image:loc>'+xml_escape(public_image_url(photo,origin))+'</image:loc><image:title>'+xml_escape(r['name']+(' logo' if photo==r.get('logo_path') else ' campus photograph'))+'</image:title></image:image>' for photo in candidates[:12])
+  image_xml=''.join('<image:image><image:loc>'+xml_escape(public_image_url(photo,origin))+'</image:loc></image:image>' for photo in candidates[:12])
   lastmod=(r.get('updated_at') or '')[:10]
   lastmod_xml='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
@@ -2577,6 +2845,7 @@ def robots():
         'Allow: /\n'
         'Disallow: /admin\n'
         'Disallow: /admin/\n'
+        'Disallow: /school-owner\n'
         f'Sitemap: {current_site()}/sitemap.xml\n')
  response=app.response_class(rules,status=200,mimetype='text/plain')
  response.headers['Cache-Control']='public, max-age=300'

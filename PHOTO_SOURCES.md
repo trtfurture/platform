@@ -25,20 +25,27 @@ The application uses authentic photographs of the named institution only. It doe
 | `jomo-kenyatta-university-of-agriculture-and-technology` | Main Campus Gate A | Onsomu, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:JKUAT-Main-Campus-Gate-A.jpg |
 | `alupe-university` | Administration Block | Totibine, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Alupe_University_Administration_Block.jpg |
 | `maseno-school` | Group photograph beside the dining hall | Ajwoga, CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Maseno_School_Photo.jpg |
+| `mount-kenya-university` | Nakuru branch at Great Rift Plaza | Gicinga, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mount_Kenya_University,_Nakuru.jpg |
+| `pwani-university` | Pwani University grounds, Kilifi | Queen Asali, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Pwani_University_grounds.jpg |
+| `brookhouse-school` | Brookhouse School entrance, Nairobi | safaritravelplus, CC0 1.0 | https://commons.wikimedia.org/wiki/File:Brook_House_School.jpg |
 
 The CC BY-SA licence requires author attribution, a licence link and indication of changes, if any. The application displays the author, source file and licence link below each mapped photo. The photos are not cropped or transformed by the application beyond browser `object-fit` display.
 
-## Original five seed profiles: what has and has not been mapped
+## Additional directory profiles and image coverage
 
 - Alliance High School: authentic Commons photos are mapped.
 - Strathmore School (Lavington): **no open-licensed exact-match photo was confirmed for this build**. The app shows a name-based placeholder rather than use a Strathmore University photo or a copyrighted photo copied from another website. The school's official site has a photo gallery; a written reuse permission or an image supplied by the school can be added later.
 - University of Nairobi: authentic Commons photos are mapped and one is also used as the homepage search background.
 - Kenyatta University: authentic Commons photos are mapped.
-- Kenya Utalii College: **no open-licensed exact-match photo was confirmed for this build**. Its official media gallery contains real college photography, but no reuse licence was found. The app therefore does not copy it without permission.
+- Potterhouse School and SABIS International School – Runda: profiles link to their official websites, but the Commons photos located for these schools show signage rather than campus buildings, so they are deliberately not used as campus-gallery images. The institutions can upload authorised building photographs through the owner workspace after claiming their profiles.
+- Brookhouse School: an entrance photograph is available under CC0 1.0 and is mapped to the exact profile.
+- Pwani University: an exact grounds photograph is available under CC BY-SA 4.0 and is mapped to the exact profile.
+- Mount Kenya University: the mapped photograph shows its Nakuru branch, not the Thika main campus; the profile description identifies the main campus separately.
+- St. Paul’s University and Kenya Utalii College: no exact-match open-licensed campus photo was confirmed for this build. Their profiles link to official websites; institution-supplied or licensed images can be added later.
 
 ## Safety and data behaviour
 
-- Photo mappings apply only to the exact corresponding slug already present in the database. They do not create new institutions, change an institution's category or ownership, or publish/hide listings.
+- Photo mappings apply only to the exact corresponding institution slug. The separate Release 14 profile seed adds only missing, researched institution records; it never overwrites an existing record, changes its category or ownership, or hides a listing.
 - Existing user-uploaded cover photos and galleries are preserved.
 - The retired generic `school-hero.webp` asset is removed from listing covers/galleries. When no authentic photo is available, the site uses the institution's initials, not an AI image or unrelated stock photo.
 - The homepage search background uses the real University of Nairobi entrance photo, with attribution visible on the hero.

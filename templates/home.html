@@ -13,17 +13,17 @@
         <button class="button button-primary" type="submit">Search</button>
       </form>
       
-      <nav class="hero-shortcuts" aria-label="Popular searches"><a href="/schools?category=school&amp;accommodation=Boarding">Boarding schools</a><a href="/schools?category=school&amp;ownership=Private">Private schools</a><a href="/schools?category=school&amp;ownership=Public">Public schools</a><a href="/directory/college">Colleges &amp; TVET</a><a href="/directory/university">Universities</a><a href="/schools-in-nairobi">Nairobi schools</a><a href="/map">Schools on the map</a></nav>
+      <nav class="hero-shortcuts" aria-label="Popular searches"><a href="/schools?category=school&amp;accommodation=Boarding">Boarding schools</a><a href="/schools?category=school&amp;ownership=Private">Private schools</a><a href="/schools?category=school&amp;ownership=Public">Public schools</a><a href="/directory/college">Colleges &amp; TVET</a><a href="/directory/university">Universities</a><a href="/international-schools-in-kenya">International schools</a><a href="/schools?cluster=C1">C1 senior schools</a><a href="/schools-in-nairobi">Nairobi schools</a><a href="/map">Schools on the map</a></nav>
     </div>
     <div class="hero-note"><small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
   </section>
 
-  <section class="container home-ad-screens" aria-label="Three sponsored education advertising screens">
-    {% for placement,label,number,tier in [('screen1','School spotlight','01','VVIP'),('screen2','Campus spotlight','02','VIP'),('screen3','School noticeboard','03','REGULAR')] %}
+  <section class="container home-ad-screens" aria-label="First two sponsored education screens">
+    {% for placement,label,number,tier in [('screen1','Institution spotlight','01','SCREEN 01'),('screen2','Campus discovery','02','SCREEN 02')] %}
     <article class="home-ad-screen home-ad-screen-{{ placement }}" data-ad-tier="{{ tier|lower }}">
-      <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">{{ tier }} SPONSORED EDUCATION</span><h2>{{ label }}</h2></div></div><span class="home-ad-screen-tag">SCREEN {{ number }}</span></div>
+      <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">{{ tier }}</span><h2>{{ label }}</h2></div></div><span class="home-ad-screen-tag">SCREEN {{ number }}</span></div>
       {% if sideAds[placement] %}
-      {{ campaign_queue(sideAds[placement], tier, label, manual_featured + photo_featured) }}
+      {{ campaign_queue(sideAds[placement], tier, label, manual_featured + photo_featured + photo_more) }}
       {% else %}
       {% set real_photos = (manual_featured + photo_featured)|selectattr('cover_path')|list %}
       <div class="ks-ad-empty-creative">
@@ -49,12 +49,41 @@
   </section>
   {% endif %}
 
+  {% if photo_more|length %}
+  <section class="container section campus-discovery-section">
+    <div class="section-heading"><div><div class="eyebrow">MORE CAMPUSES TO EXPLORE</div><h2>There is more to discover.</h2><p>Take a closer look at more Kenyan schools, universities and colleges.</p></div><a href="/schools" class="text-link">Explore the directory</a></div>
+    <div class="school-grid photo-first-grid campus-discovery-grid">{% for school in photo_more %}{% include 'partials/school-card.html' %}{% endfor %}</div>
+  </section>
+  {% endif %}
+
+  {% if showcase_text|length %}
+  <section class="container section campus-text-showcase">
+    <div class="section-heading"><div><div class="eyebrow">MORE INSTITUTIONS</div><h2>Discover more places to learn.</h2></div></div>
+    <div class="campus-text-grid">{% for school in showcase_text %}<article><div><strong>{{ school.name }}</strong><span>{{ join_nonempty([school.town,school.county]) }}</span></div><a href="/school/{{ school.slug }}">Explore profile</a><a href="{{ school.website }}" target="_blank" rel="noopener">Official website ↗</a></article>{% endfor %}</div>
+  </section>
+  {% endif %}
+
   {% if manual_featured|length %}<section class="container section manual-featured-section"><div class="section-heading"><div><div class="eyebrow">FEATURED INSTITUTIONS</div><h2>Schools selected for you to discover.</h2><p>A curated selection of institutions across the directory.</p></div><a href="/schools" class="text-link">Explore all schools</a></div><div class="school-grid">{% for school in manual_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div></section>{% endif %}
 
 
-  {% if vvip|length %}
-  <section class="featured-ribbon"><div class="container ribbon-inner"><div><span class="eyebrow light">FEATURED SPOTLIGHT</span><h2>Institutions worth discovering.</h2></div><div class="ribbon-logos">{% for school in vvip %}<a href="/school/{{ school.slug }}"><span class="promo-badge vvip">VVIP</span><strong>{{ school.name }}</strong><small>{{ join_nonempty([school.town, school.county]) }}</small></a>{% endfor %}</div></div></section>
-  {% endif %}
+
+
+
+
+
+  <section class="container section home-ad-screens home-ad-screens-secondary" aria-label="Screen 03 and Screen 04 advertising" id="sponsored-screens-03-04">
+    {% for placement,label,number in [('screen3','Screen 03','03'),('screen4','Screen 04','04')] %}
+    <article class="home-ad-screen home-ad-screen-{{ placement }}">
+      <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">{{ label }}</span><h2>{{ 'School stories & admissions' if number=='03' else 'Intakes, events & updates' }}</h2></div></div><span class="home-ad-screen-tag">{{ label|upper }}</span></div>
+      {% if sideAds[placement] %}
+        {{ campaign_queue(sideAds[placement], label|upper, label, manual_featured + photo_featured + photo_more) }}
+      {% else %}
+        {% set sample = photo_more[0 if number=='03' else 1] if photo_more|length > (0 if number=='03' else 1) else (photo_featured[0] if photo_featured else none) %}
+        <div class="ks-ad-empty-creative">{% if sample and sample.cover_path %}<a class="ks-ad-real-photo" href="/school/{{ sample.slug }}"><img src="{{ sample.cover_path }}" alt="{{ sample.name }} campus photograph" loading="lazy"><span>REAL CAMPUS PHOTOGRAPH</span></a>{% endif %}<div><small>{{ label|upper }}</small><h3>Give your institution a place in the spotlight.</h3><p>Share admissions, campus life, open days and school news.</p><a href="/advertise#packages">Advertise on {{ label }} <span>↗</span></a></div></div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
 
   {% if countyDirectory|length %}
   <section class="container section county-browse-section">
@@ -65,7 +94,6 @@
     <p class="county-browse-swahili"><a href="/shule-za-kenya">Tafuta shule kwa Kiswahili · Shule za Kenya</a></p>
   </section>
   {% endif %}
-
   <section class="container section category-section">
     <div class="section-heading"><div><div class="eyebrow">EXPLORE EDUCATION</div><h2>Where are you headed?</h2><p>Choose the type of institution you want to explore.</p></div><a href="/schools" class="text-link">Browse everything</a></div>
     <div class="category-grid">
@@ -94,7 +122,6 @@
     <a href="https://trorinovationstech.co.ke" target="_blank" rel="noopener">Campus living <span>↗</span></a>
     <a href="https://travel.trorinovationstech.co.ke" target="_blank" rel="noopener">School travel <span>↗</span></a>
     <a href="https://luxhari.co.ke" target="_blank" rel="noopener">School uniforms <span>↗</span></a>
-    <a href="https://trorinovationstech.co.ke" target="_blank" rel="noopener">Find student accommodation <span>↗</span></a>
   </nav>
 
   <section class="container partner-section">

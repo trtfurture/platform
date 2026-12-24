@@ -1370,3 +1370,45 @@ textarea { resize: vertical; }
 .home-ad-screens .home-ad-screen:nth-child(3){grid-column:1/-1;max-width:760px;width:100%;justify-self:center}.home-ad-screens .home-ad-screen:nth-child(3) .ad-tv-scene-stack{aspect-ratio:16/6.5!important}
 @media(max-width:900px){.home-ad-screens .home-ad-screen:nth-child(3){grid-column:auto;max-width:none}.home-ad-screens .home-ad-screen:nth-child(3) .ad-tv-scene-stack{aspect-ratio:16/8.2!important}}
 .ks-compact-search{grid-template-columns:minmax(0,1fr) auto!important;max-width:760px}.ks-compact-search .search-field{padding:0!important}.ks-compact-search .search-field input{min-height:48px!important;padding:0 14px!important;font-size:14px!important}.ks-compact-search .button{min-width:95px;min-height:48px}
+
+/* Release 14: balanced second gallery and two independent lower ad screens. */
+.campus-discovery-section{padding-top:8px}.campus-discovery-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.campus-text-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.campus-text-grid article{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 17px;border:1px solid #e2e9ed;border-radius:14px;background:#fff}.campus-text-grid article>div{display:grid;gap:4px}.campus-text-grid article strong{color:#17324d}.campus-text-grid article span{font-size:.78rem;color:#72818c}.campus-text-grid article a{font-size:.75rem;font-weight:800;white-space:nowrap;color:#1c6871}.home-ad-screens-secondary{margin-top:28px;margin-bottom:28px}.home-ad-screens-secondary .home-ad-screen{min-height:0}.home-ad-screens-secondary .ad-tv-scene-media{aspect-ratio:16/9}.home-ad-screens-secondary .ad-tv-scene-copy{padding:14px 16px}
+@media(max-width:760px){.campus-discovery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.campus-text-grid{grid-template-columns:1fr}.campus-text-grid article{align-items:flex-start;flex-wrap:wrap}.home-ad-screens-secondary{grid-template-columns:1fr}}
+
+/* Release 14 — school owner workspace and expanded national discovery. */
+.nav-owner-login{font-size:.76rem;font-weight:800;white-space:nowrap}
+.owner-login-page{min-height:60vh;display:grid;place-items:center}
+.owner-auth-card{width:min(100%,480px);padding:30px;border:1px solid #e2e9ed;border-radius:20px;background:#fff;box-shadow:0 18px 48px rgba(16,40,63,.09)}
+.owner-auth-card h1{margin:8px 0 10px;color:#17324d;font-size:clamp(1.6rem,4vw,2.2rem)}
+.owner-auth-card p,.owner-auth-card small{color:#687987;line-height:1.6}
+.owner-auth-card form,.owner-work-card form{display:grid;gap:13px;margin-top:18px}
+.owner-auth-card label,.owner-work-card label{display:grid;gap:6px;color:#354a5b;font-size:.82rem;font-weight:700}
+.owner-auth-card input,.owner-work-card input,.owner-work-card textarea{width:100%;padding:11px 12px;border:1px solid #dbe4e9;border-radius:10px;background:#fff;color:#20384a;font:inherit}
+.owner-dashboard-page{max-width:1180px}
+.owner-dashboard-heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:24px}
+.owner-dashboard-heading h1{margin:6px 0;color:#17324d}
+.owner-dashboard-heading p{color:#6b7b87}
+.owner-dashboard-heading>div:last-child{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.owner-dashboard-heading form{margin:0}
+.owner-dashboard-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:18px;align-items:start}
+.owner-work-card{padding:22px;border:1px solid #e1e8ed;border-radius:17px;background:#fff;box-shadow:0 8px 26px rgba(22,49,70,.05)}
+.owner-work-card h2{margin:6px 0 12px;color:#17324d;font-size:1.22rem}
+.owner-work-card p{color:#71808b;font-size:.86rem;line-height:1.55}
+.owner-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.owner-status-card{margin-top:18px}
+.owner-status-list{display:grid;gap:8px}
+.owner-status-list article{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #edf1f3}
+.owner-status-list article strong{flex:1;color:#31495b;font-size:.86rem}
+.owner-status-list article small{color:#87939c}
+.owner-change-preview{max-height:150px;overflow:auto;padding:10px;border-radius:9px;background:#f6f8fa;color:#465968;font-size:.72rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.school-intake-section{margin:24px 0;padding:22px;border:1px solid #e5ebef;border-radius:16px;background:#fbfcfd}
+.school-intake-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.school-intake-list article{padding:16px;border-radius:12px;background:#fff;border:1px solid #e6edf1}
+.school-intake-list h3{margin:0 0 8px;color:#17324d;font-size:1rem}
+.school-intake-list p{color:#536879;line-height:1.6;font-size:.86rem}
+.school-intake-list small{display:block;margin:8px 0;color:#7a8993}
+@media(max-width:760px){.owner-dashboard-heading{align-items:flex-start;flex-direction:column}.owner-dashboard-grid{grid-template-columns:1fr}.owner-form-grid,.school-intake-list{grid-template-columns:1fr}.owner-work-card{padding:17px}.owner-dashboard-heading>div:last-child{width:100%}}
+
+.home-ad-screens-secondary .home-ad-screen-screen3{margin-top:0;margin-bottom:0}.owner-change-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #e7edf1}.owner-change-row span{text-transform:capitalize;color:#71808b}.owner-change-row strong{max-width:70%;text-align:right;overflow-wrap:anywhere;color:#344b5c}
+
+.home-ad-screens-secondary .home-ad-screen-screen3{max-width:none!important;width:100%;margin:0!important}
