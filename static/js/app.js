@@ -39,6 +39,23 @@
     window.addEventListener('appinstalled', () => { installButton.hidden = true; deferredInstallPrompt = null; });
   }
 
+  // Rotate active sponsored adverts independently in the left and right slots.
+  // One advert remains still; multiple adverts advance on a calm six-second cycle.
+  document.querySelectorAll('[data-ad-rotator]').forEach((rotator) => {
+    const slides = [...rotator.querySelectorAll('[data-ad-slide]')];
+    if (slides.length < 2) return;
+    let current = 0;
+    window.setInterval(() => {
+      slides[current].classList.remove('is-active');
+      slides[current].setAttribute('aria-hidden', 'true');
+      slides[current].setAttribute('tabindex', '-1');
+      current = (current + 1) % slides.length;
+      slides[current].classList.add('is-active');
+      slides[current].setAttribute('aria-hidden', 'false');
+      slides[current].removeAttribute('tabindex');
+    }, 6500);
+  });
+
   // Live portal quote preview. The server recalculates the same quote on submission.
   document.querySelectorAll('[data-portal-calculator]').forEach((form) => {
     let prices = {};
@@ -280,6 +297,6 @@
   });
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-04', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-06', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
 })();

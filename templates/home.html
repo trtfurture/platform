@@ -1,8 +1,12 @@
 {% include 'partials/head.html' %}
 {% include 'partials/header.html' %}
 <main class="home-page-main">
-  {% if sideAds.left %}<a class="home-ad-rail home-ad-left" href="/sponsored/{{ sideAds.left.id }}" target="_blank" rel="sponsored noopener" aria-label="Sponsored: {{ sideAds.left.title }}"><span>SPONSORED</span>{% if sideAds.left.image_path %}<img src="{{ sideAds.left.image_path }}" alt="{{ sideAds.left.title }}" loading="lazy">{% endif %}<strong>{{ sideAds.left.title }}</strong>{% if sideAds.left.subtitle %}<small>{{ sideAds.left.subtitle }}</small>{% endif %}<em>Explore</em></a>{% endif %}
-  {% if sideAds.right %}<a class="home-ad-rail home-ad-right" href="/sponsored/{{ sideAds.right.id }}" target="_blank" rel="sponsored noopener" aria-label="Sponsored: {{ sideAds.right.title }}"><span>SPONSORED</span>{% if sideAds.right.image_path %}<img src="{{ sideAds.right.image_path }}" alt="{{ sideAds.right.title }}" loading="lazy">{% endif %}<strong>{{ sideAds.right.title }}</strong>{% if sideAds.right.subtitle %}<small>{{ sideAds.right.subtitle }}</small>{% endif %}<em>Explore</em></a>{% endif %}
+  {% for slot in ['left','right'] %}{% if sideAds[slot] %}
+  <aside class="home-ad-rail home-ad-{{ slot }}" data-ad-rotator aria-label="{{ slot|capitalize }} sponsored school placement">
+    {% for ad in sideAds[slot] %}<a class="home-ad-slide{% if loop.first %} is-active{% endif %}" data-ad-slide href="/sponsored/{{ ad.id }}" target="_blank" rel="sponsored noopener" aria-label="Sponsored: {{ ad.title }}" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>
+      <span>SPONSORED SCHOOL</span>{% if ad.image_path %}<img src="{{ ad.image_path }}" alt="{{ ad.title }}" loading="lazy">{% else %}<span class="home-ad-art-placeholder">{{ ad.title[:2]|upper }}</span>{% endif %}<strong>{{ ad.title }}</strong>{% if ad.subtitle %}<small>{{ ad.subtitle }}</small>{% endif %}<em>Explore school ↗</em>
+    </a>{% endfor %}
+  </aside>{% endif %}{% endfor %}
   <section class="hero-search">
     <div class="hero-scrim"></div>
     <div class="container hero-content">
@@ -22,7 +26,7 @@
 
 
 
-  {% if sideAds.left or sideAds.right %}<div class="home-mobile-sponsored container"><span>SPONSORED SCHOOLS</span><div>{% if sideAds.left %}<a href="/sponsored/{{ sideAds.left.id }}" target="_blank" rel="sponsored noopener">{% if sideAds.left.image_path %}<img src="{{ sideAds.left.image_path }}" alt="" loading="lazy">{% endif %}<strong>{{ sideAds.left.title }}</strong><small>Explore</small></a>{% endif %}{% if sideAds.right %}<a href="/sponsored/{{ sideAds.right.id }}" target="_blank" rel="sponsored noopener">{% if sideAds.right.image_path %}<img src="{{ sideAds.right.image_path }}" alt="" loading="lazy">{% endif %}<strong>{{ sideAds.right.title }}</strong><small>Explore</small></a>{% endif %}</div></div>{% endif %}
+  {% if sideAds.left or sideAds.right %}<section class="home-mobile-sponsored container" aria-label="Sponsored schools"><span>SPONSORED SCHOOLS</span><div class="home-mobile-sponsored-grid">{% for slot in ['left','right'] %}{% if sideAds[slot] %}<div class="home-mobile-sponsored-slot" data-ad-rotator aria-label="Sponsored school placement">{% for ad in sideAds[slot] %}<a class="home-mobile-ad-slide{% if loop.first %} is-active{% endif %}" data-ad-slide href="/sponsored/{{ ad.id }}" target="_blank" rel="sponsored noopener" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>{% if ad.image_path %}<img src="{{ ad.image_path }}" alt="" loading="lazy">{% else %}<span class="home-mobile-ad-placeholder">{{ ad.title[:2]|upper }}</span>{% endif %}<strong>{{ ad.title }}</strong><small>{{ ad.subtitle or 'Explore school' }}</small></a>{% endfor %}</div>{% endif %}{% endfor %}</div></section>{% endif %}
 
   <section class="container search-guide-strip" aria-label="How to search">
     <div><span class="guide-number">01</span><div><strong>Start with a name or course</strong><small>Type a school, subject, programme or town.</small></div></div>

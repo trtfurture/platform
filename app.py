@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-04'
+APP_RELEASE='ks-2026-12-24-release-06'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -409,7 +409,7 @@ SCHEMA=r'''
 with conn() as c:
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
- for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''")]:
+ for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
@@ -482,10 +482,47 @@ def normalise_whatsapp(value):
     return digits if 9 <= len(digits) <= 15 else ''
 
 def active_side_ads():
+    """Return every currently eligible advert in display order for both placements.
+
+    The homepage rotates these lists client-side. An empty slot remains hidden,
+    and a single advert stays static rather than needlessly animating.
+    """
     t=now()
     with conn() as c:
-        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE active=1 AND (starts_at='' OR starts_at<=?) AND (ends_at='' OR ends_at>=?) ORDER BY slot,sort_order,id DESC",(t,t)).fetchall()]
-    return {slot:next((row for row in rows if row['slot']==slot),None) for slot in ('left','right')}
+        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY slot,sort_order ASC,id DESC",(t,t)).fetchall()]
+    result={'left':[],'right':[]}
+    for row in rows:
+        if row.get('slot') in result:
+            result[row['slot']].append(row)
+    return result
+
+
+def parse_ad_datetime(value):
+    """Convert a datetime-local control value (Africa/Nairobi) to UTC ISO."""
+    value=safe(value,40)
+    if not value:
+        return ''
+    try:
+        parsed=datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError('Enter a valid advert start/end date and time.')
+    # datetime-local has no offset; interpret it as Kenya time (UTC+3).
+    if parsed.tzinfo is None:
+        parsed=parsed.replace(tzinfo=timezone(timedelta(hours=3)))
+    return parsed.astimezone(timezone.utc).isoformat(timespec='seconds')
+
+
+def ad_datetime_input(value):
+    value=safe(value,60)
+    if not value:
+        return ''
+    try:
+        parsed=datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            parsed=parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone(timedelta(hours=3))).strftime('%Y-%m-%dT%H:%M')
+    except ValueError:
+        return ''
 def now(): return datetime.now(timezone.utc).isoformat()
 def safe(v,n=5000): return str(v or '').strip()[:n]
 def slugify(v):
@@ -1401,42 +1438,47 @@ def admin_message_reply():
  r=admin_guard()
  if r:return r
  message_type=safe(request.form.get('message_type'),20)
- channel=safe(request.form.get('channel'),20)
+ # Accept the former single-channel field for compatibility with bookmarked/admin pages.
+ channels=request.form.getlist('channels')
+ if not channels and request.form.get('channel'):
+  channels=[safe(request.form.get('channel'),20)]
+ channels=[value for value in dict.fromkeys(channels) if value in ('website','email','whatsapp')]
+ if not channels:channels=['website']
+ # Every response is retained in the website conversation, even when one or
+ # both external channels are also selected.
+ channels=['website']+[value for value in channels if value in ('email','whatsapp')]
  try: message_id=int(request.form.get('message_id','0'))
  except (TypeError,ValueError): message_id=0
  reply_text=safe(request.form.get('reply_text'),3000)
- if message_type not in ('enquiry','portal','contact') or channel not in ('email','whatsapp','website') or message_id<1 or len(reply_text)<2:
-  return error_page('Reply not ready','Choose a valid reply channel and enter a message before continuing.')
+ if message_type not in ('enquiry','portal','contact') or message_id<1 or len(reply_text)<2:
+  return error_page('Reply not ready','Choose a valid conversation and enter a message before continuing.')
  tables={'enquiry':('enquiries','name','email','phone','message'), 'portal':('portal_enquiries','contact_name','email','phone','message'), 'contact':('contact_messages','name','email','phone','message')}
  table,name_col,email_col,phone_col,message_col=tables[message_type]
  with conn() as c:
   row=c.execute(f'SELECT id,{name_col} AS sender,{email_col} AS email,{phone_col} AS phone,{message_col} AS original_message FROM {table} WHERE id=?',(message_id,)).fetchone()
   if not row: abort(404)
-  recipient=''
-  if channel in ('email','whatsapp'):
-   recipient=safe(row['email'] if channel=='email' else row['phone'],200)
-   if not recipient:return error_page('No matching contact','This message does not contain an email address or phone number for the selected reply channel.')
-  # Every admin response is also written to the website thread. Email and WhatsApp
-  # are optional delivery hand-offs, so the customer can still read the response here.
+  destinations=[]
+  for channel in channels:
+   if channel=='email':
+    recipient=safe(row['email'],200)
+    if not recipient:return error_page('No email address','This conversation does not contain an email address. Remove Email from the selected channels or update the contact details.')
+    subject='Re: Kenya Schools message'
+    if message_type=='contact':subject='Re: '+safe(request.form.get('subject') or 'Your message to Kenya Schools',160)
+    destination='mailto:'+recipient+'?subject='+quote_plus(subject)+'&body='+quote_plus(reply_text)
+    destinations.append({'channel':'Email','recipient':recipient,'url':destination})
+   elif channel=='whatsapp':
+    recipient=safe(row['phone'],200); digits=normalise_whatsapp(recipient)
+    if not digits:return error_page('Invalid phone number','This conversation does not contain a valid WhatsApp number. Remove WhatsApp from the selected channels or update the contact details.')
+    destination='https://wa.me/'+digits+'?text='+quote_plus(reply_text)
+    destinations.append({'channel':'WhatsApp','recipient':recipient,'url':destination})
   duplicate=c.execute("SELECT id FROM message_thread_replies WHERE message_type=? AND message_id=? AND sender_type='admin' AND reply_text=? AND created_at>=? ORDER BY id DESC LIMIT 1",(message_type,message_id,reply_text,(datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat())).fetchone()
   if not duplicate:
    c.execute('INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES(?,?,?,?,?)',(message_type,message_id,'admin',reply_text,now()))
-  if channel=='website':
-   audit_detail='Reply saved in the website conversation thread'
-  else:
-   c.execute('INSERT INTO message_replies(message_type,message_id,channel,recipient,reply_text,created_at) VALUES(?,?,?,?,?,?)',(message_type,message_id,channel,recipient,reply_text,now()))
-   audit_detail=f'{channel} draft prepared for {recipient}; same reply is also visible in the website conversation'
- audit('inbox_reply_'+channel,message_type,message_id,audit_detail)
- if channel=='website':return redirect('/admin#inbox')
- if channel=='email':
-  subject='Re: Kenya Schools message'
-  if message_type=='contact':subject='Re: '+safe(request.form.get('subject') or 'Your message to Kenya Schools',160)
-  destination='mailto:'+recipient+'?subject='+quote_plus(subject)+'&body='+quote_plus(reply_text)
- else:
-  digits=normalise_whatsapp(recipient)
-  if not digits:return error_page('Invalid phone number','The saved phone number is not valid enough to open a WhatsApp reply.')
-  destination='https://wa.me/'+digits+'?text='+quote_plus(reply_text)
- return redirect(destination)
+  for destination in destinations:
+   c.execute('INSERT INTO message_replies(message_type,message_id,channel,recipient,reply_text,created_at) VALUES(?,?,?,?,?,?)',(message_type,message_id,destination['channel'].lower(),destination['recipient'],reply_text,now()))
+ audit('inbox_reply_multi_channel',message_type,message_id,'Website thread saved; external drafts prepared: '+(', '.join(item['channel'] for item in destinations) or 'none'))
+ if not destinations:return redirect('/admin#inbox')
+ return render_template('admin-reply-dispatch.html',destinations=destinations,replyText=reply_text,metaTitle='Send Kenya Schools Reply',robots='noindex,nofollow')
 
 @app.post('/admin/messages/<message_type>/<int:message_id>/delete')
 def admin_message_delete(message_type,message_id):
@@ -1520,6 +1562,14 @@ def admin_ad_save():
  if r:return r
  title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); slot=safe(request.form.get('slot'),10)
  if not title or not target or slot not in ('left','right'):return error_page('Complete the advert','Enter a title, valid destination URL and screen position.')
+ try:
+  sort_order=max(0,min(10000,int(request.form.get('sort_order') or 0)))
+  starts_at=parse_ad_datetime(request.form.get('starts_at'))
+  ends_at=parse_ad_datetime(request.form.get('ends_at'))
+ except (TypeError,ValueError) as exc:
+  return error_page('Check advert scheduling',str(exc))
+ if starts_at and ends_at and starts_at>ends_at:
+  return error_page('Invalid advert schedule','The end time must be after the start time.')
  image_path=''; uploaded=request.files.get('image')
  if uploaded and uploaded.filename:
   ext=Path(secure_filename(uploaded.filename)).suffix.lower(); allowed={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
@@ -1533,8 +1583,8 @@ def admin_ad_save():
   if ad_id:
    old=c.execute('SELECT image_path FROM site_ads WHERE id=?',(ad_id,)).fetchone()
    if not old:abort(404)
-   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,target_url=?,slot=?,active=?,updated_at=? WHERE id=?',(title,subtitle,image_path or old['image_path'],target,slot,active,now(),ad_id))
-  else:c.execute('INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',(title,subtitle,image_path,target,slot,active,now(),now()))
+   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,target_url=?,slot=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',(title,subtitle,image_path or old['image_path'],target,slot,sort_order,active,starts_at,ends_at,now(),ad_id))
+  else:c.execute('INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(title,subtitle,image_path,target,slot,sort_order,active,starts_at,ends_at,now(),now()))
  audit('side_ad_saved','advert',ad_id or None,title+' · '+slot)
  return redirect('/admin#advertising')
 
@@ -1572,7 +1622,7 @@ def admin_portal_pricing_save():
 def sponsored_ad_click(ad_id):
  t=now()
  with conn() as c:
-  ad=c.execute("SELECT id,target_url FROM site_ads WHERE id=? AND active=1 AND (starts_at='' OR starts_at<=?) AND (ends_at='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
+  ad=c.execute("SELECT id,target_url FROM site_ads WHERE id=? AND COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
   if not ad:abort(404)
   c.execute('INSERT INTO site_ad_clicks(ad_id,created_at) VALUES(?,?)',(ad_id,t))
  destination=safe_url(ad['target_url'])
@@ -1660,7 +1710,7 @@ def admin_dashboard():
   unconverted_referrals=[dict(x) for x in c.execute("SELECT sr.id,sr.created_at,rp.full_name AS referrer_name,rp.phone AS referrer_phone,s.name AS school_name,s.county FROM school_referrals sr JOIN referral_partners rp ON rp.id=sr.referrer_id JOIN schools s ON s.id=sr.school_id WHERE sr.status='registered' AND NOT EXISTS (SELECT 1 FROM payment_records p WHERE p.referral_id=sr.id AND p.purpose='Institution promotion' AND p.status NOT IN ('rejected','refunded')) ORDER BY sr.id DESC LIMIT 100").fetchall()]
   referral_stats={'partners':c.execute('SELECT COUNT(*) FROM referral_partners').fetchone()[0],'referrals':c.execute('SELECT COUNT(*) FROM school_referrals').fetchone()[0],'converted':c.execute("SELECT COUNT(*) FROM school_referrals WHERE status='converted'").fetchone()[0],'pending_kes':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM referral_rewards WHERE status IN ('pending_clearance','payable')").fetchone()[0],'paid_kes':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM referral_rewards WHERE status='paid'").fetchone()[0]}
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats); return render_template('admin-dashboard.html',**ctx)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats); return render_template('admin-dashboard.html',**ctx)
 def admin_action(sql,args,action,typ,rid,detail=''):
  r=admin_guard()
  if r:return r

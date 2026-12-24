@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#17324d">
+  <title>Prepare reply · Kenya Schools</title>
+  <link rel="stylesheet" href="/css/site.css?v=ks-2026-12-24-release-06">
+  <style>
+    body{background:#f4f7fa;color:#17324d;font-family:system-ui,sans-serif;margin:0;padding:24px}
+    .dispatch-card{max-width:720px;margin:5vh auto;background:#fff;border:1px solid #dce4ec;border-radius:20px;padding:clamp(20px,4vw,36px);box-shadow:0 14px 40px rgba(18,43,68,.08)}
+    .dispatch-card h1{margin:.35rem 0 1rem;font-size:clamp(1.6rem,4vw,2.3rem)}
+    .dispatch-note{background:#edf7f2;border:1px solid #cae8d7;border-radius:12px;padding:14px;margin:18px 0}
+    .dispatch-actions{display:grid;gap:12px;margin:22px 0}
+    .dispatch-actions a{display:flex;align-items:center;justify-content:center;min-height:48px;text-align:center;text-decoration:none;border-radius:10px;background:#17324d;color:#fff;font-weight:700;padding:12px 16px}
+    .dispatch-actions a.secondary{background:#eef2f6;color:#17324d}
+    .dispatch-message{white-space:pre-wrap;background:#f6f8fb;border:1px solid #e3e9ef;border-radius:12px;padding:16px;line-height:1.55}
+    .dispatch-back{display:inline-block;margin-top:8px;color:#17324d;font-weight:700}
+  </style>
+</head>
+<body>
+  <main class="dispatch-card">
+    <div class="eyebrow">CUSTOMER REPLY PREPARED</div>
+    <h1>Your reply is saved on the website.</h1>
+    <p>The customer can read this message in their private Kenya Schools conversation. Use the buttons below to open each selected external channel. The messages are drafts, not yet sent.</p>
+    <div class="dispatch-note"><strong>Website conversation saved.</strong><br>The website copy is already stored. Sending an email or WhatsApp message is a separate confirmation step.</div>
+    <h2>Selected channels</h2>
+    <div class="dispatch-actions">
+      {% for item in destinations %}
+        <a href="{{ item.url }}" target="_blank" rel="noopener">Open {{ item.channel }} draft · {{ item.recipient }}</a>
+      {% endfor %}
+      <a class="secondary" href="/admin#inbox">Return to administration</a>
+    </div>
+    <h2>Reply text</h2>
+    <div class="dispatch-message">{{ replyText }}</div>
+    <a class="dispatch-back" href="/admin#inbox">← Back to inbox</a>
+  </main>
+</body>
+</html>

@@ -964,3 +964,69 @@ textarea { resize: vertical; }
 .ad-studio-card>form:last-child{margin-top:8px}
 @media(max-width:850px){.ad-studio-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.ad-studio-slot-grid{grid-template-columns:1fr}.ad-studio-card{padding:12px}.ad-studio-card-top{grid-template-columns:84px minmax(0,1fr)}.ad-studio-card-top>img,.ad-studio-no-image{width:84px;height:76px}.ad-studio-edit-row{grid-template-columns:1fr}.ad-create-details>summary{align-items:flex-start;flex-direction:column;gap:4px}}
+
+
+/* Final release: rotating sponsored slots, kept clear of the main reading column. */
+.home-ad-rail{display:none}
+.home-ad-slide{display:none;flex:1;min-height:0;flex-direction:column;gap:9px;text-decoration:none;color:#17324d}
+.home-ad-slide.is-active{display:flex}
+.home-ad-slide>span:first-child{font-size:.58rem;letter-spacing:.12em;color:#82909a;font-weight:900}
+.home-ad-slide img{display:block;width:100%;height:clamp(132px,13vw,185px);object-fit:cover;border-radius:9px;background:#eef2f4}
+.home-ad-art-placeholder,.home-mobile-ad-placeholder{display:grid;place-items:center;background:linear-gradient(145deg,#17324d,#376d80);color:white;font-weight:900;letter-spacing:.08em;border-radius:9px}
+.home-ad-art-placeholder{width:100%;height:clamp(132px,13vw,185px);font-size:2rem}
+.home-ad-slide strong{font-size:.84rem;line-height:1.3;overflow-wrap:anywhere}
+.home-ad-slide small{font-size:.7rem;color:#647787;line-height:1.4}
+.home-ad-slide em{margin-top:auto;font-size:.73rem;font-style:normal;font-weight:850;color:#126b57}
+@media(min-width:1460px){
+  .home-ad-rail{display:flex;position:fixed;z-index:4;top:150px;width:clamp(112px,8vw,140px);min-height:245px;max-height:calc(100vh - 180px);padding:11px;flex-direction:column;border:1px solid #e1e7eb;border-radius:13px;background:#fff;box-shadow:0 10px 35px rgba(19,48,70,.08)}
+  .home-ad-left{left:calc((100vw - 1440px)/2)}.home-ad-right{right:calc((100vw - 1440px)/2)}
+}
+@media(max-width:1459px){
+  .home-mobile-sponsored{display:block;margin:13px auto 10px;padding:12px;border:1px solid #e4eaee;border-radius:12px;background:#fff}
+  .home-mobile-sponsored>span{font-size:.6rem;letter-spacing:.13em;color:#82909a;font-weight:900}
+  .home-mobile-sponsored-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+  .home-mobile-sponsored-slot{min-width:0;overflow:hidden}
+  .home-mobile-ad-slide{display:none;grid-template-columns:54px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;column-gap:9px;min-height:60px;text-decoration:none;color:#17324d}
+  .home-mobile-ad-slide.is-active{display:grid}
+  .home-mobile-ad-slide img,.home-mobile-ad-placeholder{grid-row:span 2;width:54px;height:54px;object-fit:cover;border-radius:8px}
+  .home-mobile-ad-placeholder{font-size:.8rem}
+  .home-mobile-ad-slide strong{font-size:.76rem;line-height:1.2;overflow-wrap:anywhere}
+  .home-mobile-ad-slide small{font-size:.68rem;color:#126b57;line-height:1.25;overflow-wrap:anywhere}
+}
+@media(max-width:439px){
+  .home-mobile-sponsored-grid{grid-template-columns:1fr}
+  .home-mobile-ad-slide{grid-template-columns:44px minmax(0,1fr);min-height:48px}
+  .home-mobile-ad-slide img,.home-mobile-ad-placeholder{width:44px;height:44px}
+}
+
+/* Compact catalogue cards: keep two readable columns on narrow phones. */
+@media(max-width:720px){
+  .school-grid,.directory-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .school-card-image{height:138px}
+  .school-card-body{padding:11px}
+  .school-card h3{font-size:.88rem;line-height:1.25}
+  .school-description{font-size:.72rem;line-height:1.4}
+}
+@media(max-width:390px){
+  .school-grid,.directory-grid,.photo-first-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .school-card-image,.photo-first-grid .school-card-image{height:116px}
+  .school-card-body,.photo-first-grid .school-card-body{padding:9px}
+  .school-card h3,.photo-first-grid .school-card h3{font-size:.8rem;line-height:1.22}
+  .photo-first-grid .school-description,.photo-first-grid .school-meta{display:none}
+}
+
+/* A 13–14 inch laptop also gets side rails, with the centre column narrowed to protect whitespace. */
+@media(min-width:1300px) and (max-width:1459px){
+  .home-page-main .container{width:min(1000px,calc(100% - 300px))}
+  .home-ad-rail{display:flex;position:fixed;z-index:4;top:150px;width:112px;min-height:235px;max-height:calc(100vh - 180px);padding:10px;flex-direction:column;border:1px solid #e1e7eb;border-radius:13px;background:#fff;box-shadow:0 10px 35px rgba(19,48,70,.08)}
+  .home-ad-left{left:8px}.home-ad-right{right:8px}
+  .home-mobile-sponsored{display:none}
+}
+
+/* Reply channel selector: one website thread plus any requested external drafts. */
+.reply-channel-options{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 14px;margin:10px 0;border:1px solid #dce4ec;border-radius:12px;background:#f7f9fb;font-size:.88rem}
+.reply-channel-options>strong{width:100%;font-size:.82rem;letter-spacing:.04em;text-transform:uppercase;color:#586b7e}
+.reply-channel-fixed{font-weight:650;color:#1d7551}
+.reply-channel-options label{display:inline-flex;align-items:center;gap:7px;font-weight:600;cursor:pointer}
+.reply-channel-options input{width:17px;height:17px;accent-color:#17324d}
+@media(max-width:640px){.reply-channel-options{align-items:flex-start;flex-direction:column;gap:9px}.reply-channel-options>strong{width:auto}}

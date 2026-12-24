@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'kenya-schools-pwa-20261224-v4';
+const CACHE_VERSION = 'kenya-schools-pwa-20261224-v6';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-04', '/js/app.js?v=ks-2026-12-24-release-04', '/manifest.webmanifest?v=ks-2026-12-24-release-04', '/offline.html',
+  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-06', '/js/app.js?v=ks-2026-12-24-release-06', '/manifest.webmanifest?v=ks-2026-12-24-release-06', '/offline.html',
   '/images/schools-icon-192.png', '/images/schools-icon-512.png',
   '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg'
 ];
