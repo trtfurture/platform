@@ -1,52 +1,53 @@
-# SCHOOLS photograph register
+# Kenya Schools photograph register — Release 15
 
-The application uses authentic photographs of the named institution only. It does not generate photographs and does not substitute an unrelated school or campus. Every mapped item is linked to its source and author in the site's image caption. The image is loaded from Wikimedia Commons; this project ZIP contains the source URLs and attribution data, not copies of the image files.
+This release keeps the earlier homepage photograph sequence and adds a separate continuation of 12 institution-specific photo cards immediately below it. The added images are authentic photographs of the named institution's own entrance, gate or campus building; no generated photos, generic compounds, unrelated stock images or signage-only substitutes are introduced.
 
-## Institution-specific photographs mapped by exact database slug
+All mapped Commons photographs are loaded from Wikimedia Commons. The ZIP contains image source URLs and attribution metadata, not image binaries. The site shows author/source/licence details in the image attribution area.
 
-| Existing institution slug | Photograph(s) | Author / licence | Source |
+## The 12-card campus continuation
+
+| Institution slug | Main photograph | Author | Licence and source |
 |---|---|---|---|
-| `alliance-high-school` | New Complex at Alliance High School | Hansie453, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:New_Complex_at_Alliance_High_School.jpg |
-| `alliance-high-school` | Administration Block, rear view | NevilleOmangi, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Alliance_High_School_Administration_Block_-_Back_View.jpg |
-| `university-of-nairobi` | Main entrance | EstherWikipedian, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:University_of_Nairobi_Entrance.jpg |
-| `university-of-nairobi` | University tower | EstherWikipedian, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:University_of_Nairobi_Tower.jpg |
-| `university-of-nairobi` | Mahatma Gandhi Memorial Library | EstherWikipedian, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:University_of_Nairobi_Mahatma_Gandhi_Memorial_Library.jpg |
-| `university-of-nairobi` | University of Nairobi, outside view | EstherWikipedian, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:University_of_Nairobi,_Kenya.jpg |
-| `kenyatta-university` | Main entrance | Thorkild Tylleskar, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kenyatta_University_Entrance.jpg |
-| `kenyatta-university` | Central Administration Complex | Thorkild Tylleskar, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:KenyattaUnivAdmin.jpg |
-| `kenyatta-university` | Library | Thorkild Tylleskar, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:KenyattaUnivLibrary.jpg |
-| `kenyatta-university` | Campanile | Thorkild Tylleskar, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:KenyattaUnivCampanile.jpg |
-| `kenyatta-university` | Computer Centre | Thorkild Tylleskar, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:KenyattaUnivComputerCentre.jpg |
-| `strathmore-university` | Management Science Building, Student Centre, Library by night, students walking to class | Strathmore University Kenya, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/Category:Strathmore_University |
-| `mangu-high-school` | Administration Block | Anthony Mudhoka, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mang%27u_High_School.png |
-| `mangu-high-school` | Mang'u High School building | Andygroove, released into the public domain | https://commons.wikimedia.org/wiki/File:Mang%27uhigh.jpg |
-| `kenya-high-school` | Main Gate | Lilly Stein, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:The_Kenya_High_School_Main_Gate.jpg |
-| `kenya-medical-training-college-karen` | Karen Campus entrance | Sdkb, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kenya_Medical_Training_College_Karen_Campus_entrance.jpg |
-| `jomo-kenyatta-university-of-agriculture-and-technology` | Main Campus Gate A | Onsomu, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:JKUAT-Main-Campus-Gate-A.jpg |
-| `alupe-university` | Administration Block | Totibine, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Alupe_University_Administration_Block.jpg |
-| `maseno-school` | Group photograph beside the dining hall | Ajwoga, CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Maseno_School_Photo.jpg |
-| `mount-kenya-university` | Nakuru branch at Great Rift Plaza | Gicinga, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Mount_Kenya_University,_Nakuru.jpg |
-| `pwani-university` | Pwani University grounds, Kilifi | Queen Asali, CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Pwani_University_grounds.jpg |
-| `brookhouse-school` | Brookhouse School entrance, Nairobi | safaritravelplus, CC0 1.0 | https://commons.wikimedia.org/wiki/File:Brook_House_School.jpg |
+| `strathmore-university` | Management Science Building, Student Centre, Library and campus life gallery | Strathmore University Kenya | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/Category:Strathmore_University |
+| `kenya-medical-training-college-karen` | Karen Campus entrance | Sdkb | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Kenya_Medical_Training_College_Karen_Campus_entrance.jpg |
+| `jomo-kenyatta-university-of-agriculture-and-technology` | JKUAT Main Campus Gate A | Onsomu | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:JKUAT-Main-Campus-Gate-A.jpg |
+| `alupe-university` | Administration Block | Totibine | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Alupe_University_Administration_Block.jpg |
+| `mount-kenya-university` | Thika Main Campus | Jwkoigi | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:CT_MKU.png |
+| `pwani-university` | Main gate | Queen Asali | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Pwani_University_Gate_signage.jpg |
+| `brookhouse-school` | Brookhouse School entrance | safaritravelplus | CC0 1.0; https://commons.wikimedia.org/wiki/File:Brook_House_School.jpg |
+| `machakos-university` | Main gate | Giovanni Cerretani | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:Machakos_University_gate.jpg |
+| `kca-university` | Main campus, Ruaraka | Eddie Ogyner | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:KCA_University.jpg |
+| `aga-khan-academy-mombasa` | Aga Khan Academy Mombasa campus | Danish Dhamani | CC BY-SA 3.0; https://commons.wikimedia.org/wiki/File:Aga_Khan_Academy,_Mombasa.JPG |
+| `st-pauls-university` | St. Paul's University Nairobi Campus at Church House | Stephen Wanjau | CC BY-SA 3.0; https://commons.wikimedia.org/wiki/File:Church_house.jpg |
+| `technical-university-of-kenya` | Technical University of Kenya landmark building | Harryamwayi | CC BY-SA 4.0; https://commons.wikimedia.org/wiki/File:The_Technical_University_of_Kenya.jpg |
 
-The CC BY-SA licence requires author attribution, a licence link and indication of changes, if any. The application displays the author, source file and licence link below each mapped photo. The photos are not cropped or transformed by the application beyond browser `object-fit` display.
+## Earlier image streak — retained
 
-## Additional directory profiles and image coverage
+The original homepage photo selection is retained as its own first section. The 12 continuation profiles are intentionally kept out of that first query when they are the profiles seeded by the Release 14/15 showcase importer. This prevents new records from displacing the earlier photo cards. The new cards are selected in the order above and shown as the immediate continuation below the original streak.
 
-- Alliance High School: authentic Commons photos are mapped.
-- Strathmore School (Lavington): **no open-licensed exact-match photo was confirmed for this build**. The app shows a name-based placeholder rather than use a Strathmore University photo or a copyrighted photo copied from another website. The school's official site has a photo gallery; a written reuse permission or an image supplied by the school can be added later.
-- University of Nairobi: authentic Commons photos are mapped and one is also used as the homepage search background.
-- Kenyatta University: authentic Commons photos are mapped.
-- Potterhouse School and SABIS International School – Runda: profiles link to their official websites, but the Commons photos located for these schools show signage rather than campus buildings, so they are deliberately not used as campus-gallery images. The institutions can upload authorised building photographs through the owner workspace after claiming their profiles.
-- Brookhouse School: an entrance photograph is available under CC0 1.0 and is mapped to the exact profile.
-- Pwani University: an exact grounds photograph is available under CC BY-SA 4.0 and is mapped to the exact profile.
-- Mount Kenya University: the mapped photograph shows its Nakuru branch, not the Thika main campus; the profile description identifies the main campus separately.
-- St. Paul’s University and Kenya Utalii College: no exact-match open-licensed campus photo was confirmed for this build. Their profiles link to official websites; institution-supplied or licensed images can be added later.
+Other existing institution photo mappings remain in place, including Alliance High School, University of Nairobi, Kenyatta University, Mang'u High School, Kenya High School and Maseno School. No old photo mapping has been removed by this patch.
 
-## Safety and data behaviour
+## Corrected images
 
-- Photo mappings apply only to the exact corresponding institution slug. The separate Release 14 profile seed adds only missing, researched institution records; it never overwrites an existing record, changes its category or ownership, or hides a listing.
-- Existing user-uploaded cover photos and galleries are preserved.
-- The retired generic `school-hero.webp` asset is removed from listing covers/galleries. When no authentic photo is available, the site uses the institution's initials, not an AI image or unrelated stock photo.
-- The homepage search background uses the real University of Nairobi entrance photo, with attribution visible on the hero.
-- This file is a source register, not a guarantee that a third-party image host will always be online. Wikimedia-hosted files load from Wikimedia's servers, so users' browsers need internet access to display them.
+- Mount Kenya University now uses its Thika Main Campus photograph, rather than the Nakuru branch image.
+- Pwani University now uses its main gate photograph, rather than the weak grounds photograph.
+- The Release 14 default covers for only those two exact Wikimedia URLs are safely migrated to the corrected photo. User-supplied covers are not replaced.
+
+## Profiles deliberately left without a campus photograph
+
+Kenya Utalii College, Potterhouse School, SABIS International School – Runda and Chuka University remain available as directory profiles, but they are not given random, low-quality or signage-only substitutes. Exact-match images meeting the visual standard were not confirmed for this update. Their profiles can receive institution-supplied or otherwise authorised photographs through the normal owner/admin workflow.
+
+The St. Paul's image is specifically the Nairobi Campus at Church House, not the Limuru main campus; the caption and source record identify it accurately.
+
+## Licensing and preservation
+
+CC BY-SA images require appropriate author attribution, a link to the licence and an indication of changes where applicable. This patch does not crop, modify or redistribute image binaries. Commons image URLs are used as source references and images are displayed in the site with attribution.
+
+The `apply_real_photo_defaults()` routine is narrowly scoped:
+
+- It replaces only the two known Release 14 default URLs documented above.
+- It preserves custom cover URLs and every non-placeholder gallery item, including user-uploaded `/uploads/...` files.
+- It fills a missing cover/gallery only when no existing user-supplied media is present.
+- It does not delete or replace the site's SQLite database or upload directory.
+
+The school website values remain stored for owner/admin management where applicable, but Release 15 removes external school-website links from public home/profile presentation. Internal Kenya Schools profile links remain.

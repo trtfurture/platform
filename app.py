@@ -866,39 +866,72 @@ PHOTO_ASSETS={
   {'url':commons_file('Maseno School Photo.jpg'),'title':'Maseno School group photograph beside the dining hall','author':'Ajwoga','source':'https://commons.wikimedia.org/wiki/File:Maseno_School_Photo.jpg','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'}
  ],
  'mount-kenya-university':[
-  {'url':commons_file('Mount Kenya University, Nakuru.jpg'),'title':'Mount Kenya University, Nakuru campus','author':'Gicinga','source':'https://commons.wikimedia.org/wiki/File:Mount_Kenya_University,_Nakuru.jpg'}
+  {'url':commons_file('CT MKU.png'),'title':'Mount Kenya University Thika Main Campus','author':'Jwkoigi','source':'https://commons.wikimedia.org/wiki/File:CT_MKU.png','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
  ],
  'pwani-university':[
-  {'url':commons_file('Pwani University grounds.jpg'),'title':'Pwani University grounds, Kilifi','author':'Queen Asali','source':'https://commons.wikimedia.org/wiki/File:Pwani_University_grounds.jpg'}
+  {'url':commons_file('Pwani University Gate signage.jpg'),'title':'Pwani University main gate','author':'Queen Asali','source':'https://commons.wikimedia.org/wiki/File:Pwani_University_Gate_signage.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
  ],
  'brookhouse-school':[
   {'url':commons_file('Brook House School.jpg'),'title':'Brookhouse School entrance, Nairobi','author':'safaritravelplus','source':'https://commons.wikimedia.org/wiki/File:Brook_House_School.jpg','license':'CC0 1.0','license_url':'https://creativecommons.org/publicdomain/zero/1.0/'}
+ ],
+ 'st-pauls-university':[
+  {'url':commons_file('Church house.jpg'),'title':"St. Paul's University Nairobi Campus at Church House",'author':'Stephen Wanjau','source':'https://commons.wikimedia.org/wiki/File:Church_house.jpg','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'}
+ ],
+ 'machakos-university':[
+  {'url':commons_file('Machakos University gate.jpg'),'title':'Machakos University main gate','author':'Giovanni Cerretani','source':'https://commons.wikimedia.org/wiki/File:Machakos_University_gate.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
+ ],
+ 'kca-university':[
+  {'url':commons_file('KCA University.jpg'),'title':'KCA University main campus, Ruaraka','author':'Eddie Ogyner','source':'https://commons.wikimedia.org/wiki/File:KCA_University.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
+ ],
+ 'aga-khan-academy-mombasa':[
+  {'url':commons_file('Aga Khan Academy, Mombasa.JPG'),'title':'Aga Khan Academy Mombasa campus','author':'Danish Dhamani','source':'https://commons.wikimedia.org/wiki/File:Aga_Khan_Academy,_Mombasa.JPG','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'}
+ ],
+ 'technical-university-of-kenya':[
+  {'url':commons_file('The Technical University of Kenya.jpg'),'title':'Technical University of Kenya landmark building','author':'Harryamwayi','source':'https://commons.wikimedia.org/wiki/File:The_Technical_University_of_Kenya.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
  ]
 }
 HERO_PHOTO=PHOTO_ASSETS['university-of-nairobi'][0]
 PHOTO_CREDITS={item['url']:item for group in PHOTO_ASSETS.values() for item in group}
+# Only these two URLs were default photographs assigned by Release 14 and are being
+# corrected in this release. The migration never replaces a custom/user-supplied cover.
+RELEASE14_DEFAULT_PHOTO_REPLACEMENTS = {
+ commons_file('Mount Kenya University, Nakuru.jpg'): commons_file('CT MKU.png'),
+ commons_file('Pwani University grounds.jpg'): commons_file('Pwani University Gate signage.jpg'),
+}
 def apply_real_photo_defaults():
- # Remove the old generic/generated hero from every record, but keep all real user-uploaded photos.
- # Add institution-specific licensed photos only to an exact matching existing slug.
+ # Remove the retired generic hero, preserve all user media, and correct only the
+ # two precisely known Release 14 default URLs listed above.
  with conn() as c:
   rows=c.execute('SELECT id,slug,cover_path,photos_json FROM schools').fetchall()
   for row in rows:
-   cover=(row['cover_path'] or '').strip()
+   old_cover=(row['cover_path'] or '').strip()
+   cover=RELEASE14_DEFAULT_PHOTO_REPLACEMENTS.get(old_cover,old_cover)
    raw=(row['photos_json'] or '').strip()
    try:
     gallery=json.loads(raw) if raw else []
     if not isinstance(gallery,list): gallery=[]
    except Exception:
     gallery=[]
-   cleaned_gallery=[x for x in gallery if isinstance(x,str) and x.strip() and not (x.strip()=='/images/school-hero.webp' or x.strip().endswith('/school-hero.webp'))]
+   cleaned_gallery=[]
+   for item in gallery:
+    if not isinstance(item,str) or not item.strip():
+     continue
+    item=item.strip()
+    if item=='/images/school-hero.webp' or item.endswith('/school-hero.webp'):
+     continue
+    item=RELEASE14_DEFAULT_PHOTO_REPLACEMENTS.get(item,item)
+    if item not in cleaned_gallery:
+     cleaned_gallery.append(item)
    cover_is_placeholder=(not cover or cover=='/images/school-hero.webp' or cover.endswith('/school-hero.webp'))
    assets=PHOTO_ASSETS.get(row['slug'],[])
    if cover_is_placeholder:
     cover=cleaned_gallery[0] if cleaned_gallery else (assets[0]['url'] if assets else '')
+   # Keep the historical behaviour of adding a default gallery only when there
+   # is no gallery at all. Never append to or replace an existing user gallery.
    if not cleaned_gallery and assets:
     cleaned_gallery=[item['url'] for item in assets]
    new_gallery=json.dumps(cleaned_gallery,ensure_ascii=False)
-   if cover_is_placeholder or cover!=(row['cover_path'] or '').strip() or new_gallery!=(raw or '[]'):
+   if cover!=(row['cover_path'] or '').strip() or new_gallery!=(raw or '[]'):
     c.execute('UPDATE schools SET cover_path=?,photos_json=? WHERE id=?',(cover,new_gallery,row['id']))
 
 def photo_attribution(url):
@@ -934,7 +967,12 @@ FEATURED_INSTITUTIONS = [
  ('Pwani University','pwani-university','university','Public','University','Kilifi','Kilifi','','Mixed','University programmes','https://pu.ac.ke/','A public university situated in Kilifi County, in the coastal town of Kilifi.'),
  ('Brookhouse School','brookhouse-school','school','Private','International school; Kindergarten, Primary, Secondary and Sixth Form','Nairobi','Karen and Runda','Day and boarding','Mixed','British National Curriculum; IGCSE; A-levels','https://www.brookhouse.ac.ke/','A private international school with campuses in Karen and Runda, Nairobi. Boarding is available at the Karen campus.'),
  ('St. Paul’s University','st-pauls-university','university','Private','University','Kiambu','Limuru','','Mixed','Undergraduate and postgraduate programmes','https://spu.ac.ke/','A private chartered university with its main campus in Limuru and additional campuses in Nairobi and Nakuru.'),
- ('Kenya Utalii College','kenya-utalii-college','college','Public','College / TVET','Nairobi','Off Thika Road','','Mixed','Hospitality and tourism training','https://utalii.ac.ke/','A public hospitality and tourism training college with its main campus off Thika Road in Nairobi.')
+ ('Kenya Utalii College','kenya-utalii-college','college','Public','College / TVET','Nairobi','Off Thika Road','','Mixed','Hospitality and tourism training','https://utalii.ac.ke/','A public hospitality and tourism training college with its main campus off Thika Road in Nairobi.'),
+ ('Machakos University','machakos-university','university','Public','University','Machakos','Machakos','','Mixed','University programmes','https://mksu.ac.ke/','A public university in Machakos County. This directory profile helps learners discover the campus and its available information.'),
+ ('KCA University','kca-university','university','Private','University','Nairobi','Ruaraka','','Mixed','University programmes','https://www.kcau.ac.ke/','A private university with its main campus in Ruaraka, Nairobi County.'),
+ ('Aga Khan Academy Mombasa','aga-khan-academy-mombasa','school','Private','International school','Mombasa','Mombasa','','Mixed','International education','https://www.agakhanacademies.org/mombasa','An international school campus in Mombasa County.'),
+ ('Chuka University','chuka-university','university','Public','University','Tharaka-Nithi','Chuka','','Mixed','University programmes','https://www.chuka.ac.ke/','A public university based in Chuka, Tharaka-Nithi County.'),
+ ('Technical University of Kenya','technical-university-of-kenya','university','Public','University','Nairobi','Nairobi CBD','','Mixed','Technical and applied university programmes','https://tukenya.ac.ke/','A public technical university in Nairobi’s central business district.')
 ]
 def import_featured_institutions():
  timestamp=now(); added=0
@@ -1169,18 +1207,36 @@ def home():
   counts={k:c.execute('SELECT COUNT(*) FROM schools WHERE status="published"'+(f' AND category="{cat}"' if cat else '')).fetchone()[0] for k,cat in [('allCount',''),('schoolCount','school'),('collegeCount','college'),('universityCount','university')]}
   county_rows=c.execute("SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county ORDER BY county COLLATE NOCASE",(now(),)).fetchall()
  countyDirectory=[{'name':r['county'],'count':r['count'],'slug':slugify(r['county'])} for r in county_rows]
- # Real-photo profiles form the visual first phase; profiles without photos stay searchable as text entries.
- photo_rows=active_schools("AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")
+ # Preserve the pre-existing image run. Release 14's additive national-showcase
+ # profiles are intentionally kept out of that first selection and shown just below it.
  manual_featured=active_schools('AND manual_featured_rank>0')[:8]
- photo_featured=active_schools("AND manual_featured_rank=0 AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")[:6]
- campus_slugs=['strathmore-university','kenya-medical-training-college-karen','jomo-kenyatta-university-of-agriculture-and-technology','alupe-university','mount-kenya-university','pwani-university','brookhouse-school']
- campus_rows=active_schools('AND slug IN ('+','.join(['?']*len(campus_slugs))+')',campus_slugs)
+ campus_slugs=[
+  'strathmore-university',
+  'kenya-medical-training-college-karen',
+  'jomo-kenyatta-university-of-agriculture-and-technology',
+  'alupe-university',
+  'mount-kenya-university',
+  'pwani-university',
+  'brookhouse-school',
+  'machakos-university',
+  'kca-university',
+  'aga-khan-academy-mombasa',
+  'st-pauls-university',
+  'technical-university-of-kenya'
+ ]
+ campus_placeholders=','.join(['?']*len(campus_slugs))
+ photo_featured=active_schools(
+  "AND manual_featured_rank=0 AND cover_path IS NOT NULL AND TRIM(cover_path)<>'' "
+  "AND (slug NOT IN ("+campus_placeholders+") OR COALESCE(source_note,'') NOT LIKE 'Introductory directory profile based on the institution website.%')"
+ ,campus_slugs)[:6]
+ campus_rows=active_schools('AND slug IN ('+campus_placeholders+')',campus_slugs)
  campus_by_slug={x['slug']:x for x in campus_rows}
- photo_more=[campus_by_slug[x] for x in campus_slugs if x in campus_by_slug and x not in {p['slug'] for p in photo_featured}]
+ original_photo_slugs={p['slug'] for p in photo_featured}
+ photo_more=[campus_by_slug[x] for x in campus_slugs if x in campus_by_slug and x not in original_photo_slugs]
  text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='') AND slug NOT IN ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda')")[:12]
  showcase_text=[]
  with conn() as c:
-  for slug in ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda'):
+  for slug in ('kenya-utalii-college','potterhouse-school','sabis-international-school-runda'):
    row=c.execute("SELECT * FROM schools WHERE slug=? AND status='published'",(slug,)).fetchone()
    if row: showcase_text.append(dict(row))
  vvip=feature_rotation(active_schools("AND promotion_tier='vvip' AND promotion_expires_at>?",[now()]),3)
@@ -1517,7 +1573,7 @@ def school_profile(slug):
  schema_type='CollegeOrUniversity' if school['category']=='university' else ('EducationalOrganization' if school['category']=='college' else 'School')
  address_schema={'@type':'PostalAddress','addressLocality':school.get('town') or '', 'addressRegion':school.get('county') or '', 'addressCountry':'KE'}
  if school.get('address'): address_schema['streetAddress']=school['address']
- entity={'@id':origin+'/school/'+slug+'#institution','@type':schema_type,'name':school['name'],'url':origin+'/school/'+slug,'description':profile_description,'address':address_schema,'telephone':school.get('phone') or None,'email':school.get('email') or None,'sameAs':[school['website']] if school.get('website') else [],'hasMap':map_directions_url}
+ entity={'@id':origin+'/school/'+slug+'#institution','@type':schema_type,'name':school['name'],'url':origin+'/school/'+slug,'description':profile_description,'address':address_schema,'telephone':school.get('phone') or None,'email':school.get('email') or None,'hasMap':map_directions_url}
  if photo_urls: entity['image']=photo_urls
  if has_exact_pin: entity['geo']={'@type':'GeoCoordinates','latitude':school['latitude'],'longitude':school['longitude']}
  webpage_schema={'@type':'WebPage','@id':origin+'/school/'+slug+'#webpage','url':origin+'/school/'+slug,'name':school['name']+' | Kenya Schools','mainEntity':{'@id':origin+'/school/'+slug+'#institution'}}

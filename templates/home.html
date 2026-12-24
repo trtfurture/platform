@@ -59,7 +59,7 @@
   {% if showcase_text|length %}
   <section class="container section campus-text-showcase">
     <div class="section-heading"><div><div class="eyebrow">MORE INSTITUTIONS</div><h2>Discover more places to learn.</h2></div></div>
-    <div class="campus-text-grid">{% for school in showcase_text %}<article><div><strong>{{ school.name }}</strong><span>{{ join_nonempty([school.town,school.county]) }}</span></div><a href="/school/{{ school.slug }}">Explore profile</a><a href="{{ school.website }}" target="_blank" rel="noopener">Official website ↗</a></article>{% endfor %}</div>
+    <div class="campus-text-grid">{% for school in showcase_text %}<article><div><strong>{{ school.name }}</strong><span>{{ join_nonempty([school.town,school.county]) }}</span></div><a href="/school/{{ school.slug }}">Explore profile</a></article>{% endfor %}</div>
   </section>
   {% endif %}
 
