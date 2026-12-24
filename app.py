@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-12-inbox-and-house-ads'
+APP_RELEASE='ks-2026-12-24-release-12-1-inbox-house-ads-hotfix'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -75,10 +75,9 @@ def promotion_price(tier, duration_days):
  try: return PROMOTION_PRICES[tier][int(duration_days)]
  except (KeyError, TypeError, ValueError): return None
 
-# Prefer Render's persistent disk when it is actually mounted and writable.
-# Free Render instances do not have persistent disks; in that case use a
-# project-local directory so the web process can start, while warning that
-# local files are ephemeral until a persistent disk is attached.
+# Production must use durable storage. Never silently fall back to the code
+# checkout for the database, uploads, backups or session key: that would make
+# data appear to vanish on a later deploy/restart. Development may use ./storage.
 def _writable_directory(path):
  try:
   path.mkdir(parents=True,exist_ok=True)
@@ -101,10 +100,7 @@ if _writable_directory(candidate):
  if PROD and DATA == Path('/var/data'):
   print('SCHOOLS storage: using Render persistent disk at /var/data.')
 elif PROD and candidate == Path('/var/data'):
- DATA=(BASE/'storage').resolve()
- if not _writable_directory(DATA):
-  raise RuntimeError('Render disk /var/data is not writable and project-local storage could not be created. Attach a writable persistent disk mounted at /var/data.')
- print('WARNING: /var/data is not mounted/writable. SCHOOLS is using temporary project-local storage. Database, uploads, backups and session key may be lost on restart or redeploy. Attach a persistent disk at /var/data for production.')
+ raise RuntimeError('SCHOOLS cannot start safely: /var/data is not mounted/writable. Attach a persistent Render disk mounted at /var/data (or set DATA_DIR to a mounted persistent path). Refusing to use temporary storage so the database, uploads, backups and session key are not silently displaced.')
 else:
  raise RuntimeError(f'SCHOOLS storage directory is not writable: {candidate}. Attach a writable Render persistent disk or correct DATA_DIR.')
 UPLOAD=DATA/'uploads'; BACKUP=DATA/'backups'
@@ -459,6 +455,9 @@ SCHEMA=r'''
   );
 '''
 def migrate_schema(c):
+ # This helper is local because the schema migration runs during module import,
+ # before the general now() helper is defined below.
+ migration_timestamp=datetime.now(timezone.utc).isoformat()
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
  for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','placement',"TEXT NOT NULL DEFAULT ''"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
@@ -478,17 +477,17 @@ def migrate_schema(c):
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id)")
  # First-party house campaigns: fill only empty screen slots; never replace an existing advertiser.
  house_campaigns = [
-  ('Kenya Schools · VVIP spotlight','Give your institution the premium stage.','screen1','left',0,[('Your school deserves the spotlight','Premium visibility across Kenya Schools.','/static/images/ads/screen01-01.svg',9,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/static/images/ads/screen01-02.svg',9,'slide'),('Own the first impression','Ask about VVIP featured advertising.','/static/images/ads/screen01-03.svg',9,'fade')]),
-  ('Kenya Schools · VIP discovery','Help more families discover your institution.','screen2','right',0,[('Be easier to discover','Put your school in front of families exploring their options.','/static/images/ads/screen02-01.svg',8,'slide'),('Make your profile work harder','Bring your campus, programmes and story together.','/static/images/ads/screen02-02.svg',8,'fade'),('Take your place in the spotlight','Explore VIP advertising on Kenya Schools.','/static/images/ads/screen02-03.svg',8,'cut')]),
-  ('Kenya Schools · Regular noticeboard','A clear place for school news and announcements.','screen3','right',0,[('Admissions. Events. Announcements.','Share timely school news with families and learners.','/static/images/ads/screen03-01.svg',8,'fade'),('Put your next update where people look','A simple advertising option for schools and institutions.','/static/images/ads/screen03-02.svg',8,'slide'),('Your message belongs here','Ask us about regular advertising.','/static/images/ads/screen03-03.svg',8,'fade')])]
+  ('Kenya Schools · VVIP spotlight','Give your institution the premium stage.','screen1','left',0,[('Your school deserves the spotlight','Premium visibility across Kenya Schools.','/images/ads/screen01-01.svg',9,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/images/ads/screen01-02.svg',9,'slide'),('Own the first impression','Ask about VVIP featured advertising.','/images/ads/screen01-03.svg',9,'fade')]),
+  ('Kenya Schools · VIP discovery','Help more families discover your institution.','screen2','right',0,[('Be easier to discover','Put your school in front of families exploring their options.','/images/ads/screen02-01.svg',8,'slide'),('Make your profile work harder','Bring your campus, programmes and story together.','/images/ads/screen02-02.svg',8,'fade'),('Take your place in the spotlight','Explore VIP advertising on Kenya Schools.','/images/ads/screen02-03.svg',8,'cut')]),
+  ('Kenya Schools · Regular noticeboard','A clear place for school news and announcements.','screen3','right',0,[('Admissions. Events. Announcements.','Share timely school news with families and learners.','/images/ads/screen03-01.svg',8,'fade'),('Put your next update where people look','A simple advertising option for schools and institutions.','/images/ads/screen03-02.svg',8,'slide'),('Your message belongs here','Ask us about regular advertising.','/images/ads/screen03-03.svg',8,'fade')])]
  for title,subtitle,placement,slot,order,scenes in house_campaigns:
   exists=c.execute("SELECT id FROM site_ads WHERE COALESCE(NULLIF(placement,''),CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END)=? LIMIT 1",(placement,)).fetchone()
   if exists: continue
   first=scenes[0]
-  cur=c.execute("INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'','',?,?)",(title,subtitle,first[2],'https://kenyanschools.co.ke/advertise#packages',slot,placement,order,now(),now()))
+  cur=c.execute("INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'','',?,?)",(title,subtitle,first[2],'https://kenyanschools.co.ke/advertise#packages',slot,placement,order,migration_timestamp,migration_timestamp))
   ad_id=cur.lastrowid
   for idx,(scene_title,scene_subtitle,image_path,duration,transition) in enumerate(scenes):
-   c.execute("INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(ad_id,scene_title,scene_subtitle,image_path,'','https://kenyanschools.co.ke/advertise#packages',duration,idx,transition,now(),now()))
+   c.execute("INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(ad_id,scene_title,scene_subtitle,image_path,'','https://kenyanschools.co.ke/advertise#packages',duration,idx,transition,migration_timestamp,migration_timestamp))
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_portal_tracking ON portal_enquiries(tracking_code)")
  c.execute("""UPDATE payment_records
