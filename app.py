@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-08'
+APP_RELEASE='ks-2026-12-24-release-09'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -146,20 +146,25 @@ Path(app.config['SESSION_FILE_DIR']).mkdir(parents=True,exist_ok=True)
 Session(app)
 limiter=Limiter(get_remote_address,app=app,default_limits=[])
 DB=DATA/'schools.sqlite'
+# Serialize database connections with a restore swap. Render is configured with
+# one Gunicorn worker; the re-entrant lock also protects the eight request threads.
+DB_LOCK=threading.RLock()
+
 @contextmanager
 def conn():
- c=sqlite3.connect(DB,timeout=15)
- c.row_factory=sqlite3.Row
- c.execute('PRAGMA foreign_keys=ON')
- c.execute('PRAGMA busy_timeout=5000')
- try:
-  yield c
-  c.commit()
- except Exception:
-  c.rollback()
-  raise
- finally:
-  c.close()
+ with DB_LOCK:
+  c=sqlite3.connect(DB,timeout=30)
+  c.row_factory=sqlite3.Row
+  c.execute('PRAGMA foreign_keys=ON')
+  c.execute('PRAGMA busy_timeout=30000')
+  try:
+   yield c
+   c.commit()
+  except Exception:
+   c.rollback()
+   raise
+  finally:
+   c.close()
 SCHEMA=r'''
   CREATE TABLE IF NOT EXISTS schools (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -437,7 +442,7 @@ SCHEMA=r'''
     FOREIGN KEY(payment_record_id) REFERENCES payment_records(id)
   );
 '''
-with conn() as c:
+def migrate_schema(c):
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
  for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','placement',"TEXT NOT NULL DEFAULT ''"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
@@ -477,6 +482,9 @@ with conn() as c:
    c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(setting_key,str(amount)))
   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('portal_pricing_starter_seed_v1','done')")
 
+
+with conn() as c:
+ migrate_schema(c)
 
 def portal_pricing():
     with conn() as c:
@@ -1825,8 +1833,20 @@ def admin_dashboard():
   referral_items=[dict(x) for x in c.execute("SELECT rr.*,rp.full_name AS referrer_name,rp.phone AS referrer_phone,s.name AS school_name,p.amount AS advert_amount,p.reference AS advert_reference FROM referral_rewards rr JOIN school_referrals sr ON sr.id=rr.referral_id JOIN referral_partners rp ON rp.id=sr.referrer_id JOIN schools s ON s.id=sr.school_id JOIN payment_records p ON p.id=rr.payment_record_id ORDER BY rr.id DESC LIMIT 100").fetchall()]
   unconverted_referrals=[dict(x) for x in c.execute("SELECT sr.id,sr.created_at,rp.full_name AS referrer_name,rp.phone AS referrer_phone,s.name AS school_name,s.county FROM school_referrals sr JOIN referral_partners rp ON rp.id=sr.referrer_id JOIN schools s ON s.id=sr.school_id WHERE sr.status='registered' AND NOT EXISTS (SELECT 1 FROM payment_records p WHERE p.referral_id=sr.id AND p.purpose='Institution promotion' AND p.status NOT IN ('rejected','refunded')) ORDER BY sr.id DESC LIMIT 100").fetchall()]
   referral_stats={'partners':c.execute('SELECT COUNT(*) FROM referral_partners').fetchone()[0],'referrals':c.execute('SELECT COUNT(*) FROM school_referrals').fetchone()[0],'converted':c.execute("SELECT COUNT(*) FROM school_referrals WHERE status='converted'").fetchone()[0],'pending_kes':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM referral_rewards WHERE status IN ('pending_clearance','payable')").fetchone()[0],'paid_kes':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM referral_rewards WHERE status='paid'").fetchone()[0]}
+  latest_restore=c.execute("SELECT detail FROM audit_events WHERE action='database_restored' ORDER BY id DESC LIMIT 1").fetchone()
+ database_backups=[]
+ restore_safety_backup=None
+ if latest_restore:
+  match=re.search(r'pre-restore copy (schools-\d{8}T\d{6}Z\.sqlite)',latest_restore['detail'] or '')
+  if match:
+   candidate=BACKUP/match.group(1)
+   if candidate.is_file():restore_safety_backup={'name':candidate.name,'size_kb':round(candidate.stat().st_size/1024)}
+ for backup_file in sorted(BACKUP.glob('schools-*.sqlite'),key=lambda f:f.stat().st_mtime,reverse=True)[:15]:
+  try:
+   database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
+  except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats); return render_template('admin-dashboard.html',**ctx)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup); return render_template('admin-dashboard.html',**ctx)
 def admin_action(sql,args,action,typ,rid,detail=''):
  r=admin_guard()
  if r:return r
@@ -1953,6 +1973,15 @@ def backup_download():
  try:
   dest=create_backup(); audit('database_backup_created','database',None,dest.name); return send_file(dest,as_attachment=True)
  except Exception as e:log_error(e,'/admin/backup'); return error_page('Backup failed','The database backup could not be created. The error has been recorded in the admin error log.',500)
+@app.get('/admin/backup/files/<filename>')
+def admin_backup_file_download(filename):
+ r=admin_required()
+ if r:return r
+ if not re.fullmatch(r'schools-\d{8}T\d{6}Z\.sqlite',filename):abort(404)
+ backup_file=BACKUP/filename
+ if not backup_file.is_file():abort(404)
+ return send_file(backup_file,as_attachment=True,download_name=filename,mimetype='application/vnd.sqlite3')
+
 @app.post('/admin/settings')
 def admin_settings_save():
  r=admin_guard()
@@ -1994,44 +2023,113 @@ def admin_restore():
  uploaded_file=request.files.get('backup_file')
  if not uploaded_file or not uploaded_file.filename:return error_page('Choose a backup','Select a SQLite or JSON backup file first.')
  tmp=DATA/f'restore-{secrets.token_hex(6)}.sqlite'
+ rollback=None
+ swapped=False
+ finalized=False
  try:
   raw=uploaded_file.read()
+  media_files=[]
   if uploaded_file.filename.lower().endswith('.json'):
    from base64 import b64decode
    payload=json.loads(raw.decode('utf-8'))
    if payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:raise ValueError('Unrecognised backup format')
    tmp.write_bytes(b64decode(payload['database_base64'],validate=True))
-   media=payload.get('uploads',{})
+   for name,encoded in (payload.get('uploads',{}) or {}).items():
+    safe_name=secure_filename(name)
+    if safe_name and len(safe_name)<180:
+     content=b64decode(encoded,validate=True)
+     if len(content)<=12*1024*1024:media_files.append((safe_name,content))
   else:
-   tmp.write_bytes(raw); media={}
-  test=sqlite3.connect(tmp)
-  result=test.execute('PRAGMA integrity_check').fetchone()[0]
-  required={r[0] for r in test.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-  test.close()
-  if result!='ok' or not {'schools','properties','enquiries'}.issubset(required):raise ValueError('Backup is not a valid Kenya Schools database')
-  # Preserve a rollback copy before replacing the active database.
-  rollback=create_backup()
-  os.replace(tmp,DB)
-  # Bring older valid backups forward to the current schema without discarding records.
-  with conn() as c:
-   c.executescript(SCHEMA)
-   for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''")]:
-    cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
-    if col not in cols:c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
-   c.execute("""UPDATE payment_records
-    SET amount=CASE tier WHEN 'vip' THEN CASE duration_days WHEN 30 THEN '3000' WHEN 60 THEN '5500' WHEN 90 THEN '7500' END WHEN 'vvip' THEN CASE duration_days WHEN 30 THEN '6000' WHEN 60 THEN '11000' WHEN 90 THEN '15000' END ELSE amount END,
-     status='awaiting_payment',notes=COALESCE(notes,'') || ' Updated to the published fixed advertising tariff.'
-    WHERE purpose='Institution promotion' AND tier IN ('vip','vvip') AND status='awaiting_quote' AND (amount IS NULL OR TRIM(amount)='')""")
-  for name,encoded in media.items():
-   safe_name=secure_filename(name)
-   if safe_name and len(safe_name)<180:
-    content=b64decode(encoded,validate=True)
-    if len(content)<=12*1024*1024:(UPLOAD/safe_name).write_bytes(content)
-  audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; pre-restore copy {rollback.name}')
+   tmp.write_bytes(raw)
+
+  # Validate the uploaded source before touching the live database.
+  source=sqlite3.connect(tmp,timeout=30)
+  try:
+   source_integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
+   source_tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  finally:
+   source.close()
+  if source_integrity!='ok' or not {'schools','properties','enquiries'}.issubset(source_tables):
+   raise ValueError('Backup is not a valid Kenya Schools database')
+
+  # Migrate the staged copy using the exact same complete migration function
+  # used at application startup. The old implementation replaced the live DB
+  # first and applied only a partial list of migrations, which left columns
+  # such as enquiries.deleted_at missing and made /admin return HTTP 500.
+  staged=sqlite3.connect(tmp,timeout=30)
+  staged.row_factory=sqlite3.Row
+  staged.execute('PRAGMA foreign_keys=ON')
+  staged.execute('PRAGMA busy_timeout=30000')
+  try:
+   migrate_schema(staged)
+   staged.commit()
+   staged.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+   staged.execute('PRAGMA journal_mode=DELETE')
+   staged.commit()
+   migrated_integrity=staged.execute('PRAGMA integrity_check').fetchone()[0]
+   migrated_tables={row[0] for row in staged.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+   required_columns={
+    'schools':{'photos_json','whatsapp','manual_featured_rank','promotion_expires_at','requested_tier','requested_duration_days'},
+    'enquiries':{'deleted_at'},
+    'contact_messages':{'deleted_at'},
+    'portal_enquiries':{'tracking_code','access_token_hash','requirements_json','quote_breakdown_json','quote_total','deposit_amount','deposit_paid_at','portal_status','progress_note','portal_url','updated_at','deleted_at'},
+    'site_ads':{'placement','video_path','sort_order','active'},
+    'payment_records':{'school_id','referral_id','duration_days','paid_at','portal_enquiry_id'},
+   }
+   if migrated_integrity!='ok':raise ValueError('The migrated backup did not pass SQLite integrity validation')
+   expected_tables={'schools','properties','enquiries','admin_errors','site_ads','site_ad_clicks','site_ad_versions','site_ad_impressions','school_claim_requests','message_thread_replies','message_access','referral_partners','school_referrals','referral_rewards'}
+   if not expected_tables.issubset(migrated_tables):
+    raise ValueError('The backup is missing required Kenya Schools application tables')
+   for table,expected in required_columns.items():
+    actual={row['name'] for row in staged.execute(f'PRAGMA table_info("{table}")')}
+    missing=expected-actual
+    if missing:raise ValueError(f'Backup migration is incomplete for {table}: {", ".join(sorted(missing))}')
+  finally:
+   staged.close()
+
+  # Keep a rollback copy and swap only after the staged database is completely
+  # migrated and validated. The lock prevents other request threads opening
+  # the database during the short atomic replacement. Filesystem sessions and
+  # the persistent signing key are deliberately not touched, so admin stays in.
+  with DB_LOCK:
+   rollback=create_backup()
+   with conn() as current:
+    current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+   Path(str(DB)+'-wal').unlink(missing_ok=True)
+   Path(str(DB)+'-shm').unlink(missing_ok=True)
+   os.replace(tmp,DB)
+   swapped=True
+   with conn() as restored:
+    restored.execute('PRAGMA journal_mode=WAL')
+    check=restored.execute('PRAGMA integrity_check').fetchone()[0]
+    if check!='ok':raise ValueError('Restored database failed its final integrity check')
+  finalized=True
+
+  # The database is now committed. Media is restored separately; a failed
+  # optional media copy must never undo a sound database restore.
+  for name,content in media_files:
+   try:(UPLOAD/name).write_bytes(content)
+   except OSError as media_error:log_error(media_error,'/admin/restore-media')
+  try:
+   audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; pre-restore copy {rollback.name}')
+  except Exception:
+   app.logger.exception('Database restored, but its audit event could not be written')
   return redirect('/admin?restored=1')
  except Exception as e:
-  tmp.unlink(missing_ok=True); log_error(e,'/admin/restore')
-  return error_page('Restore not completed','The backup was rejected or could not be restored. Your existing database has been kept.',400)
+  tmp.unlink(missing_ok=True)
+  # Never leave the service on a failed replacement. Restore the pre-restore
+  # database file and keep the existing upload directory and admin session.
+  if swapped and not finalized and rollback and rollback.exists():
+   try:
+    with DB_LOCK:
+     Path(str(DB)+'-wal').unlink(missing_ok=True)
+     Path(str(DB)+'-shm').unlink(missing_ok=True)
+     shutil.copy2(rollback,DB)
+   except Exception as rollback_error:
+    app.logger.exception('Automatic database rollback failed: %s',rollback_error)
+  log_error(e,'/admin/restore')
+  app.logger.exception('Database restore rejected; existing live data retained')
+  return error_page('Restore not completed','The backup could not be safely restored. Your previous database and admin session have been kept. Check the admin error log or contact support.',400)
 
 @app.post('/admin/payments/<int:rid>/update')
 def admin_payment_update(rid):
