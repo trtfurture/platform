@@ -1,3 +1,4 @@
+{% from 'partials/ad-campaign-playback.html' import campaign_queue %}
 {% include 'partials/head.html' %}
 {% include 'partials/header.html' %}
 <main class="home-page-main">
@@ -23,20 +24,7 @@
     <article class="home-ad-screen home-ad-screen-{{ placement }}" data-ad-tier="{{ tier|lower }}">
       <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">{{ tier }} SPONSORED EDUCATION</span><h2>{{ label }}</h2></div></div><span class="home-ad-screen-tag">SCREEN {{ number }}</span></div>
       {% if sideAds[placement] %}
-      <div class="home-ad-screen-rotator" data-ad-rotator aria-label="{{ label }} adverts">
-        {% for ad in sideAds[placement] %}
-        <article class="home-ad-screen-slide{% if loop.first %} is-active{% endif %}" data-ad-slide data-ad-id="{{ ad.id }}" data-ad-impression-url="/sponsored/{{ ad.id }}/impression" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>
-          <a class="home-ad-screen-link" href="/sponsored/{{ ad.id }}" target="_blank" rel="sponsored noopener" aria-label="Open sponsored advert: {{ ad.title }}">
-            <div class="home-ad-screen-media">
-              {% if ad.video_path %}<video src="{{ ad.video_path }}" {% if ad.image_path %}poster="{{ ad.image_path }}"{% endif %} muted autoplay loop playsinline preload="metadata" aria-label="{{ ad.title }} advert video"></video>
-              {% elif ad.image_path %}<img src="{{ ad.image_path }}" alt="{{ ad.title }}" loading="lazy">
-              {% else %}<div class="home-ad-screen-placeholder"><span>KENYA SCHOOLS</span><strong>{{ ad.title[:2]|upper }}</strong></div>{% endif %}
-            </div>
-            <div class="home-ad-screen-copy"><span class="home-ad-label">{{ tier }} FEATURED INSTITUTION</span><h3>{{ ad.title }}</h3><p>{{ ad.subtitle or 'Discover this institution, its programmes and admissions information.' }}</p><span class="home-ad-cta">Explore school <span aria-hidden="true">↗</span></span></div>
-          </a>
-        </article>
-        {% endfor %}
-      </div>
+      {{ campaign_queue(sideAds[placement], tier, label) }}
       {% elif placement == 'screen1' %}
       <div class="home-ad-demo home-ad-screen-empty">
         <a class="home-ad-demo-visual" href="/schools?q=Alliance%20High%20School" aria-label="View Alliance High School search results">
@@ -60,7 +48,7 @@
 
   {% if photo_featured|length %}
   <section class="container section photo-first-section">
-    <div class="section-heading"><div><div class="eyebrow">OUR SCHOOLS</div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
+    <div class="section-heading"><div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
     <div class="school-grid photo-first-grid">{% for school in photo_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div>
   </section>
   {% endif %}
@@ -121,16 +109,7 @@
   <section class="container section home-ad-screen home-ad-screen-screen3" data-ad-tier="regular" aria-label="Screen 03 regular school advertising">
     <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">03</span><div><span class="eyebrow">STANDARD · REGULAR ADVERTISING</span><h2>School noticeboard</h2></div></div><span class="home-ad-screen-tag">SCREEN 03</span></div>
     {% if sideAds['screen3'] %}
-    <div class="home-ad-screen-rotator" data-ad-rotator aria-label="Regular school adverts">
-      {% for ad in sideAds['screen3'] %}
-      <article class="home-ad-screen-slide{% if loop.first %} is-active{% endif %}" data-ad-slide data-ad-id="{{ ad.id }}" data-ad-impression-url="/sponsored/{{ ad.id }}/impression" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>
-        <a class="home-ad-screen-link" href="/sponsored/{{ ad.id }}" target="_blank" rel="sponsored noopener" aria-label="Open sponsored advert: {{ ad.title }}">
-          <div class="home-ad-screen-media">{% if ad.video_path %}<video src="{{ ad.video_path }}" {% if ad.image_path %}poster="{{ ad.image_path }}"{% endif %} muted autoplay loop playsinline preload="metadata" aria-label="{{ ad.title }} advert video"></video>{% elif ad.image_path %}<img src="{{ ad.image_path }}" alt="{{ ad.title }}" loading="lazy">{% else %}<div class="home-ad-screen-placeholder"><span>KENYA SCHOOLS</span><strong>03</strong></div>{% endif %}</div>
-          <div class="home-ad-screen-copy"><span class="home-ad-label">REGULAR SCHOOL ADVERT</span><h3>{{ ad.title }}</h3><p>{{ ad.subtitle or 'Share your school news, admissions and events with families.' }}</p><span class="home-ad-cta">View advert <span aria-hidden="true">↗</span></span></div>
-        </a>
-      </article>
-      {% endfor %}
-    </div>
+    {{ campaign_queue(sideAds['screen3'], 'REGULAR', 'School noticeboard') }}
     {% else %}
     <div class="home-ad-screen-empty home-ad-open-space home-ad-open-space-wide"><div class="home-ad-screen-placeholder"><span>YOUR SCHOOL · YOUR MESSAGE</span><strong>03</strong></div><div class="home-ad-screen-copy"><span class="home-ad-label">REGULAR ADVERTISING SPACE</span><h3>Reach families with your school's next announcement.</h3><a class="home-ad-cta" href="/advertise#packages">Ask about regular advertising <span aria-hidden="true">↗</span></a></div></div>
     {% endif %}

@@ -1,0 +1,24 @@
+{% macro campaign_queue(campaigns, tier, label) -%}
+<div class="home-ad-screen-rotator ad-tv-playlist" data-ad-campaign-rotator aria-label="{{ label }} TV-style school advertising playlist">
+  {% for ad in campaigns %}
+  <article class="ad-tv-campaign{% if loop.first %} is-active{% endif %}" data-ad-campaign data-ad-id="{{ ad.id }}" data-ad-impression-url="/sponsored/{{ ad.id }}/impression" {% if not loop.first %}aria-hidden="true" tabindex="-1"{% endif %}>
+    <div class="ad-tv-campaign-topline"><span>{{ tier }} · SPONSORED CAMPAIGN</span><strong>{{ loop.index }} / {{ campaigns|length }}</strong></div>
+    <div class="ad-tv-scene-stack" data-ad-scene-stack>
+      {% for scene in ad.scenes %}
+      <section class="ad-tv-scene transition-{{ scene.transition|default('fade') }}{% if loop.first %} is-active{% endif %}" data-ad-scene data-duration="{{ scene.duration_seconds|default(8) }}" data-ad-transition="{{ scene.transition|default('fade') }}" {% if not loop.first %}aria-hidden="true"{% endif %}>
+        <a class="ad-tv-scene-link" href="/sponsored/{{ ad.id }}/scene/{{ scene.id|default(0) }}" target="_blank" rel="sponsored noopener" aria-label="Open {{ scene.title or ad.title }} sponsored campaign">
+          <div class="ad-tv-scene-media">
+            {% if scene.video_path %}<video src="{{ scene.video_path }}" {% if scene.image_path %}poster="{{ scene.image_path }}"{% endif %} muted playsinline preload="metadata" aria-label="{{ scene.title or ad.title }} campaign video"></video>
+            {% elif scene.image_path %}<img src="{{ scene.image_path }}" alt="{{ scene.title or ad.title }} sponsored school campaign" loading="lazy">
+            {% else %}<div class="home-ad-screen-placeholder"><span>KENYA SCHOOLS</span><strong>{{ loop.index|string }}</strong></div>{% endif %}
+          </div>
+          <div class="ad-tv-scene-copy"><span class="home-ad-label">{{ tier }} · SCHOOL SPOTLIGHT</span><h3>{{ scene.title or ad.title }}</h3><p>{{ scene.subtitle or ad.subtitle or 'Discover the institution, its programmes and campus life.' }}</p><span class="home-ad-cta">Discover this school <span aria-hidden="true">↗</span></span></div>
+        </a>
+      </section>
+      {% endfor %}
+    </div>
+    <div class="ad-tv-progress" aria-hidden="true"><span data-ad-campaign-progress></span></div>
+  </article>
+  {% endfor %}
+</div>
+{%- endmacro %}

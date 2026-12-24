@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-09'
+APP_RELEASE='ks-2026-12-24-release-11-tv-ad-studio'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -141,7 +141,7 @@ def current_site():
 app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1,x_host=1)
 app.secret_key=load_persistent_session_key(DATA)
 referral_serializer=URLSafeTimedSerializer(app.secret_key,salt='kenya-schools-referral-v1')
-app.config.update(SESSION_TYPE='filesystem',SESSION_FILE_DIR=str(DATA/'flask_sessions'),SESSION_PERMANENT=True,PERMANENT_SESSION_LIFETIME=timedelta(hours=8),SESSION_COOKIE_NAME='schools.admin',SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=PROD,SESSION_USE_SIGNER=True,MAX_CONTENT_LENGTH=50*1024*1024)
+app.config.update(SESSION_TYPE='filesystem',SESSION_FILE_DIR=str(DATA/'flask_sessions'),SESSION_PERMANENT=True,PERMANENT_SESSION_LIFETIME=timedelta(hours=8),SESSION_COOKIE_NAME='schools.admin',SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=PROD,SESSION_USE_SIGNER=True,MAX_CONTENT_LENGTH=120*1024*1024)
 Path(app.config['SESSION_FILE_DIR']).mkdir(parents=True,exist_ok=True)
 Session(app)
 limiter=Limiter(get_remote_address,app=app,default_limits=[])
@@ -374,6 +374,22 @@ SCHEMA=r'''
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_site_ad_impressions_ad ON site_ad_impressions(ad_id,created_at);
+  CREATE TABLE IF NOT EXISTS site_ad_scenes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad_id INTEGER NOT NULL,
+    title TEXT DEFAULT '',
+    subtitle TEXT DEFAULT '',
+    image_path TEXT DEFAULT '',
+    video_path TEXT DEFAULT '',
+    target_url TEXT DEFAULT '',
+    duration_seconds INTEGER NOT NULL DEFAULT 8,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    transition TEXT NOT NULL DEFAULT 'fade',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id);
   CREATE TABLE IF NOT EXISTS school_claim_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     school_id INTEGER NOT NULL,
@@ -453,6 +469,13 @@ def migrate_schema(c):
  # placement independently identifies screen1 (VVIP), screen2 (VIP), screen3 (regular).
  c.execute("UPDATE site_ads SET placement=CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END WHERE COALESCE(placement,'')=''")
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ads_placement ON site_ads(placement,active,sort_order)")
+ c.execute("""CREATE TABLE IF NOT EXISTS site_ad_scenes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ad_id INTEGER NOT NULL, title TEXT DEFAULT '', subtitle TEXT DEFAULT '',
+  image_path TEXT DEFAULT '', video_path TEXT DEFAULT '', target_url TEXT DEFAULT '',
+  duration_seconds INTEGER NOT NULL DEFAULT 8, sort_order INTEGER NOT NULL DEFAULT 0,
+  transition TEXT NOT NULL DEFAULT 'fade', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE)""")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_portal_tracking ON portal_enquiries(tracking_code)")
  c.execute("""UPDATE payment_records
@@ -536,27 +559,36 @@ def normalise_whatsapp(value):
     return digits if 9 <= len(digits) <= 15 else ''
 
 def active_side_ads():
-    """Return active advert queues for the VVIP, VIP and regular homepage screens."""
+    """Return scheduled campaigns with their ordered TV-style scenes for each screen."""
     t=now()
     with conn() as c:
         rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order ASC,id DESC",(t,t)).fetchall()]
-    result={'screen1':[],'screen2':[],'screen3':[]}
-    for row in rows:
-        placement=row.get('placement') or ('screen1' if row.get('slot')=='left' else 'screen2')
-        if placement in result:
+        result={'screen1':[],'screen2':[],'screen3':[]}
+        for row in rows:
+            placement=row.get('placement') or ('screen1' if row.get('slot')=='left' else 'screen2')
+            if placement not in result: continue
+            scenes=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(row['id'],)).fetchall()]
+            # Pre-studio adverts continue to play as a single scene without requiring a data rewrite.
+            if not scenes:
+                scenes=[{'id':0,'title':row.get('title',''),'subtitle':row.get('subtitle',''),'image_path':row.get('image_path',''),'video_path':row.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade'}]
             row['placement']=placement
+            row['scenes']=scenes
             result[placement].append(row)
     return result
 
-def site_ad_snapshot(row):
+def site_ad_snapshot(row, c=None):
     if not row: return None
     data=dict(row)
-    return {key:data.get(key,'') for key in ('id','title','subtitle','image_path','video_path','target_url','slot','placement','sort_order','active','starts_at','ends_at','created_at','updated_at')}
+    snapshot={key:data.get(key,'') for key in ('id','title','subtitle','image_path','video_path','target_url','slot','placement','sort_order','active','starts_at','ends_at','created_at','updated_at')}
+    if 'scenes' in data:
+        snapshot['scenes']=data['scenes']
+    elif c is not None and data.get('id'):
+        snapshot['scenes']=[dict(x) for x in c.execute('SELECT id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(data['id'],)).fetchall()]
+    return snapshot
 
 def store_ad_version(c, ad_id, action, before=None, after=None):
     c.execute('INSERT INTO site_ad_versions(ad_id,action,before_json,after_json,changed_by,created_at) VALUES(?,?,?,?,?,?)',
-              (ad_id,action,json.dumps(site_ad_snapshot(before),ensure_ascii=False) if before else '',json.dumps(site_ad_snapshot(after),ensure_ascii=False) if after else '',safe(session.get('adminUsername') or 'admin',100),now()))
-
+              (ad_id,action,json.dumps(site_ad_snapshot(before,c),ensure_ascii=False) if before else '',json.dumps(site_ad_snapshot(after,c),ensure_ascii=False) if after else '',safe(session.get('adminUsername') or 'admin',100),now()))
 
 def parse_ad_datetime(value):
     """Convert a datetime-local control value (Africa/Nairobi) to UTC ISO."""
@@ -1632,53 +1664,103 @@ def admin_ad_save():
  r=admin_guard()
  if r:return r
  title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); placement=safe(request.form.get('placement'),12)
- if not placement:
-  legacy_slot=safe(request.form.get('slot'),10); placement='screen1' if legacy_slot=='left' else 'screen2' if legacy_slot=='right' else ''
- if not title or not target or placement not in ('screen1','screen2','screen3'):return error_page('Complete the advert','Enter a title, valid destination URL and one of the three screen positions.')
+ if not title or not target or placement not in ('screen1','screen2','screen3'):
+  return error_page('Complete the campaign','Enter a campaign name, valid destination URL and one of the three screen positions.')
  slot='left' if placement=='screen1' else 'right'
  try:
   sort_order=max(0,min(10000,int(request.form.get('sort_order') or 0)))
   starts_at=parse_ad_datetime(request.form.get('starts_at'))
   ends_at=parse_ad_datetime(request.form.get('ends_at'))
  except (TypeError,ValueError) as exc:
-  return error_page('Check advert scheduling',str(exc))
+  return error_page('Check campaign scheduling',str(exc))
  if starts_at and ends_at and starts_at>ends_at:
-  return error_page('Invalid advert schedule','The end time must be after the start time.')
- uploaded=request.files.get('media') or request.files.get('image')
- new_image=''; new_video=''
- if uploaded and uploaded.filename:
-  ext=Path(secure_filename(uploaded.filename)).suffix.lower()
-  mime=(uploaded.mimetype or '').lower()
-  image_types={'image/jpeg':{'.jpg','.jpeg'},'image/png':{'.png'},'image/webp':{'.webp'}}
-  video_types={'video/mp4':{'.mp4'},'video/webm':{'.webm'}}
-  uploaded.seek(0,2); size=uploaded.tell(); uploaded.seek(0)
-  if mime in image_types and ext in image_types[mime] and size<=8*1024*1024:
-   filename=f'ad-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); new_image='/uploads/'+filename
-  elif mime in video_types and ext in video_types[mime] and size<=40*1024*1024:
-   filename=f'ad-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); new_video='/uploads/'+filename
-  else:
-   return error_page('Unsupported advert media','Upload JPG, PNG or WebP images up to 8MB, or MP4 / WebM videos up to 40MB.')
+  return error_page('Invalid campaign schedule','The end time must be after the start time.')
  try: ad_id=int(request.form.get('ad_id','0'))
  except (TypeError,ValueError): ad_id=0
  active=1 if request.form.get('active')=='1' else 0
+ scene_ids=request.form.getlist('scene_id[]')
+ scene_titles=request.form.getlist('scene_title[]')
+ scene_subtitles=request.form.getlist('scene_subtitle[]')
+ scene_targets=request.form.getlist('scene_target_url[]')
+ scene_durations=request.form.getlist('scene_duration[]')
+ scene_transitions=request.form.getlist('scene_transition[]')
+ scene_files=request.files.getlist('scene_media[]')
+ # Accept the earlier single-media form during a rolling deployment.
+ legacy_upload=request.files.get('media') or request.files.get('image')
+ if not scene_ids:
+  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_files=[legacy_upload]
+ if not (1 <= len(scene_ids) <= 20):
+  return error_page('Campaign scene limit','A campaign must contain between 1 and 20 scenes.')
+ scene_payload=[]
+ saved_files=[]
  with conn() as c:
+  old=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone() if ad_id else None
+  if ad_id and not old: abort(404)
+  old_scenes={int(x['id']):dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=?',(ad_id,)).fetchall()} if ad_id else {}
+  before_snapshot=dict(old) if old else None
+  if before_snapshot is not None: before_snapshot['_scene_snapshot']=[{k:v for k,v in item.items() if k not in ('ad_id','created_at','updated_at')} for item in old_scenes.values()]
+  if len(scene_files)<len(scene_ids): scene_files += [None]*(len(scene_ids)-len(scene_files))
+  for idx,raw_id in enumerate(scene_ids):
+   try: scene_id=int(raw_id or 0)
+   except (TypeError,ValueError): return error_page('Invalid scene','Refresh the Ad Studio and try again.')
+   if scene_id and scene_id not in old_scenes:
+    return error_page('Invalid scene','A scene could not be matched to this campaign. Refresh and try again.')
+   previous=old_scenes.get(scene_id,{})
+   # Legacy single-image/video adverts are wrapped as their first scene on first edit.
+   fallback=old if old and scene_id==0 and idx==0 and not old_scenes else {}
+   image_path=previous.get('image_path','') or fallback.get('image_path','')
+   video_path=previous.get('video_path','') or fallback.get('video_path','')
+   uploaded=scene_files[idx]
+   if uploaded and uploaded.filename:
+    ext=Path(secure_filename(uploaded.filename)).suffix.lower()
+    mime=(uploaded.mimetype or '').lower()
+    uploaded.seek(0,2); size=uploaded.tell(); uploaded.seek(0)
+    image_types={'image/jpeg':{'.jpg','.jpeg'},'image/png':{'.png'},'image/webp':{'.webp'}}
+    video_types={'video/mp4':{'.mp4'},'video/webm':{'.webm'}}
+    if mime in image_types and ext in image_types[mime] and size<=8*1024*1024:
+     filename=f'ad-scene-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); image_path='/uploads/'+filename; video_path=''; saved_files.append(filename)
+    elif mime in video_types and ext in video_types[mime] and size<=30*1024*1024:
+     filename=f'ad-scene-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); video_path='/uploads/'+filename; image_path=''; saved_files.append(filename)
+    else:
+     return error_page('Unsupported scene media','Each scene accepts JPG, PNG or WebP up to 8MB, or MP4 / WebM video up to 30MB. The total request limit is 120MB.')
+   scene_title=safe(scene_titles[idx] if idx<len(scene_titles) else '',120) or title
+   scene_subtitle=safe(scene_subtitles[idx] if idx<len(scene_subtitles) else '',180)
+   raw_scene_target=safe(scene_targets[idx] if idx<len(scene_targets) else '',500)
+   scene_target=safe_url(raw_scene_target) if raw_scene_target else ''
+   if raw_scene_target and not scene_target:return error_page('Invalid scene destination','Use a complete https:// destination or leave it blank to use the campaign destination.')
+   try: duration=max(3,min(60,int(scene_durations[idx] if idx<len(scene_durations) else 8)))
+   except (TypeError,ValueError): return error_page('Invalid scene duration','Set each image scene to show for 3–60 seconds.')
+   transition=(scene_transitions[idx] if idx<len(scene_transitions) else 'fade')
+   if transition not in ('fade','cut','slide'): transition='fade'
+   if not image_path and not video_path:
+    return error_page('Scene artwork required',f'Add an image or video to scene {idx+1}. Each scene needs its own visual.')
+   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition})
   if ad_id:
-   old=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
-   if not old:abort(404)
    before=dict(old)
-   image_path= new_image or ('' if new_video else old['image_path'])
-   video_path= new_video or ('' if new_image else old['video_path'])
-   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,slot=?,placement=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',
-    (title,subtitle,image_path,video_path,target,slot,placement,sort_order,active,starts_at,ends_at,now(),ad_id))
-   after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
-   store_ad_version(c,ad_id,'updated',before,after)
+   before['scenes']=[dict(x) for x in old_scenes.values()]
+   c.execute('UPDATE site_ads SET title=?,subtitle=?,target_url=?,slot=?,placement=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',
+    (title,subtitle,target,slot,placement,sort_order,active,starts_at,ends_at,now(),ad_id))
   else:
    cur=c.execute('INSERT INTO site_ads(title,subtitle,image_path,video_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    (title,subtitle,new_image,new_video,target,slot,placement,sort_order,active,starts_at,ends_at,now(),now()))
+    (title,subtitle,'','',target,slot,placement,sort_order,active,starts_at,ends_at,now(),now()))
    ad_id=cur.lastrowid
-   after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
-   store_ad_version(c,ad_id,'created',None,after)
- audit('side_ad_saved','advert',ad_id,title+' · '+placement+(' · video' if new_video else (' · image' if new_image else '')))
+  retained=[]
+  for scene in scene_payload:
+   values=(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],now())
+   if scene['id']:
+    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,updated_at=? WHERE id=? AND ad_id=?',
+      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],now(),scene['id'],ad_id))
+    retained.append(scene['id'])
+   else:
+    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',values[:9]+(now(),now()))
+    retained.append(cur.lastrowid)
+  placeholders=','.join('?' for _ in retained)
+  c.execute(f'DELETE FROM site_ad_scenes WHERE ad_id=? AND id NOT IN ({placeholders})',[ad_id,*retained])
+  first=scene_payload[0]
+  c.execute('UPDATE site_ads SET image_path=?,video_path=?,updated_at=? WHERE id=?',(first['image_path'],first['video_path'],now(),ad_id))
+  after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
+  store_ad_version(c,ad_id,'updated' if old else 'created',before if old else None,after)
+ audit('tv_ad_campaign_saved','advert',ad_id,title+' · '+placement+' · '+str(len(scene_payload))+' scenes')
  return redirect('/admin#advertising')
 
 @app.post('/admin/ads/<int:ad_id>/delete')
@@ -1734,6 +1816,17 @@ def sponsored_ad_impression(ad_id):
   if not ad:return {'ok':False},404
   c.execute('INSERT INTO site_ad_impressions(ad_id,slot,created_at) VALUES(?,?,?)',(ad_id,ad['placement'],t))
  return {'ok':True}
+
+@app.get('/sponsored/<int:ad_id>/scene/<int:scene_id>')
+def sponsored_ad_scene_click(ad_id, scene_id):
+ t=now()
+ with conn() as c:
+  ad=c.execute("SELECT id,target_url FROM site_ads WHERE id=? AND COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
+  if not ad: abort(404)
+  scene=c.execute('SELECT target_url FROM site_ad_scenes WHERE id=? AND ad_id=?',(scene_id,ad_id)).fetchone() if scene_id else None
+  c.execute('INSERT INTO site_ad_clicks(ad_id,created_at) VALUES(?,?)',(ad_id,t))
+ destination=safe_url((scene['target_url'] if scene and scene['target_url'] else ad['target_url']))
+ return redirect(destination or '/',code=302)
 
 @app.get('/sponsored/<int:ad_id>')
 def sponsored_ad_click(ad_id):
@@ -1812,6 +1905,9 @@ def admin_dashboard():
    message_thread_replies.setdefault(key,[]).append(dict(reply))
   site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order,id DESC").fetchall()]
   for ad in site_ads:
+   ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
+   if not ad['scenes']:
+    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade'}]
    ad['versions']=[dict(v) for v in c.execute('SELECT action,created_at,changed_by,before_json,after_json FROM site_ad_versions WHERE ad_id=? ORDER BY id DESC LIMIT 8',(ad['id'],)).fetchall()]
    for version in ad['versions']:
     try: version['before_data']=json.loads(version.get('before_json') or '{}')

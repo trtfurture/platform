@@ -1,0 +1,40 @@
+{% macro scene_card(scene) -%}
+<div class="ad-scene-card" data-ad-scene-card draggable="true">
+  <div class="ad-scene-card-head">
+    <strong><span data-ad-scene-number>01</span> · Creative scene</strong>
+    <div class="ad-scene-move-tools">
+      <button type="button" class="mini-button" data-scene-up aria-label="Move scene up">↑</button>
+      <button type="button" class="mini-button" data-scene-down aria-label="Move scene down">↓</button>
+      <button type="button" class="mini-button" data-scene-remove>Remove</button>
+    </div>
+  </div>
+  <input type="hidden" name="scene_id[]" value="{{ scene.id|default(0) }}">
+  <div class="ad-scene-fields">
+    <label>School / scene headline<input name="scene_title[]" maxlength="120" value="{{ scene.title|default('') }}" placeholder="Alliance High School"></label>
+    <label>On-screen message<input name="scene_subtitle[]" maxlength="180" value="{{ scene.subtitle|default('') }}" placeholder="Admissions open · Discover our campus"></label>
+    <label class="ad-scene-destination">Scene destination (optional)<input type="url" name="scene_target_url[]" value="{{ scene.target_url|default('') }}" placeholder="Blank uses the campaign destination"></label>
+  </div>
+  <div class="ad-scene-fields ad-scene-fields-bottom">
+    <label>Artwork / video<input type="file" name="scene_media[]" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"><small>JPG/PNG/WebP up to 8MB · MP4/WebM up to 30MB. Leave blank to keep the current scene.</small></label>
+    <label>Image display time (seconds)<input type="number" name="scene_duration[]" min="3" max="60" value="{{ scene.duration_seconds|default(8) }}"><small>Videos play to completion. This is their fallback time if playback cannot start.</small></label>
+    <label>Transition<select name="scene_transition[]"><option value="fade" {{ 'selected' if scene.transition|default('fade')=='fade' else '' }}>Smooth fade</option><option value="cut" {{ 'selected' if scene.transition|default('fade')=='cut' else '' }}>Clean cut</option><option value="slide" {{ 'selected' if scene.transition|default('fade')=='slide' else '' }}>Slide</option></select></label>
+  </div>
+  <div class="ad-scene-current-media" data-scene-current-media data-existing-image="{{ scene.image_path|default('') }}" data-existing-video="{{ scene.video_path|default('') }}">
+    {% if scene.video_path %}<video src="{{ scene.video_path }}" muted controls preload="metadata"></video>{% elif scene.image_path %}<img src="{{ scene.image_path }}" alt="Current scene artwork">{% else %}<span>New scene · upload an image or video</span>{% endif %}
+  </div>
+</div>
+{%- endmacro %}
+{% macro scene_editor(scenes) -%}
+<div class="ad-tv-editor" data-ad-tv-editor>
+  <div class="ad-tv-editor-heading"><div><span class="eyebrow">CAMPAIGN TIMELINE</span><strong>Build the advert scene by scene</strong><small>One campaign can feature several schools. Scene 1 plays, then scene 2, then scene 3. The next campaign starts only after this campaign finishes.</small></div><div class="ad-scene-toolbar"><button class="mini-button mini-primary" type="button" data-add-ad-scene>＋ Add scene</button><button class="mini-button" type="button" data-preview-campaign>▶ Preview campaign</button></div></div>
+  <div class="ad-scene-list" data-ad-scene-list>
+    {% for scene in scenes %}{{ scene_card(scene) }}{% endfor %}
+  </div>
+  <template data-ad-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':''}) }}</template>
+  <div class="ad-tv-preview" data-ad-tv-preview hidden>
+    <div class="ad-tv-preview-top"><strong>CAMPAIGN PREVIEW</strong><span data-preview-counter>Ready</span></div>
+    <div class="ad-tv-preview-stage" data-preview-stage><div class="ad-tv-preview-placeholder">Your finished school campaign will play here.</div></div>
+    <div class="ad-tv-preview-controls"><button class="mini-button" type="button" data-preview-stop>Stop preview</button><span data-preview-status>Preview is private to this editor.</span></div>
+  </div>
+</div>
+{%- endmacro %}

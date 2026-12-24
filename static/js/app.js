@@ -39,39 +39,278 @@
     window.addEventListener('appinstalled', () => { installButton.hidden = true; deferredInstallPrompt = null; });
   }
 
-  // Each homepage screen has its own ordered queue, timing and impression counter.
-  document.querySelectorAll('[data-ad-rotator]').forEach((rotator) => {
-    const slides = [...rotator.querySelectorAll('[data-ad-slide]')];
-    if (!slides.length) return;
-    let current = 0;
-    const markImpression = (slide) => {
-      const endpoint = slide?.dataset?.adImpressionUrl;
-      if (!endpoint || slide.dataset.impressionSent === '1') return;
-      slide.dataset.impressionSent = '1';
+  // TV-style sponsored playlists: each campaign runs all of its scenes before the next campaign starts.
+  document.querySelectorAll('[data-ad-campaign-rotator]').forEach((rotator) => {
+    const campaigns = [...rotator.querySelectorAll('[data-ad-campaign]')];
+    if (!campaigns.length) return;
+    let campaignIndex = 0;
+    let sceneIndex = 0;
+    let timer = null;
+    let activeVideo = null;
+    let stoppedForVisibility = false;
+    const clearPlayback = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = null;
+      if (activeVideo) {
+        activeVideo.pause?.();
+        activeVideo.onended = null;
+        activeVideo.onerror = null;
+      }
+      activeVideo = null;
+    };
+    const markImpression = (campaign) => {
+      const endpoint = campaign?.dataset?.adImpressionUrl;
+      if (!endpoint || campaign.dataset.impressionSent === '1') return;
+      campaign.dataset.impressionSent = '1';
       fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
     };
-    const setActive = (index) => {
-      slides.forEach((slide, position) => {
-        const active = position === index;
-        slide.classList.toggle('is-active', active);
-        slide.setAttribute('aria-hidden', String(!active));
-        if (active) slide.removeAttribute('tabindex');
-        else slide.setAttribute('tabindex', '-1');
-        const video = slide.querySelector('video');
-        if (video) {
-          if (active) { video.play?.().catch?.(() => {}); }
-          else video.pause?.();
-        }
+    const setProgress = (campaign, seconds) => {
+      const bar = campaign.querySelector('[data-ad-campaign-progress]');
+      if (!bar) return;
+      bar.style.transition = 'none';
+      bar.style.transform = 'scaleX(0)';
+      requestAnimationFrame(() => {
+        bar.style.transition = `transform ${Math.max(3, seconds)}s linear`;
+        bar.style.transform = 'scaleX(1)';
       });
-      markImpression(slides[index]);
     };
-    setActive(0);
-    if (slides.length < 2) return;
-    window.setInterval(() => {
-      if (document.hidden) return;
-      current = (current + 1) % slides.length;
-      setActive(current);
-    }, 8500);
+    const nextScene = () => {
+      clearPlayback();
+      const current = campaigns[campaignIndex];
+      const scenes = [...current.querySelectorAll('[data-ad-scene]')];
+      if (sceneIndex + 1 < scenes.length) {
+        sceneIndex += 1;
+        playScene();
+      } else {
+        campaignIndex = (campaignIndex + 1) % campaigns.length;
+        sceneIndex = 0;
+        showCampaign();
+      }
+    };
+    const playScene = () => {
+      clearPlayback();
+      const campaign = campaigns[campaignIndex];
+      const scenes = [...campaign.querySelectorAll('[data-ad-scene]')];
+      if (!scenes.length) return;
+      const scene = scenes[sceneIndex];
+      scenes.forEach((item, index) => {
+        const active = index === sceneIndex;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-hidden', String(!active));
+      });
+      const configuredSeconds = Math.max(3, Math.min(60, Number(scene.dataset.duration || 8)));
+      const video = scene.querySelector('video');
+      if (video) {
+        activeVideo = video;
+        video.currentTime = 0;
+        video.muted = true;
+        video.playsInline = true;
+        video.onended = nextScene;
+        video.onerror = () => { if (timer) window.clearTimeout(timer); setProgress(campaign, configuredSeconds); timer = window.setTimeout(nextScene, configuredSeconds * 1000); };
+        setProgress(campaign, configuredSeconds);
+        const playing = video.play?.();
+        if (playing && typeof playing.catch === 'function') {
+          playing.catch(() => {
+            if (activeVideo === video) {
+              if (timer) window.clearTimeout(timer);
+              setProgress(campaign, configuredSeconds);
+              timer = window.setTimeout(nextScene, configuredSeconds * 1000);
+            }
+          });
+        } else if (!playing) {
+          timer = window.setTimeout(nextScene, configuredSeconds * 1000);
+        }
+        // A safety timeout prevents one damaged/unfinished video from blocking the screen indefinitely.
+        if (!timer) timer = window.setTimeout(() => { if (activeVideo === video) nextScene(); }, 180000);
+      } else {
+        setProgress(campaign, configuredSeconds);
+        timer = window.setTimeout(nextScene, configuredSeconds * 1000);
+      }
+    };
+    const showCampaign = () => {
+      clearPlayback();
+      campaigns.forEach((campaign, index) => {
+        const active = index === campaignIndex;
+        campaign.classList.toggle('is-active', active);
+        campaign.setAttribute('aria-hidden', String(!active));
+        if (active) campaign.removeAttribute('tabindex');
+        else campaign.setAttribute('tabindex', '-1');
+      });
+      markImpression(campaigns[campaignIndex]);
+      playScene();
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stoppedForVisibility = true;
+        clearPlayback();
+      } else if (stoppedForVisibility && rotator.isConnected) {
+        stoppedForVisibility = false;
+        playScene();
+      }
+    });
+    showCampaign();
+  });
+
+  // Practical campaign editor: add/remove/reorder scenes and preview the sequence before publishing.
+  document.querySelectorAll('[data-ad-tv-editor]').forEach((editor) => {
+    const form = editor.closest('form');
+    const list = editor.querySelector('[data-ad-scene-list]');
+    const template = editor.querySelector('[data-ad-scene-template]');
+    const preview = editor.querySelector('[data-ad-tv-preview]');
+    const stage = editor.querySelector('[data-preview-stage]');
+    const counter = editor.querySelector('[data-preview-counter]');
+    const status = editor.querySelector('[data-preview-status]');
+    if (!form || !list || !template || !preview || !stage) return;
+    let previewTimer = null;
+    let previewVideo = null;
+    let previewIndex = 0;
+    let previewRunning = false;
+    const cards = () => [...list.querySelectorAll('[data-ad-scene-card]')];
+    const cleanupPreview = () => {
+      if (previewTimer) window.clearTimeout(previewTimer);
+      previewTimer = null;
+      if (previewVideo) { previewVideo.pause?.(); previewVideo.onended = null; }
+      previewVideo = null;
+    };
+    const renumber = () => cards().forEach((card, index) => {
+      const number = card.querySelector('[data-ad-scene-number]');
+      if (number) number.textContent = String(index + 1).padStart(2, '0');
+      const remove = card.querySelector('[data-scene-remove]');
+      if (remove) remove.disabled = cards().length <= 1;
+      const up = card.querySelector('[data-scene-up]');
+      const down = card.querySelector('[data-scene-down]');
+      if (up) up.disabled = index === 0;
+      if (down) down.disabled = index === cards().length - 1;
+    });
+    const updateCurrentMedia = (card, file) => {
+      const box = card.querySelector('[data-scene-current-media]');
+      if (!box || !file) return;
+      const url = URL.createObjectURL(file);
+      box.replaceChildren();
+      let media;
+      if (file.type.startsWith('video/')) {
+        media = document.createElement('video'); media.controls = true; media.muted = true; media.preload = 'metadata'; media.src = url;
+      } else {
+        media = document.createElement('img'); media.alt = 'Selected scene artwork'; media.src = url;
+      }
+      box.append(media);
+    };
+    editor.addEventListener('click', (event) => {
+      const add = event.target.closest('[data-add-ad-scene]');
+      const remove = event.target.closest('[data-scene-remove]');
+      const up = event.target.closest('[data-scene-up]');
+      const down = event.target.closest('[data-scene-down]');
+      const play = event.target.closest('[data-preview-campaign]');
+      const stop = event.target.closest('[data-preview-stop]');
+      if (add) {
+        if (cards().length >= 20) { window.alert('A campaign can contain up to 20 scenes.'); return; }
+        const clone = template.content.cloneNode(true);
+        list.append(clone);
+        renumber();
+      }
+      if (remove) {
+        if (cards().length > 1) remove.closest('[data-ad-scene-card]')?.remove();
+        renumber();
+      }
+      if (up || down) {
+        const card = (up || down).closest('[data-ad-scene-card]');
+        if (!card) return;
+        if (up && card.previousElementSibling) list.insertBefore(card, card.previousElementSibling);
+        if (down && card.nextElementSibling) list.insertBefore(card.nextElementSibling, card);
+        renumber();
+      }
+      if (play) startPreview();
+      if (stop) stopPreview();
+    });
+    editor.addEventListener('change', (event) => {
+      if (event.target.matches('input[type="file"][name="scene_media[]"]')) {
+        updateCurrentMedia(event.target.closest('[data-ad-scene-card]'), event.target.files?.[0]);
+      }
+    });
+    let dragging = null;
+    list.addEventListener('dragstart', (event) => {
+      const card = event.target.closest('[data-ad-scene-card]');
+      if (!card) return;
+      dragging = card; card.classList.add('is-dragging');
+      event.dataTransfer.effectAllowed = 'move';
+    });
+    list.addEventListener('dragover', (event) => {
+      if (!dragging) return;
+      event.preventDefault();
+      const target = event.target.closest('[data-ad-scene-card]');
+      if (target && target !== dragging) {
+        const rect = target.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        list.insertBefore(dragging, after ? target.nextElementSibling : target);
+      }
+    });
+    list.addEventListener('dragend', () => { if (dragging) dragging.classList.remove('is-dragging'); dragging = null; renumber(); });
+    const getSceneData = (card) => {
+      const value = (selector) => card.querySelector(selector)?.value?.trim() || '';
+      const file = card.querySelector('input[type="file"]')?.files?.[0];
+      const mediaBox = card.querySelector('[data-scene-current-media]');
+      const currentVideo = mediaBox?.dataset?.existingVideo || '';
+      const currentImage = mediaBox?.dataset?.existingImage || '';
+      return {
+        title: value('input[name="scene_title[]"]') || form.querySelector('[name="title"]')?.value || 'School spotlight',
+        subtitle: value('input[name="scene_subtitle[]"]') || form.querySelector('[name="subtitle"]')?.value || '',
+        duration: Math.max(3, Math.min(60, Number(value('input[name="scene_duration[]"]') || 8))),
+        transition: value('select[name="scene_transition[]"]') || 'fade',
+        file,
+        src: file ? URL.createObjectURL(file) : (currentVideo || currentImage),
+        isVideo: file ? file.type.startsWith('video/') : Boolean(currentVideo)
+      };
+    };
+    const renderPreviewScene = () => {
+      const sceneCards = cards();
+      if (!previewRunning || !sceneCards.length) return stopPreview();
+      cleanupPreview();
+      const data = getSceneData(sceneCards[previewIndex]);
+      preview.hidden = false;
+      counter.textContent = `Scene ${previewIndex + 1} of ${sceneCards.length}`;
+      status.textContent = data.isVideo ? 'Video plays to its ending.' : `Image holds for ${data.duration} seconds.`;
+      stage.replaceChildren();
+      const frame = document.createElement('div'); frame.className = 'ad-preview-live-frame';
+      const mediaWrap = document.createElement('div'); mediaWrap.className = 'ad-preview-live-media';
+      if (data.src) {
+        let media;
+        if (data.isVideo) {
+          media = document.createElement('video'); media.src = data.src; media.muted = true; media.playsInline = true; media.controls = true; media.preload = 'metadata';
+          previewVideo = media;
+        } else {
+          media = document.createElement('img'); media.src = data.src; media.alt = data.title;
+        }
+        mediaWrap.append(media);
+      } else {
+        const placeholder = document.createElement('div'); placeholder.className = 'ad-preview-live-placeholder'; placeholder.textContent = 'Upload artwork or video for this scene'; mediaWrap.append(placeholder);
+      }
+      const copy = document.createElement('div'); copy.className = 'ad-preview-live-copy';
+      const heading = document.createElement('strong'); heading.textContent = data.title;
+      const message = document.createElement('span'); message.textContent = data.subtitle;
+      const cta = document.createElement('em'); cta.textContent = 'Discover this school ↗';
+      copy.append(heading, message, cta); frame.append(mediaWrap, copy); stage.append(frame);
+      const next = () => {
+        if (!previewRunning) return;
+        previewIndex += 1;
+        if (previewIndex >= sceneCards.length) { counter.textContent = 'Campaign complete'; status.textContent = 'The next campaign on this screen would now start.'; previewRunning = false; return; }
+        renderPreviewScene();
+      };
+      if (previewVideo) {
+        previewVideo.onended = next;
+        const result = previewVideo.play?.();
+        if (result && typeof result.catch === 'function') result.catch(() => { status.textContent = 'Video preview could not autoplay; use its play control. Moving on after the fallback time.'; previewTimer = window.setTimeout(next, data.duration * 1000); });
+        previewTimer = window.setTimeout(() => { if (previewVideo) next(); }, 180000);
+      } else {
+        previewTimer = window.setTimeout(next, data.duration * 1000);
+      }
+    };
+    function startPreview() { cleanupPreview(); previewRunning = true; previewIndex = 0; renderPreviewScene(); }
+    function stopPreview() { cleanupPreview(); previewRunning = false; preview.hidden = true; counter.textContent = 'Ready'; status.textContent = 'Preview is private to this editor.'; }
+    form.addEventListener('submit', (event) => {
+      if (!cards().length) { event.preventDefault(); window.alert('Add at least one scene to this campaign.'); return; }
+      if (cards().length > 20) { event.preventDefault(); window.alert('A campaign can contain up to 20 scenes.'); }
+    });
+    renumber();
   });
 
   // Live portal quote preview. The server recalculates the same quote on submission.
