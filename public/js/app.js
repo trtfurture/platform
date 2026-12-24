@@ -39,6 +39,41 @@
     window.addEventListener('appinstalled', () => { installButton.hidden = true; deferredInstallPrompt = null; });
   }
 
+  // Each homepage screen has its own ordered queue, timing and impression counter.
+  document.querySelectorAll('[data-ad-rotator]').forEach((rotator) => {
+    const slides = [...rotator.querySelectorAll('[data-ad-slide]')];
+    if (!slides.length) return;
+    let current = 0;
+    const markImpression = (slide) => {
+      const endpoint = slide?.dataset?.adImpressionUrl;
+      if (!endpoint || slide.dataset.impressionSent === '1') return;
+      slide.dataset.impressionSent = '1';
+      fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
+    };
+    const setActive = (index) => {
+      slides.forEach((slide, position) => {
+        const active = position === index;
+        slide.classList.toggle('is-active', active);
+        slide.setAttribute('aria-hidden', String(!active));
+        if (active) slide.removeAttribute('tabindex');
+        else slide.setAttribute('tabindex', '-1');
+        const video = slide.querySelector('video');
+        if (video) {
+          if (active) { video.play?.().catch?.(() => {}); }
+          else video.pause?.();
+        }
+      });
+      markImpression(slides[index]);
+    };
+    setActive(0);
+    if (slides.length < 2) return;
+    window.setInterval(() => {
+      if (document.hidden) return;
+      current = (current + 1) % slides.length;
+      setActive(current);
+    }, 8500);
+  });
+
   // Live portal quote preview. The server recalculates the same quote on submission.
   document.querySelectorAll('[data-portal-calculator]').forEach((form) => {
     let prices = {};
@@ -62,13 +97,19 @@
       });
       const addons = features.reduce((sum, feature) => sum + feature.amount, 0);
       const oneTime = base + addons;
-      const configured = configuredKeys.has(key) && features.every((feature) => feature.configured);
+      const configured = configuredKeys.has(key) && configuredKeys.has('annual_hosting') && features.every((feature) => feature.configured);
+      const depositPercent = Math.max(10, Math.min(100, Number(prices.deposit_percent || 50)));
+      const depositAmount = Math.ceil(oneTime * depositPercent / 100);
+      const remaining = Math.max(0, oneTime - depositAmount) + annual;
       const setText = (selector, value) => { const el = form.querySelector(selector); if (el) el.textContent = value; };
       setText('[data-quote-package]', packageName);
       setText('[data-quote-base]', configuredKeys.has(key) ? money(base) : 'Not configured');
       setText('[data-quote-addons]', money(addons));
       setText('[data-quote-onetime]', configured ? money(oneTime) : 'Awaiting configuration');
       setText('[data-quote-hosting]', configuredKeys.has('annual_hosting') ? money(annual) : 'Not configured');
+      setText('[data-deposit-percent]', String(depositPercent));
+      setText('[data-quote-deposit]', configured ? money(depositAmount) : 'Awaiting configuration');
+      setText('[data-quote-balance]', configured ? money(remaining) : 'Awaiting configuration');
       setText('[data-quote-total]', configured && configuredKeys.has('annual_hosting') ? money(oneTime + annual) : 'Price to be configured');
       const featureContainer = form.querySelector('[data-quote-features]');
       if (featureContainer) {
@@ -280,6 +321,6 @@
   });
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-04', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-07', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
 })();

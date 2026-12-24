@@ -1,4 +1,4 @@
-import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, csv
+import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, csv, math
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-06'
+APP_RELEASE='ks-2026-12-24-release-07'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -48,9 +48,23 @@ PORTAL_FEATURES = [
  ('content_migration','Migration of existing website content'),
 ]
 PORTAL_STATUS = {
- 'new':'Request received', 'awaiting_quote':'Quotation being prepared', 'requirements':'Requirements reviewed', 'awaiting_payment':'Awaiting initial payment',
+ 'new':'Request received', 'awaiting_quote':'Quotation being prepared', 'requirements':'Requirements reviewed',
+ 'approved':'Project approved', 'awaiting_payment':'Awaiting initial deposit',
  'design':'Design and planning', 'development':'Development in progress', 'testing':'Client review and testing',
  'completed':'Completed and handed over', 'on_hold':'Temporarily on hold'
+}
+# Editable starter estimates, seeded only when a database has never had portal pricing.
+# These are initial business estimates, not a payment-provider or signed-quote integration.
+PORTAL_STARTER_PRICES = {
+ 'portal_base_basic':25000, 'portal_base_standard':55000, 'portal_base_advanced':95000,
+ 'portal_annual_hosting':9000,
+ 'portal_feature_admissions':6000, 'portal_feature_gallery':3500,
+ 'portal_feature_staff':3000, 'portal_feature_news':4000,
+ 'portal_feature_downloads':2500, 'portal_feature_parent_login':12000,
+ 'portal_feature_student_login':12000, 'portal_feature_results':15000,
+ 'portal_feature_fees':18000, 'portal_feature_sms_whatsapp':6000,
+ 'portal_feature_multi_campus':12000, 'portal_feature_content_migration':5000,
+ 'portal_deposit_percent':50,
 }
 PORTAL_PRICE_KEYS = {
  'basic':'portal_base_basic','standard':'portal_base_standard','advanced':'portal_base_advanced',
@@ -338,6 +352,23 @@ SCHEMA=r'''
     FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_site_ad_clicks_ad ON site_ad_clicks(ad_id,created_at);
+  CREATE TABLE IF NOT EXISTS site_ad_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    before_json TEXT DEFAULT '',
+    after_json TEXT DEFAULT '',
+    changed_by TEXT DEFAULT 'admin',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_ad_versions_ad ON site_ad_versions(ad_id,created_at DESC);
+  CREATE TABLE IF NOT EXISTS site_ad_impressions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad_id INTEGER NOT NULL,
+    slot TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_ad_impressions_ad ON site_ad_impressions(ad_id,created_at);
   CREATE TABLE IF NOT EXISTS school_claim_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     school_id INTEGER NOT NULL,
@@ -409,7 +440,7 @@ SCHEMA=r'''
 with conn() as c:
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
- for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
+ for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
@@ -434,6 +465,12 @@ with conn() as c:
  c.execute("DELETE FROM admin_errors WHERE route='/sitemap.xml' AND message LIKE 'Cannot operate on a closed database%'")
  c.execute("DELETE FROM admin_errors WHERE route='/' AND message LIKE '405 Method Not Allowed%'")
  c.executescript("CREATE INDEX IF NOT EXISTS idx_visitors_created ON visitor_events(created_at); CREATE INDEX IF NOT EXISTS idx_visitors_path ON visitor_events(path); CREATE INDEX IF NOT EXISTS idx_schools_status_category ON schools(status, category); CREATE INDEX IF NOT EXISTS idx_schools_county ON schools(county); CREATE INDEX IF NOT EXISTS idx_schools_promotions ON schools(promotion_tier, promotion_expires_at); CREATE INDEX IF NOT EXISTS idx_reviews_school_status ON institution_reviews(school_id,status,created_at); CREATE INDEX IF NOT EXISTS idx_referral_code ON referral_partners(code); CREATE INDEX IF NOT EXISTS idx_school_referrals_referrer ON school_referrals(referrer_id,status); CREATE INDEX IF NOT EXISTS idx_referral_rewards_status ON referral_rewards(status,available_at);")
+ existing_portal_prices=c.execute("SELECT COUNT(*) FROM site_settings WHERE key LIKE 'portal_%'").fetchone()[0]
+ seeded=c.execute("SELECT value FROM site_settings WHERE key='portal_pricing_starter_seed_v1'").fetchone()
+ if not seeded and not existing_portal_prices:
+  for setting_key,amount in PORTAL_STARTER_PRICES.items():
+   c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(setting_key,str(amount)))
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('portal_pricing_starter_seed_v1','done')")
 
 
 def portal_pricing():
@@ -445,6 +482,8 @@ def portal_pricing():
         if setting_key in stored and str(raw).strip()!='': configured.append(key)
         try: result[key]=max(0,int(float(raw or 0)))
         except (TypeError,ValueError): result[key]=0
+    try: result['deposit_percent']=max(10,min(100,int(float(stored.get('portal_deposit_percent',50) or 50))))
+    except (TypeError,ValueError): result['deposit_percent']=50
     # A configured KES 0 is a deliberate free item; a blank setting means unknown.
     result['_configured']=configured
     return result
@@ -459,7 +498,9 @@ def calculate_portal_quote(package, selected_features, pricing=None):
     annual=pricing.get('annual_hosting',0)
     configured=set(pricing.get('_configured',[]))
     ready=package in configured and 'annual_hosting' in configured and all(item['key'] in configured for item in add_ons)
-    return {'package':package,'package_label':PORTAL_PACKAGES[package]['label'],'base_amount':base,'features':add_ons,'one_time_total':one_time,'annual_hosting':annual,'first_year_total':one_time+annual,'pricing_configured':ready,'unconfigured_items':[key for key in [package,'annual_hosting']+[item['key'] for item in add_ons] if key not in configured]}
+    deposit_percent=max(10,min(100,int(pricing.get('deposit_percent',50) or 50)))
+    deposit_amount=math.ceil(one_time*deposit_percent/100) if ready else None
+    return {'package':package,'package_label':PORTAL_PACKAGES[package]['label'],'base_amount':base,'features':add_ons,'one_time_total':one_time,'annual_hosting':annual,'first_year_total':one_time+annual,'deposit_percent':deposit_percent,'deposit_amount':deposit_amount,'balance_after_deposit':max(0,one_time-(deposit_amount or 0))+annual if ready else None,'pricing_configured':ready,'unconfigured_items':[key for key in [package,'annual_hosting']+[item['key'] for item in add_ons] if key not in configured]}
 
 def issue_message_access(c, message_type, message_id):
     token=secrets.token_urlsafe(32)
@@ -482,11 +523,7 @@ def normalise_whatsapp(value):
     return digits if 9 <= len(digits) <= 15 else ''
 
 def active_side_ads():
-    """Return every currently eligible advert in display order for both placements.
-
-    The homepage rotates these lists client-side. An empty slot remains hidden,
-    and a single advert stays static rather than needlessly animating.
-    """
+    """Return the active advert queue for the two independent homepage screens."""
     t=now()
     with conn() as c:
         rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?) ORDER BY slot,sort_order ASC,id DESC",(t,t)).fetchall()]
@@ -495,6 +532,15 @@ def active_side_ads():
         if row.get('slot') in result:
             result[row['slot']].append(row)
     return result
+
+def site_ad_snapshot(row):
+    if not row: return None
+    data=dict(row)
+    return {key:data.get(key,'') for key in ('id','title','subtitle','image_path','video_path','target_url','slot','sort_order','active','starts_at','ends_at','created_at','updated_at')}
+
+def store_ad_version(c, ad_id, action, before=None, after=None):
+    c.execute('INSERT INTO site_ad_versions(ad_id,action,before_json,after_json,changed_by,created_at) VALUES(?,?,?,?,?,?)',
+              (ad_id,action,json.dumps(site_ad_snapshot(before),ensure_ascii=False) if before else '',json.dumps(site_ad_snapshot(after),ensure_ascii=False) if after else '',safe(session.get('adminUsername') or 'admin',100),now()))
 
 
 def parse_ad_datetime(value):
@@ -1143,6 +1189,7 @@ def school_profile(slug):
 def enquiry(slug):
  with conn() as c:school=c.execute("SELECT id,slug FROM schools WHERE slug=? AND status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(slug,now())).fetchone()
  if not school:abort(404)
+ if safe(request.form.get('website_url'),160):return redirect('/school/'+slug+'?enquiry=sent')
  name=safe(request.form.get('name'),120); msg=safe(request.form.get('message'),2000)
  if not name or len(msg)<10:return error_page('Please complete the enquiry','Enter your name and a message of at least 10 characters.')
  with conn() as c:
@@ -1326,20 +1373,21 @@ def portal_post():
  access_token=secrets.token_urlsafe(32)
  pricing_ready=bool(quote['pricing_configured'])
  status='new' if pricing_ready else 'awaiting_quote'
- amount=quote['first_year_total'] if pricing_ready else None
+ amount=quote['deposit_amount'] if pricing_ready else None
  account_id=None
  try: account_id=get_or_create_customer(name,phone,email)
  except Exception: pass
  with conn() as c:
-  cur=c.execute('INSERT INTO portal_enquiries(contact_name,institution,phone,email,message,created_at,tracking_code,access_token_hash,requirements_json,quote_breakdown_json,quote_total,portal_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-   (name,inst,phone, email,brief,now(),tracking_code,sha256(access_token.encode()).hexdigest(),json.dumps(requirements),json.dumps(quote),amount,status,now()))
+  cur=c.execute('INSERT INTO portal_enquiries(contact_name,institution,phone,email,message,created_at,tracking_code,access_token_hash,requirements_json,quote_breakdown_json,quote_total,deposit_amount,portal_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+   (name,inst,phone,email,brief,now(),tracking_code,sha256(access_token.encode()).hexdigest(),json.dumps(requirements),json.dumps(quote),quote.get('first_year_total') if pricing_ready else None,amount,status,now()))
   portal_id=cur.lastrowid
+  payment_notes=json.dumps({'quote':quote,'development_total':quote.get('one_time_total'),'first_year_total':quote.get('first_year_total'),'deposit_percent':quote.get('deposit_percent'),'deposit_amount':amount,'balance_after_deposit':quote.get('balance_after_deposit')},ensure_ascii=False)
   if account_id:
    c.execute('INSERT INTO payment_records(account_id,purpose,tier,duration_days,amount,status,notes,created_at,portal_enquiry_id) VALUES(?,?,?,?,?,?,?,?,?)',
-    (account_id,'School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',json.dumps(quote),now(),portal_id))
+    (account_id,'School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',payment_notes,now(),portal_id))
   else:
    c.execute('INSERT INTO payment_records(purpose,tier,duration_days,amount,status,notes,created_at,portal_enquiry_id) VALUES(?,?,?,?,?,?,?,?)',
-    ('School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',json.dumps(quote),now(),portal_id))
+    ('School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',payment_notes,now(),portal_id))
  audit('school_portal_request_received','portal',portal_id,inst+' · '+tracking_code)
  return redirect('/track-portal/'+tracking_code+'?key='+access_token)
 
@@ -1536,6 +1584,14 @@ def admin_portal_update(portal_id):
  portal_url=safe_url(request.form.get('portal_url'))
  if status=='completed' and not portal_url:return error_page('Portal link required','Add the final portal URL before marking the project completed.')
  with conn() as c:
+  portal=c.execute('SELECT * FROM portal_enquiries WHERE id=?',(portal_id,)).fetchone()
+  if not portal:abort(404)
+  if status=='awaiting_payment' and portal['portal_status']!='approved':
+   return error_page('Approve the project first','Move the request to Project approved before asking for the initial deposit.')
+  if status in ('design','development','testing','completed'):
+   paid=c.execute("SELECT id FROM payment_records WHERE portal_enquiry_id=? AND purpose='School portal development' AND status='paid' LIMIT 1",(portal_id,)).fetchone()
+   if not paid:
+    return error_page('Initial deposit not confirmed','Design and development stages unlock only after the administrator confirms the initial deposit and its payment reference.')
   cur=c.execute('UPDATE portal_enquiries SET portal_status=?,progress_note=?,portal_url=?,updated_at=? WHERE id=?',(status,note,portal_url,now(),portal_id))
   if not cur.rowcount:abort(404)
   c.execute('INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES(?,?,?,?,?)',('portal',portal_id,'admin',f'Progress update: {PORTAL_STATUS[status]}. '+note,now()))
@@ -1570,27 +1626,54 @@ def admin_ad_save():
   return error_page('Check advert scheduling',str(exc))
  if starts_at and ends_at and starts_at>ends_at:
   return error_page('Invalid advert schedule','The end time must be after the start time.')
- image_path=''; uploaded=request.files.get('image')
+ uploaded=request.files.get('media') or request.files.get('image')
+ new_image=''; new_video=''
  if uploaded and uploaded.filename:
-  ext=Path(secure_filename(uploaded.filename)).suffix.lower(); allowed={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
+  ext=Path(secure_filename(uploaded.filename)).suffix.lower()
+  mime=(uploaded.mimetype or '').lower()
+  image_types={'image/jpeg':{'.jpg','.jpeg'},'image/png':{'.png'},'image/webp':{'.webp'}}
+  video_types={'video/mp4':{'.mp4'},'video/webm':{'.webm'}}
   uploaded.seek(0,2); size=uploaded.tell(); uploaded.seek(0)
-  if uploaded.mimetype not in allowed or ext not in allowed[uploaded.mimetype] or size>8*1024*1024:return error_page('Invalid advert image','Use a JPG, PNG or WebP image up to 8MB.')
-  filename=f'ad-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); image_path='/uploads/'+filename
+  if mime in image_types and ext in image_types[mime] and size<=8*1024*1024:
+   filename=f'ad-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); new_image='/uploads/'+filename
+  elif mime in video_types and ext in video_types[mime] and size<=40*1024*1024:
+   filename=f'ad-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); new_video='/uploads/'+filename
+  else:
+   return error_page('Unsupported advert media','Upload JPG, PNG or WebP images up to 8MB, or MP4 / WebM videos up to 40MB.')
  try: ad_id=int(request.form.get('ad_id','0'))
  except (TypeError,ValueError): ad_id=0
  active=1 if request.form.get('active')=='1' else 0
  with conn() as c:
   if ad_id:
-   old=c.execute('SELECT image_path FROM site_ads WHERE id=?',(ad_id,)).fetchone()
+   old=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
    if not old:abort(404)
-   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,target_url=?,slot=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',(title,subtitle,image_path or old['image_path'],target,slot,sort_order,active,starts_at,ends_at,now(),ad_id))
-  else:c.execute('INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(title,subtitle,image_path,target,slot,sort_order,active,starts_at,ends_at,now(),now()))
- audit('side_ad_saved','advert',ad_id or None,title+' · '+slot)
+   before=dict(old)
+   image_path= new_image or ('' if new_video else old['image_path'])
+   video_path= new_video or ('' if new_image else old['video_path'])
+   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,slot=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',
+    (title,subtitle,image_path,video_path,target,slot,sort_order,active,starts_at,ends_at,now(),ad_id))
+   after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
+   store_ad_version(c,ad_id,'updated',before,after)
+  else:
+   cur=c.execute('INSERT INTO site_ads(title,subtitle,image_path,video_path,target_url,slot,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    (title,subtitle,new_image,new_video,target,slot,sort_order,active,starts_at,ends_at,now(),now()))
+   ad_id=cur.lastrowid
+   after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
+   store_ad_version(c,ad_id,'created',None,after)
+ audit('side_ad_saved','advert',ad_id,title+' · '+slot+(' · video' if new_video else (' · image' if new_image else '')))
  return redirect('/admin#advertising')
 
 @app.post('/admin/ads/<int:ad_id>/delete')
 def admin_ad_delete(ad_id):
- return admin_action('DELETE FROM site_ads WHERE id=?',(ad_id,),'side_ad_deleted','advert',ad_id,'Side advert deleted')
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  old=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
+  if not old:abort(404)
+  store_ad_version(c,ad_id,'deleted',old,None)
+  c.execute('DELETE FROM site_ads WHERE id=?',(ad_id,))
+ audit('side_ad_deleted','advert',ad_id,'Advert removed from rotation; the edit history is retained')
+ return redirect('/admin#advertising')
 
 @app.post('/admin/portal-pricing')
 def admin_portal_pricing_save():
@@ -1610,14 +1693,30 @@ def admin_portal_pricing_save():
    parsed[key]=max(0,min(100000000,int(numeric)))
   except (TypeError,ValueError):
    return error_page('Invalid portal price','Enter a whole-number KES amount, use 0 for a free item, or leave the field blank to mark it not configured.')
+ try:
+  deposit_percent=int(request.form.get('deposit_percent','50'))
+  if not 10<=deposit_percent<=100: raise ValueError
+ except (TypeError,ValueError):
+  return error_page('Invalid deposit percentage','Set the initial deposit between 10% and 100%.')
  with conn() as c:
   for key,value in parsed.items():
    if value is None:
     c.execute('DELETE FROM site_settings WHERE key=?',(key,))
    else:
     c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(value)))
- audit('portal_pricing_updated','settings',None,'Portal package and feature pricing updated')
+  c.execute("INSERT INTO site_settings(key,value) VALUES('portal_deposit_percent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(deposit_percent),))
+ audit('portal_pricing_updated','settings',None,'Portal package pricing and '+str(deposit_percent)+'% initial deposit updated')
  return redirect('/admin#portal-pricing')
+@app.post('/sponsored/<int:ad_id>/impression')
+@limiter.limit('180 per minute')
+def sponsored_ad_impression(ad_id):
+ t=now()
+ with conn() as c:
+  ad=c.execute("SELECT id,slot FROM site_ads WHERE id=? AND COALESCE(active,1)=1 AND (COALESCE(starts_at,'')='' OR starts_at<=?) AND (COALESCE(ends_at,'')='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
+  if not ad:return {'ok':False},404
+  c.execute('INSERT INTO site_ad_impressions(ad_id,slot,created_at) VALUES(?,?,?)',(ad_id,ad['slot'],t))
+ return {'ok':True}
+
 @app.get('/sponsored/<int:ad_id>')
 def sponsored_ad_click(ad_id):
  t=now()
@@ -1693,7 +1792,14 @@ def admin_dashboard():
   for reply in c.execute('SELECT * FROM message_thread_replies ORDER BY id DESC LIMIT 1000').fetchall():
    key=f"{reply['message_type']}:{reply['message_id']}"
    message_thread_replies.setdefault(key,[]).append(dict(reply))
-  site_ads=[dict(x) for x in c.execute('SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks FROM site_ads a ORDER BY slot,sort_order,id DESC').fetchall()]
+  site_ads=[dict(x) for x in c.execute('SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY slot,sort_order,id DESC').fetchall()]
+  for ad in site_ads:
+   ad['versions']=[dict(v) for v in c.execute('SELECT action,created_at,changed_by,before_json,after_json FROM site_ad_versions WHERE ad_id=? ORDER BY id DESC LIMIT 8',(ad['id'],)).fetchall()]
+   for version in ad['versions']:
+    try: version['before_data']=json.loads(version.get('before_json') or '{}')
+    except Exception: version['before_data']={}
+    try: version['after_data']=json.loads(version.get('after_json') or '{}')
+    except Exception: version['after_data']={}
   featured_schools=[dict(x) for x in c.execute("SELECT id,name,county,slug,manual_featured_rank FROM schools WHERE status='published' ORDER BY CASE WHEN manual_featured_rank>0 THEN 0 ELSE 1 END,manual_featured_rank,name COLLATE NOCASE LIMIT 80").fetchall()]
   school_claims=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug,s.county,s.town FROM school_claim_requests r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 150").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
@@ -1934,13 +2040,26 @@ def admin_payment_update(rid):
   if status=='paid' and payment['purpose']=='Institution promotion' and payment['tier'] in ('vip','vvip'):
    expected=promotion_price(payment['tier'],payment['duration_days'] or 30)
    if expected is None:
-    return error_page('Invalid advert duration','This payment record has an invalid advertising term. Recreate the payment record using 30, 60 or 90 days.')
+    return error_page('Invalid advert duration','This advert has an invalid term. Recreate the payment record using 30, 60 or 90 days.')
    if round(paid_amount,2)!=float(expected):
     return error_page('Advert amount does not match the selected package',f"This {payment['tier'].upper()} advert is priced at KES {expected:,.0f} for {int(payment['duration_days'] or 30)} days. Confirm the exact amount received before marking it paid.")
+  if status=='paid' and payment['purpose']=='School portal development' and payment['portal_enquiry_id']:
+   portal_check=c.execute('SELECT deposit_amount FROM portal_enquiries WHERE id=?',(payment['portal_enquiry_id'],)).fetchone()
+   if portal_check and portal_check['deposit_amount'] is not None and round(paid_amount,2)!=float(portal_check['deposit_amount']):
+    return error_page('Deposit amount does not match the quote',f"The initial portal deposit is KES {int(portal_check['deposit_amount']):,}. Confirm that exact amount before marking it paid.")
   paid_at=((payment['paid_at'] or now()) if payment['status']=='paid' else now()) if status=='paid' else (payment['paid_at'] or '')
   c.execute('UPDATE payment_records SET status=?,amount=?,reference=?,notes=?,paid_at=? WHERE id=?',(status,amount,reference,notes,paid_at,rid))
   if payment['school_id'] and payment['purpose']=='Institution promotion':
    sync_paid_promotion(c,payment['school_id'])
+  if payment['purpose']=='School portal development' and payment['portal_enquiry_id']:
+   portal=c.execute('SELECT id,portal_status FROM portal_enquiries WHERE id=?',(payment['portal_enquiry_id'],)).fetchone()
+   if portal and status=='paid':
+    c.execute('UPDATE portal_enquiries SET deposit_paid_at=?,updated_at=? WHERE id=?',(paid_at,now(),portal['id']))
+    if portal['portal_status'] in ('approved','awaiting_payment'):
+     c.execute("UPDATE portal_enquiries SET portal_status='design',progress_note=?,updated_at=? WHERE id=?",('Initial deposit confirmed. Design and planning can now begin.',now(),portal['id']))
+     c.execute("INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES('portal',?,'admin',?,?)",(portal['id'],'Initial deposit confirmed. Your project is now in design and planning.',now()))
+   elif portal and status=='refunded':
+    c.execute("UPDATE portal_enquiries SET deposit_paid_at='',portal_status='on_hold',progress_note=?,updated_at=? WHERE id=?",('A payment reversal was recorded. Work is paused pending administrator review.',now(),portal['id']))
   if status=='refunded' and payment['referral_id']:
    reward=c.execute('SELECT id,status FROM referral_rewards WHERE referral_id=?',(payment['referral_id'],)).fetchone()
    if reward:

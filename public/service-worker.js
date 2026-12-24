@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'kenya-schools-pwa-20261224-v4';
+const CACHE_VERSION = 'kenya-schools-pwa-20261224-v7';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-04', '/js/app.js?v=ks-2026-12-24-release-04', '/manifest.webmanifest?v=ks-2026-12-24-release-04', '/offline.html',
+  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-07', '/js/app.js?v=ks-2026-12-24-release-07', '/manifest.webmanifest?v=ks-2026-12-24-release-07', '/offline.html',
   '/images/schools-icon-192.png', '/images/schools-icon-512.png',
   '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg'
 ];
@@ -82,6 +82,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.pathname.startsWith('/uploads/')) {
-    event.respondWith((async () => (await caches.match(request)) || fetch(request))());
+    event.respondWith((async () => {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      const contentType = response.headers.get('content-type') || '';
+      const length = Number(response.headers.get('content-length') || 0);
+      // Cache public images only; never cache large video files or private uploads.
+      if (response.ok && contentType.startsWith('image/') && (!length || length <= 6 * 1024 * 1024)) {
+        const cache = await caches.open(MEDIA_CACHE);
+        await cache.put(request, response.clone());
+      }
+      return response;
+    })());
   }
 });
