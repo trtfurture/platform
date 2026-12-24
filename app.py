@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-12-3-visual-ad-studio'
+APP_RELEASE='ks-2026-12-24-release-12-4-1-compact-ad-studio'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -481,11 +481,11 @@ def migrate_schema(c):
   id INTEGER PRIMARY KEY AUTOINCREMENT, ad_id INTEGER NOT NULL, title TEXT DEFAULT '', subtitle TEXT DEFAULT '',
   image_path TEXT DEFAULT '', video_path TEXT DEFAULT '', target_url TEXT DEFAULT '',
   duration_seconds INTEGER NOT NULL DEFAULT 8, sort_order INTEGER NOT NULL DEFAULT 0,
-  transition TEXT NOT NULL DEFAULT 'fade', font_family TEXT NOT NULL DEFAULT 'modern', text_animation TEXT NOT NULL DEFAULT 'fade-up', layout_style TEXT NOT NULL DEFAULT 'cinematic', text_position TEXT NOT NULL DEFAULT 'left', text_color TEXT NOT NULL DEFAULT '#ffffff', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  transition TEXT NOT NULL DEFAULT 'fade', font_family TEXT NOT NULL DEFAULT 'modern', text_animation TEXT NOT NULL DEFAULT 'fade-up', layout_style TEXT NOT NULL DEFAULT 'cinematic', text_position TEXT NOT NULL DEFAULT 'left', text_color TEXT NOT NULL DEFAULT '#ffffff', title_size INTEGER NOT NULL DEFAULT 38, subtitle_size INTEGER NOT NULL DEFAULT 18, background_color TEXT NOT NULL DEFAULT '#10283f', text_delay INTEGER NOT NULL DEFAULT 0, title_x INTEGER NOT NULL DEFAULT 8, title_y INTEGER NOT NULL DEFAULT 38, subtitle_x INTEGER NOT NULL DEFAULT 8, subtitle_y INTEGER NOT NULL DEFAULT 57, qr_url TEXT NOT NULL DEFAULT '', qr_x INTEGER NOT NULL DEFAULT 88, qr_y INTEGER NOT NULL DEFAULT 82, media_fit TEXT NOT NULL DEFAULT 'cover', media_x INTEGER NOT NULL DEFAULT 50, media_y INTEGER NOT NULL DEFAULT 50, text_alignment TEXT NOT NULL DEFAULT 'left', cta_text TEXT NOT NULL DEFAULT 'Discover this school', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE)""")
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id)")
  # Visual creative controls are additive; existing adverts keep safe defaults.
- for col,definition in [('font_family',"TEXT NOT NULL DEFAULT 'modern'"),('text_animation',"TEXT NOT NULL DEFAULT 'fade-up'"),('layout_style',"TEXT NOT NULL DEFAULT 'cinematic'"),('text_position',"TEXT NOT NULL DEFAULT 'left'"),('text_color',"TEXT NOT NULL DEFAULT '#ffffff'")]:
+ for col,definition in [('font_family',"TEXT NOT NULL DEFAULT 'modern'"),('text_animation',"TEXT NOT NULL DEFAULT 'fade-up'"),('layout_style',"TEXT NOT NULL DEFAULT 'cinematic'"),('text_position',"TEXT NOT NULL DEFAULT 'left'"),('text_color',"TEXT NOT NULL DEFAULT '#ffffff'"),('title_size','INTEGER NOT NULL DEFAULT 38'),('subtitle_size','INTEGER NOT NULL DEFAULT 18'),('background_color',"TEXT NOT NULL DEFAULT '#10283f'"),('text_delay','INTEGER NOT NULL DEFAULT 0'),('title_x','INTEGER NOT NULL DEFAULT 8'),('title_y','INTEGER NOT NULL DEFAULT 38'),('subtitle_x','INTEGER NOT NULL DEFAULT 8'),('subtitle_y','INTEGER NOT NULL DEFAULT 57'),('qr_url',"TEXT NOT NULL DEFAULT ''"),('qr_x','INTEGER NOT NULL DEFAULT 88'),('qr_y','INTEGER NOT NULL DEFAULT 82'),('media_fit',"TEXT NOT NULL DEFAULT 'cover'"),('media_x','INTEGER NOT NULL DEFAULT 50'),('media_y','INTEGER NOT NULL DEFAULT 50'),('text_alignment',"TEXT NOT NULL DEFAULT 'left'"),('cta_text',"TEXT NOT NULL DEFAULT 'Discover this school'")]:
   cols=[r['name'] for r in c.execute('PRAGMA table_info(site_ad_scenes)')]
   if col not in cols: c.execute(f'ALTER TABLE site_ad_scenes ADD COLUMN {col} {definition}')
  # First-party house campaigns: fill only empty screen slots; never replace an existing advertiser.
@@ -1714,11 +1714,27 @@ def admin_ad_save():
  scene_layouts=request.form.getlist('scene_layout[]')
  scene_positions=request.form.getlist('scene_position[]')
  scene_colors=request.form.getlist('scene_color[]')
+ scene_title_sizes=request.form.getlist('scene_title_size[]')
+ scene_subtitle_sizes=request.form.getlist('scene_subtitle_size[]')
+ scene_backgrounds=request.form.getlist('scene_background[]')
+ scene_delays=request.form.getlist('scene_text_delay[]')
+ scene_title_x=request.form.getlist('scene_title_x[]')
+ scene_title_y=request.form.getlist('scene_title_y[]')
+ scene_subtitle_x=request.form.getlist('scene_subtitle_x[]')
+ scene_subtitle_y=request.form.getlist('scene_subtitle_y[]')
+ scene_qr_urls=request.form.getlist('scene_qr_url[]')
+ scene_qr_x=request.form.getlist('scene_qr_x[]')
+ scene_qr_y=request.form.getlist('scene_qr_y[]')
+ scene_fits=request.form.getlist('scene_media_fit[]')
+ scene_media_x=request.form.getlist('scene_media_x[]')
+ scene_media_y=request.form.getlist('scene_media_y[]')
+ scene_alignments=request.form.getlist('scene_alignment[]')
+ scene_ctas=request.form.getlist('scene_cta[]')
  scene_files=request.files.getlist('scene_media[]')
  # Accept the earlier single-media form during a rolling deployment.
  legacy_upload=request.files.get('media') or request.files.get('image')
  if not scene_ids:
-  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_files=[legacy_upload]
+  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_title_sizes=['38']; scene_subtitle_sizes=['18']; scene_backgrounds=['#10283f']; scene_delays=['0']; scene_title_x=['8']; scene_title_y=['38']; scene_subtitle_x=['8']; scene_subtitle_y=['57']; scene_qr_urls=['']; scene_qr_x=['88']; scene_qr_y=['82']; scene_fits=['cover']; scene_media_x=['50']; scene_media_y=['50']; scene_alignments=['left']; scene_ctas=['Discover this school']; scene_files=[legacy_upload]
  if not (1 <= len(scene_ids) <= 20):
   return error_page('Campaign scene limit','A campaign must contain between 1 and 20 scenes.')
  scene_payload=[]
@@ -1767,14 +1783,34 @@ def admin_ad_save():
    text_animation=(scene_animations[idx] if idx<len(scene_animations) else 'fade-up')
    if text_animation not in ('fade-up','fade','zoom','type','none'): text_animation='fade-up'
    layout_style=(scene_layouts[idx] if idx<len(scene_layouts) else 'cinematic')
-   if layout_style not in ('cinematic','clean','poster','minimal'): layout_style='cinematic'
+   if layout_style not in ('overlay','cinematic','clean','poster','minimal'): layout_style='cinematic'
    text_position=(scene_positions[idx] if idx<len(scene_positions) else 'left')
    if text_position not in ('left','center','right'): text_position='left'
    text_color=(scene_colors[idx] if idx<len(scene_colors) else '#ffffff')
    if not re.fullmatch(r'#[0-9a-fA-F]{6}',text_color): text_color='#ffffff'
+   background_color=(scene_backgrounds[idx] if idx<len(scene_backgrounds) else '#10283f')
+   if not re.fullmatch(r'#[0-9a-fA-F]{6}',background_color): background_color='#10283f'
+   def bounded_int(values, default, low, high):
+    try:return max(low,min(high,int(values[idx] if idx<len(values) else default)))
+    except (TypeError,ValueError):return default
+   title_size=bounded_int(scene_title_sizes,38,18,100)
+   subtitle_size=bounded_int(scene_subtitle_sizes,18,10,60)
+   text_delay=bounded_int(scene_delays,0,0,30)
+   title_x=bounded_int(scene_title_x,8,0,100); title_y=bounded_int(scene_title_y,38,0,100)
+   subtitle_x=bounded_int(scene_subtitle_x,8,0,100); subtitle_y=bounded_int(scene_subtitle_y,57,0,100)
+   qr_x=bounded_int(scene_qr_x,88,0,100); qr_y=bounded_int(scene_qr_y,82,0,100)
+   media_x=bounded_int(scene_media_x,50,0,100); media_y=bounded_int(scene_media_y,50,0,100)
+   text_alignment=(scene_alignments[idx] if idx<len(scene_alignments) else 'left')
+   if text_alignment not in ('left','center','right'):text_alignment='left'
+   raw_qr=safe(scene_qr_urls[idx] if idx<len(scene_qr_urls) else '',500)
+   qr_url=safe_url(raw_qr) if raw_qr else ''
+   if raw_qr and not qr_url:return error_page('Invalid QR destination','Use a complete https:// URL for the QR code, or leave it blank.')
+   media_fit=(scene_fits[idx] if idx<len(scene_fits) else 'cover')
+   if media_fit not in ('cover','contain'):media_fit='cover'
+   cta_text=safe(scene_ctas[idx] if idx<len(scene_ctas) else 'Discover this school',60) or 'Discover this school'
    if not image_path and not video_path:
     return error_page('Scene artwork required',f'Add an image or video to scene {idx+1}. Each scene needs its own visual.')
-   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition,'font_family':font_family,'text_animation':text_animation,'layout_style':layout_style,'text_position':text_position,'text_color':text_color})
+   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition,'font_family':font_family,'text_animation':text_animation,'layout_style':layout_style,'text_position':text_position,'text_color':text_color,'title_size':title_size,'subtitle_size':subtitle_size,'background_color':background_color,'text_delay':text_delay,'title_x':title_x,'title_y':title_y,'subtitle_x':subtitle_x,'subtitle_y':subtitle_y,'qr_url':qr_url,'qr_x':qr_x,'qr_y':qr_y,'media_fit':media_fit,'media_x':media_x,'media_y':media_y,'text_alignment':text_alignment,'cta_text':cta_text})
   if ad_id:
    before=dict(old)
    before['scenes']=[dict(x) for x in old_scenes.values()]
@@ -1788,11 +1824,11 @@ def admin_ad_save():
   for scene in scene_payload:
    values=(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],now())
    if scene['id']:
-    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,font_family=?,text_animation=?,layout_style=?,text_position=?,text_color=?,updated_at=? WHERE id=? AND ad_id=?',
-      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],now(),scene['id'],ad_id))
+    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,font_family=?,text_animation=?,layout_style=?,text_position=?,text_color=?,title_size=?,subtitle_size=?,background_color=?,text_delay=?,title_x=?,title_y=?,subtitle_x=?,subtitle_y=?,qr_url=?,qr_x=?,qr_y=?,media_fit=?,media_x=?,media_y=?,text_alignment=?,cta_text=?,updated_at=? WHERE id=? AND ad_id=?',
+      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],scene['title_size'],scene['subtitle_size'],scene['background_color'],scene['text_delay'],scene['title_x'],scene['title_y'],scene['subtitle_x'],scene['subtitle_y'],scene['qr_url'],scene['qr_x'],scene['qr_y'],scene['media_fit'],scene['media_x'],scene['media_y'],scene['text_alignment'],scene['cta_text'],now(),scene['id'],ad_id))
     retained.append(scene['id'])
    else:
-    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,font_family,text_animation,layout_style,text_position,text_color,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],now(),now()))
+    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,font_family,text_animation,layout_style,text_position,text_color,title_size,subtitle_size,background_color,text_delay,title_x,title_y,subtitle_x,subtitle_y,qr_url,qr_x,qr_y,media_fit,media_x,media_y,text_alignment,cta_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],scene['title_size'],scene['subtitle_size'],scene['background_color'],scene['text_delay'],scene['title_x'],scene['title_y'],scene['subtitle_x'],scene['subtitle_y'],scene['qr_url'],scene['qr_x'],scene['qr_y'],scene['media_fit'],scene['media_x'],scene['media_y'],scene['text_alignment'],scene['cta_text'],now(),now()))
     retained.append(cur.lastrowid)
   placeholders=','.join('?' for _ in retained)
   c.execute(f'DELETE FROM site_ad_scenes WHERE ad_id=? AND id NOT IN ({placeholders})',[ad_id,*retained])
@@ -1801,7 +1837,7 @@ def admin_ad_save():
   after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
   store_ad_version(c,ad_id,'updated' if old else 'created',before if old else None,after)
  audit('tv_ad_campaign_saved','advert',ad_id,title+' · '+placement+' · '+str(len(scene_payload))+' scenes')
- return redirect('/admin#advertising')
+ return redirect(f'/admin/ad-studio?tier={placement}&ad_id={ad_id}&saved=1')
 
 @app.post('/admin/ads/<int:ad_id>/delete')
 def admin_ad_delete(ad_id):
@@ -1813,7 +1849,7 @@ def admin_ad_delete(ad_id):
   store_ad_version(c,ad_id,'deleted',old,None)
   c.execute('DELETE FROM site_ads WHERE id=?',(ad_id,))
  audit('side_ad_deleted','advert',ad_id,'Advert removed from rotation; the edit history is retained')
- return redirect('/admin#advertising')
+ return redirect('/admin/ad-studio')
 
 @app.post('/admin/portal-pricing')
 def admin_portal_pricing_save():
@@ -1983,6 +2019,30 @@ def admin_dashboard():
   except OSError:pass
 
  ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup); return render_template('admin-dashboard.html',**ctx)
+@app.get('/admin/ad-studio')
+def admin_ad_studio():
+ r=admin_required()
+ if r:return r
+ with conn() as c:
+  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 ELSE 4 END,sort_order,id DESC").fetchall()]
+  for ad in site_ads:
+   ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
+   if not ad['scenes']:
+    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'fade-up','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}]
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Ad Studio | Kenya Schools',metaDescription='Create and manage Kenya Schools advertising campaigns.',siteAds=site_ads,adDatetime=ad_datetime_input,isAdStudio=True,startingTier=request.args.get('tier') if request.args.get('tier') in ('screen1','screen2','screen3') else 'screen1',startingAd=request.args.get('ad_id',''))
+ return render_template('admin-ad-studio.html',**ctx)
+
+@app.get('/ad-qr/<int:ad_id>/<int:scene_id>.png')
+def ad_scene_qr(ad_id,scene_id):
+ with conn() as c:
+  row=c.execute('SELECT qr_url FROM site_ad_scenes WHERE id=? AND ad_id=?',(scene_id,ad_id)).fetchone()
+ if not row or not row['qr_url']:abort(404)
+ image=qrcode.make(row['qr_url'],box_size=6,border=2)
+ bio=BytesIO(); image.save(bio,format='PNG'); bio.seek(0)
+ response=send_file(bio,mimetype='image/png',max_age=3600,download_name=f'kenya-schools-ad-{ad_id}-{scene_id}.png')
+ response.headers['Cache-Control']='public, max-age=3600'
+ return response
+
 def admin_action(sql,args,action,typ,rid,detail=''):
  r=admin_guard()
  if r:return r

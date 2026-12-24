@@ -1,0 +1,151 @@
+{% include 'partials/head.html' %}
+{% from 'partials/ad-campaign-editor.html' import scene_card %}
+<main class="ad-studio-page" data-ad-studio-root data-start-tier="{{ startingTier or 'screen1' }}" data-start-ad="{{ startingAd or '' }}">
+  <header class="ad-studio-topbar">
+    <a class="ad-studio-brand" href="/admin"><img src="/images/kenya-schools-profile.jpg" alt="Kenya Schools"><span><strong>KENYA SCHOOLS</strong><small>AD STUDIO</small></span></a>
+    <div class="ad-studio-heading"><strong>Creative workspace</strong><small>Design, preview and publish without leaving the canvas.</small></div>
+    <div class="ad-studio-top-actions"><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
+  </header>
+  <nav class="ad-studio-tierbar" aria-label="Advertising screen">
+    <button type="button" class="ad-tier-tab is-active tier-vvip" data-tier-tab="screen1"><span>01</span><strong>VVIP</strong><small>Premium screen</small></button>
+    <button type="button" class="ad-tier-tab tier-vip" data-tier-tab="screen2"><span>02</span><strong>VIP</strong><small>Featured screen</small></button>
+    <button type="button" class="ad-tier-tab tier-regular" data-tier-tab="screen3"><span>03</span><strong>REGULAR</strong><small>Standard screen</small></button>
+    <div class="ad-studio-tier-note">The three playlists remain independent. Switching tabs only changes the screen you are editing.</div>
+  </nav>
+
+  <div class="ad-studio-workspace">
+    <aside class="ad-studio-left-panel">
+      <div class="studio-panel-title"><span>01 / CAMPAIGNS</span><button type="button" data-new-campaign>＋ New</button></div>
+      <div class="ad-studio-campaign-list" data-campaign-list>
+        {% for ad in siteAds %}
+        <button type="button" class="ad-campaign-choice" data-campaign-select="{{ ad.id }}" data-campaign-tier="{{ ad.placement or 'screen1' }}">
+          <span class="ad-campaign-choice-thumb">{% if ad.video_path %}<span>▶</span>{% elif ad.image_path %}<img src="{{ ad.image_path }}" alt="" loading="lazy">{% else %}<span>KS</span>{% endif %}</span>
+          <span class="ad-campaign-choice-copy"><strong>{{ ad.title }}</strong><small>{{ ad.scenes|length }} scenes · {{ 'Live' if ad.active else 'Paused' }}</small></span>
+          <span class="ad-campaign-choice-state {{ 'is-live' if ad.active else '' }}"></span>
+        </button>
+        {% endfor %}
+        <div class="ad-studio-empty-list" data-no-campaigns hidden>No campaigns on this screen yet. Create one to begin.</div>
+      </div>
+      <div class="studio-panel-title studio-tools-title"><span>02 / CREATIVE TOOLS</span><small>Choose a tool</small></div>
+      <div class="ad-studio-tools">
+        <button type="button" data-tool="text" class="is-active"><span> T </span><b>Text</b></button>
+        <button type="button" data-tool="image"><span>▧</span><b>Image</b></button>
+        <button type="button" data-tool="video"><span>▶</span><b>Video</b></button>
+        <button type="button" data-tool="qr"><span>▦</span><b>Site QR</b></button>
+        <button type="button" data-tool="background"><span>◒</span><b>Background</b></button>
+        <button type="button" data-tool="typography"><span> Aa </span><b>Fonts</b></button>
+        <button type="button" data-tool="layout"><span>▤</span><b>Layout</b></button>
+        <button type="button" data-tool="animation"><span>✧</span><b>Animation</b></button>
+        <button type="button" data-tool="timing"><span>◷</span><b>Timing</b></button>
+        <button type="button" data-tool="layers"><span>▱</span><b>Layers</b></button>
+      </div>
+      <div class="ad-studio-left-foot"><span class="studio-live-dot"></span> Visual changes preview instantly</div>
+    </aside>
+
+    <section class="ad-studio-canvas-panel">
+      <div class="ad-studio-canvas-toolbar"><div><strong data-active-campaign-title>New VVIP campaign</strong><small data-active-scene-label>Scene 01 · 16:9 screen preview</small></div><div class="canvas-toolbar-actions"><button type="button" data-open-campaign-settings>Campaign</button><button type="button" data-canvas-fit>Fit</button><button type="button" data-canvas-fullscreen>⛶ Fullscreen</button></div></div>
+      <div class="ad-studio-stage-wrap">
+        <div class="ad-studio-stage ad-stage-layout-overlay" data-studio-stage aria-label="Advert canvas. Drag heading, subheading and QR code to position them.">
+          <div class="ad-stage-background" data-stage-background></div>
+          <img class="ad-stage-media" data-stage-layer="media" data-stage-image alt="Selected advert image" hidden>
+          <video class="ad-stage-media" data-stage-layer="media" data-stage-video muted playsinline controls hidden></video>
+          <div class="ad-stage-empty" data-stage-empty><span>KENYA SCHOOLS</span><strong>Your advert starts here</strong><small>Upload an image or video from the left panel.</small></div>
+          <span class="ad-stage-kicker" data-stage-kicker>KENYA SCHOOLS · SCHOOL SPOTLIGHT</span>
+          <h2 class="ad-stage-title" data-stage-title data-stage-layer="title" draggable="false">Your headline goes here</h2>
+          <p class="ad-stage-subtitle" data-stage-subtitle data-stage-layer="subtitle">Write a short supporting message to bring your advert to life.</p>
+          <span class="ad-stage-cta" data-stage-cta>Discover this school ↗</span>
+          <div class="ad-stage-qr" data-stage-qr data-stage-layer="qr" hidden><span>QR</span></div>
+          <div class="ad-stage-drag-tip">DRAG TEXT TO POSITION</div>
+        </div>
+      </div>
+      <div class="ad-studio-canvas-help"><span><i></i> Selected objects can be dragged directly on the canvas</span><span>Preview is a 16:9 approximation of the public screen</span></div>
+      <div class="ad-studio-timeline">
+        <div class="studio-timeline-head"><div><strong>SCENE TIMELINE</strong><small>Drag to reorder · Select a scene to edit</small></div><div class="studio-timeline-actions"><button type="button" class="studio-remove-scene" data-remove-scene>Remove selected</button><button type="button" data-add-scene>＋ Add scene</button></div></div>
+        <div class="studio-scene-track" data-studio-timeline></div>
+      </div>
+    </section>
+
+    <aside class="ad-studio-right-panel">
+      <div class="studio-inspector-head"><div><span>03 / INSPECTOR</span><strong data-inspector-title>Text properties</strong></div><span class="studio-selected-dot"></span></div>
+      <div class="studio-property-scroll">
+        <section class="studio-property-group" data-inspector-group="campaign">
+          <div class="studio-group-heading">Campaign details</div>
+          <label>Campaign name<input type="text" data-campaign-name maxlength="120" placeholder="2027 Admissions Campaign"></label>
+          <label>Destination URL<input type="url" data-campaign-url placeholder="https://kenyanschools.co.ke/..."></label>
+          <label class="studio-toggle-line"><span>Campaign enabled</span><input type="checkbox" data-campaign-active checked></label>
+          <label>Playlist order<input type="number" min="0" max="10000" data-campaign-order value="0"></label>
+          <label>Start date / time<input type="datetime-local" data-campaign-start></label>
+          <label>End date / time<input type="datetime-local" data-campaign-end></label>
+        </section>
+        <section class="studio-property-group is-current" data-inspector-group="text">
+          <div class="studio-group-heading">Text content & placement</div>
+          <label>Heading<input type="text" data-prop="title" maxlength="120" placeholder="Your headline"></label>
+          <label>Subheading<textarea data-prop="subtitle" rows="2" maxlength="180" placeholder="Supporting message"></textarea></label>
+          <label>Call-to-action label<input type="text" data-prop="cta" maxlength="60"></label>
+          <div class="studio-two-col"><label>Heading size <output data-output-title-size>38px</output><input type="range" min="18" max="100" value="38" data-prop="title_size"></label><label>Subheading size <output data-output-subtitle-size>18px</output><input type="range" min="10" max="60" value="18" data-prop="subtitle_size"></label></div>
+          <div class="studio-two-col"><label>Heading colour<input type="color" value="#ffffff" data-prop="color"></label><label>Font family<select data-prop="font"><option value="modern">Modern sans</option><option value="editorial">Editorial</option><option value="rounded">Rounded</option><option value="condensed">Condensed bold</option><option value="classic">Classic serif</option></select></label></div>
+          <label>Text alignment<select data-prop="alignment"><option value="left">Left aligned</option><option value="center">Centred</option><option value="right">Right aligned</option></select></label>
+          <p class="studio-hint">Click a text layer or drag it in the centre preview to position it.</p>
+        </section>
+        <section class="studio-property-group" data-inspector-group="media">
+          <div class="studio-group-heading">Image & video design</div>
+          <button type="button" class="studio-upload-button" data-pick-image>＋ Choose image</button>
+          <button type="button" class="studio-upload-button" data-pick-video>▶ Choose video</button>
+          <label>Image fit<select data-prop="fit"><option value="cover">Fill screen (cover)</option><option value="contain">Show full image (contain)</option></select></label>
+          <p class="studio-hint">Drag the image itself in the canvas to adjust its focal point.</p>
+          <p class="studio-hint">JPG, PNG, WebP up to 8 MB · MP4 or WebM up to 30 MB.</p>
+          <div class="studio-current-media-note" data-media-note>No media selected for this scene.</div>
+        </section>
+        <section class="studio-property-group" data-inspector-group="background">
+          <div class="studio-group-heading">Background & composition</div>
+          <label>Background colour<input type="color" value="#10283f" data-prop="background"></label>
+          <label>Composition<select data-prop="layout"><option value="overlay">Full-screen overlay</option><option value="cinematic">Cinematic split</option><option value="clean">Clean split</option><option value="poster">Bold poster</option><option value="minimal">Minimal</option></select></label>
+        </section>
+        <section class="studio-property-group" data-inspector-group="motion">
+          <div class="studio-group-heading">Animation & transitions</div>
+          <label>Text entrance<select data-prop="animation"><option value="fade-up">Fade up</option><option value="fade">Fade in</option><option value="zoom">Zoom in</option><option value="type">Type reveal</option><option value="none">No animation</option></select></label>
+          <label>Scene transition<select data-prop="transition"><option value="fade">Smooth fade</option><option value="cut">Clean cut</option><option value="slide">Slide</option></select></label>
+          <label>Text animation delay <output data-output-delay>0 sec</output><input type="range" min="0" max="15" value="0" data-prop="delay"></label>
+          <label>Scene duration <output data-output-duration>8 sec</output><input type="range" min="3" max="60" value="8" data-prop="duration"></label>
+        </section>
+        <section class="studio-property-group" data-inspector-group="qr">
+          <div class="studio-group-heading">Website QR code</div>
+          <label>QR destination URL<input type="url" data-prop="qr_url" placeholder="https://kenyanschools.co.ke"></label>
+          <p class="studio-hint">The QR code is generated by Kenya Schools and shown on the public advert. Drag it into position on the canvas.</p>
+        </section>
+        <section class="studio-property-group" data-inspector-group="layers">
+          <div class="studio-group-heading">Layers</div>
+          <button type="button" class="studio-layer-choice" data-select-layer="media">▧ Background media <span>Image / video</span></button>
+          <button type="button" class="studio-layer-choice" data-select-layer="title">↕ Heading <span>Text</span></button>
+          <button type="button" class="studio-layer-choice" data-select-layer="subtitle">↕ Subheading <span>Text</span></button>
+          <button type="button" class="studio-layer-choice" data-select-layer="qr">▦ QR code <span>Image</span></button>
+          <p class="studio-hint">Select a layer, then drag it directly in the canvas. Scene ordering is controlled in the timeline.</p>
+        </section>
+      </div>
+      <div class="studio-inspector-bottom"><span>Changes preview live</span><button type="button" data-studio-save>Save campaign</button></div>
+    </aside>
+  </div>
+
+  <input type="file" accept="image/jpeg,image/png,image/webp" data-studio-file-image hidden>
+  <input type="file" accept="video/mp4,video/webm" data-studio-file-video hidden>
+  <div class="ad-studio-models" aria-hidden="true">
+    {% for ad in siteAds %}
+    <form class="ad-studio-model-form" data-model-form data-tier="{{ ad.placement or 'screen1' }}" data-model-id="{{ ad.id }}" method="post" action="/admin/ads/save" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="{{ ad.id }}">
+      <input type="hidden" name="title" value="{{ ad.title }}"><input type="hidden" name="subtitle" value="{{ ad.subtitle }}"><input type="hidden" name="target_url" value="{{ ad.target_url }}"><input type="hidden" name="placement" value="{{ ad.placement or 'screen1' }}"><input type="hidden" name="sort_order" value="{{ ad.sort_order or 0 }}"><input type="hidden" name="active" value="{{ '1' if ad.active else '0' }}"><input type="hidden" name="starts_at" value="{{ adDatetime(ad.starts_at) }}"><input type="hidden" name="ends_at" value="{{ adDatetime(ad.ends_at) }}">
+      <div class="ad-scene-list" data-ad-scene-list>{% for scene in ad.scenes %}{{ scene_card(scene) }}{% endfor %}</div>
+      <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</template>
+    </form>
+    {% endfor %}
+    {% for tier in ['screen1','screen2','screen3'] %}
+    <form class="ad-studio-model-form" data-model-form data-tier="{{ tier }}" data-model-id="new-{{ tier }}" data-new-model method="post" action="/admin/ads/save" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="0"><input type="hidden" name="title" value=""><input type="hidden" name="subtitle" value=""><input type="hidden" name="target_url" value=""><input type="hidden" name="placement" value="{{ tier }}"><input type="hidden" name="sort_order" value="0"><input type="hidden" name="active" value="1"><input type="hidden" name="starts_at" value=""><input type="hidden" name="ends_at" value="">
+      <div class="ad-scene-list" data-ad-scene-list>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</div>
+      <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</template>
+    </form>
+    {% endfor %}
+  </div>
+  <div class="ad-studio-toast" data-studio-toast role="status" aria-live="polite"></div>
+</main>
+<script src="/js/ad-studio.js?v=ks-2026-12-24-release-12-4-1" defer></script>
+</body></html>
