@@ -58,6 +58,13 @@
     <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
   </section>
 
+  {% if photo_featured|length %}
+  <section class="container section photo-first-section">
+    <div class="section-heading"><div><div class="eyebrow">REAL CAMPUS PHOTOGRAPHS</div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
+    <div class="school-grid photo-first-grid">{% for school in photo_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div>
+  </section>
+  {% endif %}
+
   {% if manual_featured|length %}<section class="container section manual-featured-section"><div class="section-heading"><div><div class="eyebrow">FEATURED INSTITUTIONS</div><h2>Schools selected for you to discover.</h2><p>A curated selection of institutions across the directory.</p></div><a href="/schools" class="text-link">Explore all schools</a></div><div class="school-grid">{% for school in manual_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div></section>{% endif %}
 
 
