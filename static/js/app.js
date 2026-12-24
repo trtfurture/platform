@@ -64,16 +64,6 @@
       campaign.dataset.impressionSent = '1';
       fetch(endpoint, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).catch(() => {});
     };
-    const setProgress = (campaign, seconds) => {
-      const bar = campaign.querySelector('[data-ad-campaign-progress]');
-      if (!bar) return;
-      bar.style.transition = 'none';
-      bar.style.transform = 'scaleX(0)';
-      requestAnimationFrame(() => {
-        bar.style.transition = `transform ${Math.max(3, seconds)}s linear`;
-        bar.style.transform = 'scaleX(1)';
-      });
-    };
     const nextScene = () => {
       clearPlayback();
       const current = campaigns[campaignIndex];
@@ -106,14 +96,12 @@
         video.muted = true;
         video.playsInline = true;
         video.onended = nextScene;
-        video.onerror = () => { if (timer) window.clearTimeout(timer); setProgress(campaign, configuredSeconds); timer = window.setTimeout(nextScene, configuredSeconds * 1000); };
-        setProgress(campaign, configuredSeconds);
+        video.onerror = () => { if (timer) window.clearTimeout(timer); timer = window.setTimeout(nextScene, configuredSeconds * 1000); };
         const playing = video.play?.();
         if (playing && typeof playing.catch === 'function') {
           playing.catch(() => {
             if (activeVideo === video) {
               if (timer) window.clearTimeout(timer);
-              setProgress(campaign, configuredSeconds);
               timer = window.setTimeout(nextScene, configuredSeconds * 1000);
             }
           });
@@ -123,7 +111,6 @@
         // A safety timeout prevents one damaged/unfinished video from blocking the screen indefinitely.
         if (!timer) timer = window.setTimeout(() => { if (activeVideo === video) nextScene(); }, 180000);
       } else {
-        setProgress(campaign, configuredSeconds);
         timer = window.setTimeout(nextScene, configuredSeconds * 1000);
       }
     };
@@ -578,24 +565,8 @@
     }));
   }
 
-  // Directory-support forms save to the inbox; WhatsApp opens a prepared copy for the sender to send.
-  document.querySelectorAll('[data-whatsapp-support-form]').forEach((form) => {
-    form.addEventListener('submit', () => {
-      const raw = form.getAttribute('data-whatsapp-phone') || '';
-      let digits = raw.replace(/\D/g, '');
-      if (digits.startsWith('2540') && digits.length === 13) digits = '254' + digits.slice(4);
-      else if (digits.length === 10 && digits.startsWith('0')) digits = '254' + digits.slice(1);
-      else if (digits.length === 9 && /^[17]/.test(digits)) digits = '254' + digits;
-      else if (digits.startsWith('00')) digits = digits.slice(2);
-      if (digits.length < 10 || digits.length > 15) return;
-      const value = (name) => form.querySelector(`[name="${name}"]`)?.value?.trim() || '';
-      const message = ['Hello Kenya Schools team. I am contacting you through kenyanschools.co.ke.', `Name: ${value('name')}`, `Email: ${value('email')}`, `Phone: ${value('phone')}`, `Subject: ${value('subject')}`, `Message: ${value('message')}`].filter((line) => !line.endsWith(': ')).join('\n');
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
-    });
-  });
-
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-07', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-13', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
 
   // Admin inbox appearance: themes are local to this browser and do not alter site data.

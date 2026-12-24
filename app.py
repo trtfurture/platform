@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-12-4-1-compact-ad-studio'
+APP_RELEASE='ks-2026-12-24-release-13-admin-workspace-inbox'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -330,6 +330,7 @@ SCHEMA=r'''
     message_id INTEGER NOT NULL,
     sender_type TEXT NOT NULL CHECK(sender_type IN ('admin','visitor')),
     reply_text TEXT NOT NULL,
+    edited_at TEXT DEFAULT '',
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_message_thread_lookup ON message_thread_replies(message_type,message_id,created_at);
@@ -469,6 +470,22 @@ def migrate_schema(c):
  migration_timestamp=datetime.now(timezone.utc).isoformat()
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
+ # Admin inbox read markers are additive. Seed existing conversations as already
+ # seen so a deployment does not suddenly report historic messages as new.
+ c.execute("""CREATE TABLE IF NOT EXISTS admin_message_reads (
+  message_type TEXT NOT NULL, message_id INTEGER NOT NULL,
+  last_seen_reply_id INTEGER NOT NULL DEFAULT 0, last_seen_at TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(message_type,message_id))""")
+ reply_cols=[r['name'] for r in c.execute('PRAGMA table_info(message_thread_replies)')]
+ if 'edited_at' not in reply_cols:
+  c.execute("ALTER TABLE message_thread_replies ADD COLUMN edited_at TEXT DEFAULT ''")
+ reads_seeded=c.execute("SELECT value FROM site_settings WHERE key='admin_message_reads_seed_v1'").fetchone()
+ if not reads_seeded:
+  for kind,table in [('enquiry','enquiries'),('portal','portal_enquiries'),('contact','contact_messages')]:
+   for source in c.execute(f'SELECT id FROM {table}').fetchall():
+    last_visitor=c.execute("SELECT COALESCE(MAX(id),0) FROM message_thread_replies WHERE message_type=? AND message_id=? AND sender_type='visitor'",(kind,source['id'])).fetchone()[0]
+    c.execute('INSERT OR IGNORE INTO admin_message_reads(message_type,message_id,last_seen_reply_id,last_seen_at) VALUES(?,?,?,?)',(kind,source['id'],last_visitor,migration_timestamp))
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('admin_message_reads_seed_v1','done')")
  for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','placement',"TEXT NOT NULL DEFAULT ''"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
@@ -1553,6 +1570,82 @@ def public_conversation_reply(token):
  audit('visitor_replied_in_thread',access['message_type'],access['message_id'],'Visitor replied through private conversation link')
  return redirect('/conversation/'+token+'#conversation')
 
+def build_admin_inbox_threads(c, selected_type='', selected_id=0, mark_selected=False):
+ specs=[
+  ('enquiry',"SELECT e.id,e.name AS sender,e.email,e.phone,e.message,e.created_at,COALESCE(s.name,'Institution enquiry') AS subject FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id WHERE COALESCE(e.deleted_at,'')=''"),
+  ('portal',"SELECT id,contact_name AS sender,email,phone,message,created_at,institution AS subject FROM portal_enquiries WHERE COALESCE(deleted_at,'')=''"),
+  ('contact',"SELECT id,name AS sender,email,phone,message,created_at,COALESCE(NULLIF(subject,''),'Website message') AS subject FROM contact_messages WHERE COALESCE(deleted_at,'')=''")]
+ threads=[]
+ reply_map={}
+ for reply in c.execute('SELECT * FROM message_thread_replies ORDER BY id ASC').fetchall():
+  reply_map.setdefault(f"{reply['message_type']}:{reply['message_id']}",[]).append(dict(reply))
+ read_map={f"{row['message_type']}:{row['message_id']}":dict(row) for row in c.execute('SELECT * FROM admin_message_reads').fetchall()}
+ for kind,query in specs:
+  for raw in c.execute(query).fetchall():
+   item=dict(raw); key=f"{kind}:{item['id']}"; replies=reply_map.get(key,[])
+   visitor_ids=[int(reply['id']) for reply in replies if reply['sender_type']=='visitor']
+   last_visitor_id=max(visitor_ids,default=0)
+   read=read_map.get(key)
+   unread=(read is None) or last_visitor_id>int((read or {}).get('last_seen_reply_id') or 0)
+   latest_reply=replies[-1] if replies else None
+   item.update(message_type=kind,kind_label={'enquiry':'Institution enquiry','portal':'School portal request','contact':'Website message'}[kind],replies=replies,unread=unread,last_message=(latest_reply['reply_text'] if latest_reply else item['message']),latest_at=(latest_reply['created_at'] if latest_reply else item['created_at']),last_sender=(latest_reply['sender_type'] if latest_reply else 'visitor'),visitor_last_reply_id=last_visitor_id,notification_key=f"{key}:{last_visitor_id if last_visitor_id else 'initial'}",url=f"/admin/inbox?type={kind}&id={item['id']}")
+   threads.append(item)
+ threads.sort(key=lambda item:(item.get('latest_at') or '',item['id']),reverse=True)
+ if selected_type in ('enquiry','portal','contact') and not selected_id:
+  threads=[item for item in threads if item['message_type']==selected_type]
+ selected=None
+ if selected_type in ('enquiry','portal','contact') and selected_id:
+  selected=next((item for item in threads if item['message_type']==selected_type and item['id']==selected_id),None)
+ if selected is None and threads: selected=threads[0]
+ if selected and mark_selected:
+  c.execute("""INSERT INTO admin_message_reads(message_type,message_id,last_seen_reply_id,last_seen_at)
+   VALUES(?,?,?,?) ON CONFLICT(message_type,message_id) DO UPDATE SET
+   last_seen_reply_id=excluded.last_seen_reply_id,last_seen_at=excluded.last_seen_at""",
+   (selected['message_type'],selected['id'],selected['visitor_last_reply_id'],now()))
+  selected['unread']=False
+  selected_key=f"{selected['message_type']}:{selected['id']}"
+  # Update the corresponding list item as well; this page is now viewing it.
+  for item in threads:
+   if f"{item['message_type']}:{item['id']}"==selected_key:item['unread']=False
+ return threads,selected
+
+@app.get('/admin/notifications')
+def admin_notifications():
+ r=admin_required()
+ if r:return r
+ with conn() as c: threads,_selected=build_admin_inbox_threads(c)
+ unread=[item for item in threads if item['unread']]
+ payload={'count':len(unread),'items':[{'key':item['notification_key'],'type':item['message_type'],'id':item['id'],'name':item['sender'],'subject':item['subject'],'snippet':(item['last_message'] or '')[:180],'url':item['url'],'created_at':item['latest_at']} for item in unread[:12]]}
+ response=make_response(json.dumps(payload,ensure_ascii=False),200)
+ response.headers['Content-Type']='application/json; charset=utf-8'; response.headers['Cache-Control']='no-store, no-cache, must-revalidate, max-age=0'
+ return response
+
+@app.post('/admin/messages/reply/<int:reply_id>/edit')
+def admin_message_reply_edit(reply_id):
+ r=admin_guard()
+ if r:return r
+ text_value=safe(request.form.get('reply_text'),3000)
+ if len(text_value)<2:return error_page('Message too short','Enter a reply containing at least two characters.')
+ with conn() as c:
+  row=c.execute("SELECT message_type,message_id FROM message_thread_replies WHERE id=? AND sender_type='admin'",(reply_id,)).fetchone()
+  if not row:abort(404)
+  c.execute("UPDATE message_thread_replies SET reply_text=?,edited_at=? WHERE id=? AND sender_type='admin'",(text_value,now(),reply_id))
+ kind=row['message_type']; mid=row['message_id']
+ audit('inbox_admin_reply_edited',kind,mid,'Administrator edited a previously sent website reply')
+ return redirect(f'/admin/inbox?type={kind}&id={mid}')
+
+@app.post('/admin/messages/reply/<int:reply_id>/delete')
+def admin_message_reply_delete(reply_id):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  row=c.execute("SELECT message_type,message_id FROM message_thread_replies WHERE id=? AND sender_type='admin'",(reply_id,)).fetchone()
+  if not row:abort(404)
+  kind=row['message_type']; mid=row['message_id']
+  c.execute("DELETE FROM message_thread_replies WHERE id=? AND sender_type='admin'",(reply_id,))
+ audit('inbox_admin_reply_deleted',kind,mid,'Administrator deleted one of their own website replies')
+ return redirect(f'/admin/inbox?type={kind}&id={mid}')
+
 @app.post('/admin/messages/reply')
 def admin_message_reply():
  r=admin_guard()
@@ -1597,7 +1690,7 @@ def admin_message_reply():
   for destination in destinations:
    c.execute('INSERT INTO message_replies(message_type,message_id,channel,recipient,reply_text,created_at) VALUES(?,?,?,?,?,?)',(message_type,message_id,destination['channel'].lower(),destination['recipient'],reply_text,now()))
  audit('inbox_reply_multi_channel',message_type,message_id,'Website thread saved; external drafts prepared: '+(', '.join(item['channel'] for item in destinations) or 'none'))
- if not destinations:return redirect('/admin#'+('messages' if message_type=='contact' else 'inbox'))
+ if not destinations:return redirect(f'/admin/inbox?type={message_type}&id={message_id}')
  return render_template('admin-reply-dispatch.html',destinations=destinations,replyText=reply_text,metaTitle='Send Kenya Schools Reply',robots='noindex,nofollow')
 
 @app.post('/admin/messages/<message_type>/<int:message_id>/delete')
@@ -1611,7 +1704,7 @@ def admin_message_delete(message_type,message_id):
   cur=c.execute(f'UPDATE {table} SET deleted_at=? WHERE id=?',(now(),message_id))
   if not cur.rowcount:abort(404)
  audit('inbox_item_archived',message_type,message_id,'Soft-deleted from active inbox; retained in database')
- return redirect('/admin#'+('inbox' if message_type in ('enquiry','portal') else 'messages'))
+ return redirect('/admin/inbox')
 
 @app.post('/admin/messages/<message_type>/<int:message_id>/restore')
 def admin_message_restore(message_type,message_id):
@@ -1624,7 +1717,7 @@ def admin_message_restore(message_type,message_id):
   cur=c.execute(f"UPDATE {table} SET deleted_at='' WHERE id=?",(message_id,))
   if not cur.rowcount:abort(404)
  audit('inbox_item_restored',message_type,message_id,'Restored to active inbox')
- return redirect('/admin#'+('inbox' if message_type in ('enquiry','portal') else 'messages'))
+ return redirect('/admin/inbox')
 
 @app.post('/admin/messages/<message_type>/<int:message_id>/purge')
 def admin_message_purge(message_type,message_id):
@@ -1644,7 +1737,7 @@ def admin_message_purge(message_type,message_id):
    c.execute('UPDATE payment_records SET portal_enquiry_id=NULL WHERE portal_enquiry_id=?',(message_id,))
   c.execute(f'DELETE FROM {table} WHERE id=?',(message_id,))
  audit('inbox_item_permanently_deleted',message_type,message_id,'Permanently deleted from archived inbox by administrator')
- return redirect('/admin#archive')
+ return redirect('/admin/archive')
 
 @app.post('/admin/portal/<int:portal_id>/update')
 def admin_portal_update(portal_id):
@@ -1668,7 +1761,7 @@ def admin_portal_update(portal_id):
   if not cur.rowcount:abort(404)
   c.execute('INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES(?,?,?,?,?)',('portal',portal_id,'admin',f'Progress update: {PORTAL_STATUS[status]}. '+note,now()))
  audit('portal_progress_updated','portal',portal_id,PORTAL_STATUS[status])
- return redirect('/admin#inbox')
+ return redirect('/admin/inbox')
 
 @app.post('/admin/featured/reorder')
 def admin_featured_reorder():
@@ -1682,7 +1775,7 @@ def admin_featured_reorder():
   for position,school_id in enumerate(ids,1):
    c.execute("UPDATE schools SET manual_featured_rank=?,updated_at=? WHERE id=? AND status='published'",(position,now(),school_id))
  audit('featured_school_order_updated','school',None,f'{len(ids)} manual featured positions saved')
- return redirect('/admin#featured')
+ return redirect('/admin/featured')
 
 @app.post('/admin/ads/save')
 def admin_ad_save():
@@ -1882,7 +1975,7 @@ def admin_portal_pricing_save():
     c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(value)))
   c.execute("INSERT INTO site_settings(key,value) VALUES('portal_deposit_percent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(deposit_percent),))
  audit('portal_pricing_updated','settings',None,'Portal package pricing and '+str(deposit_percent)+'% initial deposit updated')
- return redirect('/admin#portal-pricing')
+ return redirect('/admin/portal-pricing')
 @app.post('/sponsored/<int:ad_id>/impression')
 @limiter.limit('180 per minute')
 def sponsored_ad_impression(ad_id):
@@ -1930,7 +2023,7 @@ def admin_login_post():
  session.clear()
  try: app.session_interface.regenerate(session)
  except Exception: pass
- session['admin']=True; session['adminUsername']=username; session['csrfToken']=secrets.token_hex(32); session.permanent=True; audit('admin_login','admin',None,username); return redirect('/admin')
+ session['admin']=True; session['adminUsername']=username; session['csrfToken']=secrets.token_hex(32); session.permanent=True; audit('admin_login','admin',None,username); return redirect('/admin/institutions')
 @app.post('/admin/logout')
 def admin_logout():
  r=admin_guard()
@@ -1955,10 +2048,13 @@ def admin_claim_review(claim_id):
  else:
   with conn() as c:c.execute("UPDATE school_claim_requests SET status='rejected',reviewed_at=? WHERE id=?",(now(),claim_id))
  audit('school_profile_claim_'+decision,'school_claim',claim_id,('Linked customer record and marked '+trust) if decision=='approved' else 'Claim request rejected')
- return redirect('/admin#claims')
+ return redirect('/admin/claims')
 
 @app.get('/admin')
-def admin_dashboard():
+@app.get('/admin/<section>')
+def admin_dashboard(section='overview'):
+ allowed_sections={'overview','institutions','claims','reviews','marketplace','inbox','archive','portal-pricing','featured','referrals','visitors','payments','settings','system'}
+ if section not in allowed_sections: abort(404)
  r=admin_required()
  if r:return r
  with conn() as c:
@@ -2018,7 +2114,16 @@ def admin_dashboard():
    database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
   except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup); return render_template('admin-dashboard.html',**ctx)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
+ if section=='inbox':
+  try: selected_id=int(request.args.get('id','0') or 0)
+  except (TypeError,ValueError): selected_id=0
+  selected_type=safe(request.args.get('type'),20)
+  with conn() as inbox_conn:
+   inbox_threads,selected_thread=build_admin_inbox_threads(inbox_conn,selected_type,selected_id,mark_selected=True)
+  ctx.update(inboxThreads=inbox_threads,selectedThread=selected_thread,inboxUnreadCount=sum(1 for item in inbox_threads if item['unread']))
+  return render_template('admin-inbox.html',**ctx)
+ return render_template('admin-dashboard.html',**ctx)
 @app.get('/admin/ad-studio')
 def admin_ad_studio():
  r=admin_required()
@@ -2086,7 +2191,7 @@ def school_edit(rid):
   c.execute('UPDATE schools SET name=:name,category=:category,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
    {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':media_updates.get('cover_path') or current['cover_path'],'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
  audit('institution_profile_edited','school',rid,name)
- return redirect('/admin#institutions')
+ return redirect('/admin/institutions')
 
 def sync_paid_promotion(c, school_id):
  school=c.execute('SELECT status FROM schools WHERE id=?',(school_id,)).fetchone()
@@ -2117,7 +2222,7 @@ def school_approve(rid):
   if not cur.rowcount:abort(404)
   sync_paid_promotion(c,rid)
  audit('school_approved','school',rid,'Published for 30 days; any paid promotion activated for its selected duration')
- return redirect('/admin#institutions')
+ return redirect('/admin/institutions')
 @app.post('/admin/schools/<int:rid>/renew')
 def school_renew(rid):
  t=now(); exp=(datetime.now(timezone.utc)+timedelta(days=30)).isoformat(); return admin_action("UPDATE schools SET status='published',expires_at=?,last_renewed_at=?,updated_at=? WHERE id=?",(exp,t,t,rid),'school_renewed','school',rid,'Renewed for 30 days')
@@ -2136,7 +2241,7 @@ def review_approve(rid):
   cur=c.execute("UPDATE institution_reviews SET status='approved',moderated_at=? WHERE id=?",(now(),rid))
   if cur.rowcount==0:abort(404)
  audit('institution_review_approved','review',rid,'Review approved for public display')
- return redirect('/admin#reviews')
+ return redirect('/admin/reviews')
 
 @app.post('/admin/reviews/<int:rid>/reject')
 def review_reject(rid):
@@ -2146,7 +2251,7 @@ def review_reject(rid):
   cur=c.execute("UPDATE institution_reviews SET status='rejected',moderated_at=? WHERE id=?",(now(),rid))
   if cur.rowcount==0:abort(404)
  audit('institution_review_rejected','review',rid,'Review rejected; not shown publicly')
- return redirect('/admin#reviews')
+ return redirect('/admin/reviews')
 
 @app.post('/admin/reviews/<int:rid>/restore')
 def review_restore(rid):
@@ -2156,7 +2261,7 @@ def review_restore(rid):
   cur=c.execute("UPDATE institution_reviews SET status='approved',moderated_at=? WHERE id=?",(now(),rid))
   if cur.rowcount==0:abort(404)
  audit('institution_review_restored','review',rid,'Review restored to public display by administrator')
- return redirect('/admin#reviews')
+ return redirect('/admin/reviews')
 
 @app.post('/admin/properties/<int:rid>/approve')
 def property_approve(rid):return admin_action("UPDATE properties SET status='published' WHERE id=?",(rid,),'property_approved','property',rid)
@@ -2187,7 +2292,7 @@ def admin_settings_save():
   for key in allowed:
    c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,safe(request.form.get(key),1500)))
  audit('site_settings_updated','settings',None,'Public contact and payment details updated')
- return redirect('/admin#settings')
+ return redirect('/admin/settings')
 
 @app.post('/admin/backup/json')
 def backup_json_download():
@@ -2381,7 +2486,7 @@ def admin_payment_update(rid):
  audit('payment_record_updated','payment',rid,status)
  if status=='paid' and payment['referral_id']:audit('referral_reward_qualified','referral',payment['referral_id'],'KES 1,000 platform-funded reward; seven-day clearance started')
  if status=='refunded' and payment['referral_id']:audit('referral_reward_reviewed','referral',payment['referral_id'],'Qualifying advert refunded; reward voided or flagged for reversal review')
- return redirect('/admin#referrals')
+ return redirect('/admin/referrals')
 
 @app.post('/admin/referrals/<int:rid>/advert-payment')
 def referral_advert_payment_create(rid):
@@ -2400,7 +2505,7 @@ def referral_advert_payment_create(rid):
   if existing:return error_page('Advert payment already exists','This referred institution already has an open or confirmed advert payment record. Update that record in the Payments section instead.')
   c.execute("INSERT INTO payment_records(account_id,school_id,referral_id,purpose,tier,duration_days,amount,status,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",(referral['owner_account_id'],referral['school_id'],rid,'Institution promotion',tier,days,str(amount),'awaiting_payment',f'{tier.upper()} · {days} days · KES {amount:,}. Confirm the exact payment reference before marking paid.',now()))
  audit('referral_advert_payment_created','referral',rid,f'{tier} advert payment record created for {referral["name"]}')
- return redirect('/admin#payments')
+ return redirect('/admin/payments')
 
 @app.post('/admin/referral-rewards/<int:rid>/pay')
 def referral_reward_pay(rid):
@@ -2416,7 +2521,7 @@ def referral_reward_pay(rid):
   if reward['status']!='payable':return error_page('Reward is not payable yet','Only rewards that have completed the seven-day clearance period can be paid.')
   c.execute("UPDATE referral_rewards SET status='paid',paid_at=?,payout_reference=? WHERE id=?",(now(),payout_ref,rid))
  audit('referral_reward_paid','referral_reward',rid,'KES 1,000 paid; reference '+payout_ref)
- return redirect('/admin#referrals')
+ return redirect('/admin/referrals')
 
 @app.post('/admin/referrers/<int:rid>/status')
 def referral_partner_status(rid):
@@ -2426,7 +2531,7 @@ def referral_partner_status(rid):
  if status not in ('active','paused'):return error_page('Invalid referral status','Choose active or paused.')
  with conn() as c:c.execute('UPDATE referral_partners SET status=? WHERE id=?',(status,rid))
  audit('referral_partner_status_changed','referrer',rid,status)
- return redirect('/admin#referrals')
+ return redirect('/admin/referrals')
 
 @app.post('/admin/errors/clear')
 def clear_errors():return admin_action('DELETE FROM admin_errors',(),'admin_error_log_cleared','admin',None)

@@ -304,22 +304,6 @@
     }));
   }
 
-  // Directory-support forms save to the inbox; WhatsApp opens a prepared copy for the sender to send.
-  document.querySelectorAll('[data-whatsapp-support-form]').forEach((form) => {
-    form.addEventListener('submit', () => {
-      const raw = form.getAttribute('data-whatsapp-phone') || '';
-      let digits = raw.replace(/\D/g, '');
-      if (digits.startsWith('2540') && digits.length === 13) digits = '254' + digits.slice(4);
-      else if (digits.length === 10 && digits.startsWith('0')) digits = '254' + digits.slice(1);
-      else if (digits.length === 9 && /^[17]/.test(digits)) digits = '254' + digits;
-      else if (digits.startsWith('00')) digits = digits.slice(2);
-      if (digits.length < 10 || digits.length > 15) return;
-      const value = (name) => form.querySelector(`[name="${name}"]`)?.value?.trim() || '';
-      const message = ['Hello Kenya Schools team. I am contacting you through kenyanschools.co.ke.', `Name: ${value('name')}`, `Email: ${value('email')}`, `Phone: ${value('phone')}`, `Subject: ${value('subject')}`, `Message: ${value('message')}`].filter((line) => !line.endsWith(': ')).join('\n');
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
-    });
-  });
-
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-07', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }

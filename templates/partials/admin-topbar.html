@@ -1,0 +1,25 @@
+<header class="admin-topbar admin-topbar-v13">
+  <a class="brand" href="/admin/institutions" aria-label="Kenya Schools administration">
+    <img class="brand-avatar" src="/images/kenya-schools-profile.jpg" alt="Kenya Schools">
+    <img class="kenya-flag" src="/images/kenya-flag.svg" alt="Kenya" width="28" height="19">
+    <span class="brand-copy"><strong>KENYA SCHOOLS</strong><small>WORKSPACE</small></span>
+  </a>
+  <div class="admin-actions admin-actions-v13">
+    <div class="admin-notification-root" data-admin-notifications>
+      <button class="admin-notification-button" type="button" data-notification-toggle aria-expanded="false" aria-label="Open notifications">
+        <span aria-hidden="true">♢</span><span>Notifications</span><b data-notification-count hidden>0</b>
+      </button>
+      <div class="admin-notification-panel" data-notification-panel hidden>
+        <div class="admin-notification-panel-head"><strong>New messages</strong><small data-notification-summary>Checking inbox…</small></div>
+        <div class="admin-notification-items" data-notification-items><p class="admin-notification-empty">No new messages.</p></div>
+        <div class="admin-notification-panel-foot">
+          <button type="button" data-enable-alerts>Enable app alerts</button>
+          <a href="/admin/inbox">Open inbox</a>
+        </div>
+      </div>
+    </div>
+    <a class="admin-public-link" href="/" target="_blank" rel="noopener">View website ↗</a>
+    <form action="/admin/logout" method="post"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-outline" type="submit">Sign out</button></form>
+  </div>
+</header>
+<script src="/js/admin-notifications.js?v=ks-2026-12-24-release-13" defer></script>

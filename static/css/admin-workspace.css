@@ -1,0 +1,27 @@
+
+/* Release 13: single-screen, independent admin workspaces */
+.admin-shell{min-height:100vh;background:#f4f7fb}.admin-layout{align-items:flex-start;gap:18px}.admin-sidebar{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;width:218px;flex:0 0 218px;padding:12px;border-radius:16px;background:#172b46;scrollbar-width:thin}.admin-sidebar a{display:flex;align-items:center;min-height:36px;padding:8px 10px;margin:2px 0;border-radius:9px;font-size:12px;line-height:1.2;color:#e9f1fa;text-decoration:none}.admin-sidebar a:hover,.admin-sidebar a:focus-visible{background:#2a4261}.admin-sidebar .admin-side-label{padding:13px 9px 5px;color:#9fb5cd;font-size:9px;font-weight:800;letter-spacing:.14em}.admin-sidebar .side-count{margin-left:auto}.admin-side-help{display:none}
+.admin-content{min-width:0;flex:1}.admin-content>.admin-welcome{padding:22px 24px;border-radius:16px}.admin-content>.admin-stats{margin:14px 0}.admin-content>.admin-panel{padding:22px;border-radius:16px;box-shadow:0 8px 30px rgba(25,47,76,.055)}
+body[data-admin-page="overview"] .admin-content>*:not(#overview):not(.admin-stats){display:none!important}
+body[data-admin-page="institutions"] .admin-content>*:not(#institutions){display:none!important}
+body[data-admin-page="claims"] .admin-content>*:not(#claims){display:none!important}
+body[data-admin-page="reviews"] .admin-content>*:not(#reviews){display:none!important}
+body[data-admin-page="marketplace"] .admin-content>*:not(#marketplace){display:none!important}
+body[data-admin-page="archive"] .admin-content>*:not(#archive){display:none!important}
+body[data-admin-page="portal-pricing"] .admin-content>*:not(#portal-pricing){display:none!important}
+body[data-admin-page="featured"] .admin-content>*:not(#featured){display:none!important}
+body[data-admin-page="visitors"] .admin-content>*:not(#visitors){display:none!important}
+body[data-admin-page="payments"] .admin-content>*:not(#payments){display:none!important}
+body[data-admin-page="referrals"] .admin-content>*:not(#referrals){display:none!important}
+body[data-admin-page="settings"] .admin-content>*:not(#settings){display:none!important}
+body[data-admin-page="system"] .admin-content>*:not(#system){display:none!important}
+body[data-admin-page="advertising"] .admin-content>*:not(#advertising){display:none!important}
+body[data-admin-page="inbox"] .admin-content{display:none!important}
+@media(max-width:900px){.admin-layout{display:block}.admin-sidebar{position:relative;top:auto;width:auto;max-height:unset;display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}.admin-sidebar .admin-side-label{width:100%;padding:7px}.admin-sidebar a{min-height:32px}.admin-content{width:100%}}
+
+.admin-actions .ks-notify-enable,.ks-notify-enable{border:1px solid #dce4ed;border-radius:8px;padding:7px 10px;background:#fff;color:#40546a;font-size:11px;cursor:pointer}.admin-actions [data-notification-count]{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:20px;background:#df5a60;color:#fff;font-size:10px}.ks-logout-link{border:0;background:transparent;color:#53667b;font:inherit;font-size:11px;cursor:pointer}.device-chat-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+
+.admin-content .admin-muted,.admin-content .admin-field-help,.admin-content .admin-legend,.admin-content .admin-panel-heading>div>p,.admin-content .admin-management>p,.admin-content .admin-side-help{display:none!important}.admin-content .admin-panel-heading{margin-bottom:14px}.admin-content .admin-panel-heading h2{font-size:21px;letter-spacing:-.03em}.admin-content .admin-table{font-size:12px}.admin-content .admin-table th{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#6d7e91}.admin-content .admin-stats>div{border-top:3px solid #318f86;border-radius:10px;box-shadow:0 6px 22px #1e3a590b}.admin-content .admin-stats>div:nth-child(3n+2){border-top-color:#e2ad4d}.admin-content .admin-stats>div:nth-child(3n){border-top-color:#5f8dc5}.admin-content label{font-size:12px}.admin-content input,.admin-content select,.admin-content textarea{font-size:13px}
+
+.ks-admin-toast{position:fixed;right:22px;bottom:22px;z-index:9999;max-width:340px;padding:13px 16px;border-radius:11px;background:#18364f;color:white;box-shadow:0 12px 35px #10283c40;font-size:12px;opacity:0;transform:translateY(12px);pointer-events:none;transition:.2s}.ks-admin-toast.show{opacity:1;transform:translateY(0)}

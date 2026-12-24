@@ -1,10 +1,10 @@
 {% include 'partials/head.html' %}
 {% from 'partials/ad-campaign-editor.html' import scene_card %}
-<main class="ad-studio-page" data-ad-studio-root data-start-tier="{{ startingTier or 'screen1' }}" data-start-ad="{{ startingAd or '' }}">
+<main class="ad-studio-page" data-admin-site data-notification-endpoint="/admin/notifications" data-ad-studio-root data-start-tier="{{ startingTier or 'screen1' }}" data-start-ad="{{ startingAd or '' }}">
   <header class="ad-studio-topbar">
     <a class="ad-studio-brand" href="/admin"><img src="/images/kenya-schools-profile.jpg" alt="Kenya Schools"><span><strong>KENYA SCHOOLS</strong><small>AD STUDIO</small></span></a>
     <div class="ad-studio-heading"><strong>Creative workspace</strong><small>Design, preview and publish without leaving the canvas.</small></div>
-    <div class="ad-studio-top-actions"><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
+    <div class="ad-studio-top-actions"><button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button><a class="ad-studio-top-link" href="/admin/inbox">Inbox <span data-notification-count hidden>0</span></a><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
   </header>
   <nav class="ad-studio-tierbar" aria-label="Advertising screen">
     <button type="button" class="ad-tier-tab is-active tier-vvip" data-tier-tab="screen1"><span>01</span><strong>VVIP</strong><small>Premium screen</small></button>
@@ -145,7 +145,7 @@
     </form>
     {% endfor %}
   </div>
-  <div class="ad-studio-toast" data-studio-toast role="status" aria-live="polite"></div>
+  <div class="ad-studio-toast" data-studio-toast role="status" aria-live="polite"></div><div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/ad-studio.js?v=ks-2026-12-24-release-12-4-1" defer></script>
+<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-13" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-24-release-13" defer></script>
 </body></html>
