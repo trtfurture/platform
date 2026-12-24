@@ -60,7 +60,7 @@
 
   {% if photo_featured|length %}
   <section class="container section photo-first-section">
-    <div class="section-heading"><div><div class="eyebrow">REAL CAMPUS PHOTOGRAPHS</div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
+    <div class="section-heading"><div><div class="eyebrow">OUR SCHOOLS</div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
     <div class="school-grid photo-first-grid">{% for school in photo_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div>
   </section>
   {% endif %}
