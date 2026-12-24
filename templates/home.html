@@ -1,6 +1,8 @@
 {% include 'partials/head.html' %}
 {% include 'partials/header.html' %}
-<main>
+<main class="home-page-main">
+  {% if sideAds.left %}<a class="home-ad-rail home-ad-left" href="/sponsored/{{ sideAds.left.id }}" target="_blank" rel="sponsored noopener" aria-label="Sponsored: {{ sideAds.left.title }}"><span>SPONSORED</span>{% if sideAds.left.image_path %}<img src="{{ sideAds.left.image_path }}" alt="{{ sideAds.left.title }}" loading="lazy">{% endif %}<strong>{{ sideAds.left.title }}</strong>{% if sideAds.left.subtitle %}<small>{{ sideAds.left.subtitle }}</small>{% endif %}<em>Explore</em></a>{% endif %}
+  {% if sideAds.right %}<a class="home-ad-rail home-ad-right" href="/sponsored/{{ sideAds.right.id }}" target="_blank" rel="sponsored noopener" aria-label="Sponsored: {{ sideAds.right.title }}"><span>SPONSORED</span>{% if sideAds.right.image_path %}<img src="{{ sideAds.right.image_path }}" alt="{{ sideAds.right.title }}" loading="lazy">{% endif %}<strong>{{ sideAds.right.title }}</strong>{% if sideAds.right.subtitle %}<small>{{ sideAds.right.subtitle }}</small>{% endif %}<em>Explore</em></a>{% endif %}
   <section class="hero-search">
     <div class="hero-scrim"></div>
     <div class="container hero-content">
@@ -20,6 +22,8 @@
 
 
 
+  {% if sideAds.left or sideAds.right %}<div class="home-mobile-sponsored container"><span>SPONSORED SCHOOLS</span><div>{% if sideAds.left %}<a href="/sponsored/{{ sideAds.left.id }}" target="_blank" rel="sponsored noopener">{% if sideAds.left.image_path %}<img src="{{ sideAds.left.image_path }}" alt="" loading="lazy">{% endif %}<strong>{{ sideAds.left.title }}</strong><small>Explore</small></a>{% endif %}{% if sideAds.right %}<a href="/sponsored/{{ sideAds.right.id }}" target="_blank" rel="sponsored noopener">{% if sideAds.right.image_path %}<img src="{{ sideAds.right.image_path }}" alt="" loading="lazy">{% endif %}<strong>{{ sideAds.right.title }}</strong><small>Explore</small></a>{% endif %}</div></div>{% endif %}
+
   <section class="container search-guide-strip" aria-label="How to search">
     <div><span class="guide-number">01</span><div><strong>Start with a name or course</strong><small>Type a school, subject, programme or town.</small></div></div>
     <div><span class="guide-number">02</span><div><strong>Narrow by county</strong><small>County is optional. Leave “Nationwide · all counties” selected to search everywhere.</small></div></div>
@@ -27,6 +31,8 @@
   </section>
 
   <section class="container map-discovery-strip"><div><div class="eyebrow">FIND BY LOCATION</div><h2>Explore schools across Kenya.</h2><p>Browse institution profiles by county, then use the school map to see locations with confirmed coordinates.</p></div><a class="button button-outline" href="/map">Open school map</a></section>
+
+  {% if manual_featured|length %}<section class="container section manual-featured-section"><div class="section-heading"><div><div class="eyebrow">FEATURED INSTITUTIONS</div><h2>Schools selected for you to discover.</h2><p>A curated selection of institutions across the directory.</p></div><a href="/schools" class="text-link">Explore all schools</a></div><div class="school-grid">{% for school in manual_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div></section>{% endif %}
 
   {% if photo_featured|length %}
   <section class="container section photo-first-section">

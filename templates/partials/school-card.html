@@ -19,5 +19,9 @@
     {% if school.cover_path %}<p class="school-description">{{ school.description or 'Explore the institution profile, location and contact details.' }}</p>{% endif %}
     {% if school.cover_path %}<div class="school-meta">{% if school.ownership %}<span>{{ school.ownership }}</span>{% endif %}{% if school.accommodation %}<span>{{ school.accommodation }}</span>{% endif %}{% if school.gender %}<span>{{ school.gender }}</span>{% endif %}</div>{% endif %}
     <a class="button button-outline card-action" href="/school/{{ school.slug }}">View profile</a>
+    <div class="school-card-tools">
+      <button class="mini-button" type="button" data-save-school data-school-slug="{{ school.slug }}" data-school-name="{{ school.name|e }}" data-school-location="{{ join_nonempty([school.town, school.county])|e }}" data-school-category="{{ school.category|e }}" data-school-levels="{{ school.levels|default('',true)|e }}" data-school-accommodation="{{ school.accommodation|default('',true)|e }}" data-school-ownership="{{ school.ownership|default('',true)|e }}" data-school-curriculum="{{ school.curriculum|default('',true)|e }}" data-school-image="{{ school.cover_path|default('',true)|e }}">Save</button>
+      <button class="mini-button" type="button" data-compare-school data-school-slug="{{ school.slug }}">Compare</button>
+    </div>
   </div>
 </article>

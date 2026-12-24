@@ -5,13 +5,17 @@
   <span class="whatsapp-float-arrow" aria-hidden="true">↗</span>
 </a>
 {% endif %}
+<div class="compare-selection-dock" id="compare-selection-dock" hidden aria-live="polite">
+  <div><strong><span id="compare-selection-count">0</span> schools selected</strong><small>Compare up to three institutions.</small></div>
+  <div><a class="button button-dark" id="compare-selection-link" href="/compare-schools">Compare</a><button class="mini-button" type="button" data-clear-compare>Clear</button></div>
+</div>
 <footer class="site-footer">
   <div class="container footer-top">
     <div class="footer-brand-block">
       <a class="brand brand-footer" href="/"><img class="brand-avatar" src="/images/kenya-schools-profile.jpg" alt="Kenya Schools"><img class="kenya-flag" src="/images/kenya-flag.svg" alt="Kenya" width="28" height="19"><span class="brand-copy"><strong>KENYA SCHOOLS</strong><small>FIND YOUR NEXT STEP</small></span></a>
       <p>Discover schools, colleges and universities. Compare options, explore campuses and connect directly with institutions.</p>
     </div>
-    <div><h4>Explore</h4><a href="/schools">All institutions</a><a href="/directory/school">Schools</a><a href="/shule-za-kenya">Shule za Kenya</a><a href="/directory/college">Colleges & TVET</a><a href="/directory/university">Universities</a></div>
+    <div><h4>Explore</h4><a href="/schools">All institutions</a><a href="/saved-schools">Saved schools</a><a href="/compare-schools">Compare schools</a><a href="/directory/school">Schools</a><a href="/shule-za-kenya">Shule za Kenya</a><a href="/directory/college">Colleges & TVET</a><a href="/directory/university">Universities</a></div>
     <div><h4>Contact</h4><a href="/contact">Send us a message</a>{% if publicSettings.get("contact_phone") %}<a href="tel:{{ publicSettings.get("contact_phone") }}">{{ publicSettings.get("contact_phone") }}</a>{% endif %}<a href="mailto:{{ publicSettings.get('contact_email') or 'tororinnovations@gmail.com' }}">{{ publicSettings.get('contact_email') or 'tororinnovations@gmail.com' }}</a>{% if publicSettings.get("whatsapp") %}<a href="https://wa.me/{{ publicSettings.get("whatsapp")|replace("+","")|replace(" ","") }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}</div><div><h4>For institutions</h4><a href="/advertise">Advertise with us</a><a href="/school-portal">Get a school portal</a><a href="/campus-living">Campus accommodation</a><a href="/invite-and-earn">Invite & earn KES 1,000</a><a href="/about">About KENYA SCHOOLS</a></div>
     <div class="footer-signature">
       <h4>Our signature</h4>
@@ -26,6 +30,6 @@
   </div>
 </footer>
 {% include 'partials/cookie-consent.html' %}
-<script src="/js/app.js" defer></script>
+<script src="/js/app.js?v=ks-2026-12-24-release-04" defer></script>
 </body>
 </html>

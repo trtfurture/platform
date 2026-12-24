@@ -1,21 +1,87 @@
-const CACHE_NAME = 'schools-shell-20261121-referrals-v1';
-const SHELL = ['/', '/css/site.css', '/js/app.js', '/manifest.webmanifest', '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg', '/offline.html'];
+const CACHE_VERSION = 'kenya-schools-pwa-20261224-v4';
+const SHELL_CACHE = `${CACHE_VERSION}-shell`;
+const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
+const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
+const SHELL = [
+  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-04', '/js/app.js?v=ks-2026-12-24-release-04', '/manifest.webmanifest?v=ks-2026-12-24-release-04', '/offline.html',
+  '/images/schools-icon-192.png', '/images/schools-icon-512.png',
+  '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg'
+];
+const PRIVATE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/uploads/private'];
+const NEVER_CACHE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/api', '/payment', '/checkout', '/sponsored'];
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => !key.startsWith(CACHE_VERSION)).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/uploads') || url.pathname.startsWith('/school/')) return;
-  if (url.pathname.startsWith('/schools') || url.pathname.startsWith('/directory') || url.pathname.startsWith('/api')) return;
-  event.respondWith(fetch(event.request).then((response) => {
-    if (response.ok && (url.pathname === '/' || url.pathname.startsWith('/css/') || url.pathname.startsWith('/js/') || url.pathname === '/manifest.webmanifest')) {
-      const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'CACHE_SCHOOL') return;
+  const port = event.ports?.[0];
+  const pageUrl = new URL(event.data.url || '/', self.location.origin);
+  if (pageUrl.origin !== self.location.origin || !pageUrl.pathname.startsWith('/school/')) {
+    port?.postMessage({ ok: false, message: 'Only public school profile pages can be saved.' });
+    return;
+  }
+  event.waitUntil((async () => {
+    try {
+      const pageResponse = await fetch(pageUrl.pathname, { credentials: 'omit' });
+      if (!pageResponse.ok) throw new Error('The school profile could not be downloaded. Check your connection and try again.');
+      const pageCache = await caches.open(PAGE_CACHE);
+      await pageCache.put(pageUrl.pathname, pageResponse.clone());
+      const mediaCache = await caches.open(MEDIA_CACHE);
+      const assets = [...new Set((event.data.assets || []).map((value) => new URL(value, self.location.origin)).filter((url) => url.origin === self.location.origin && url.pathname.startsWith('/uploads/') || url.origin === self.location.origin && url.pathname.startsWith('/images/')))].slice(0, 30);
+      await Promise.allSettled(assets.map(async (asset) => {
+        const response = await fetch(asset.href, { credentials: 'omit' });
+        if (response.ok) await mediaCache.put(asset.href, response);
+      }));
+      port?.postMessage({ ok: true, message: 'Saved for offline viewing on this device.' });
+    } catch (error) {
+      port?.postMessage({ ok: false, message: error.message || 'The profile could not be saved.' });
     }
-    return response;
-  }).catch(async () => (await caches.match(event.request)) || (await caches.match('/offline.html'))));
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (NEVER_CACHE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok && !NEVER_CACHE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
+          const cache = await caches.open(PAGE_CACHE);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch (_) {
+        const cached = await caches.match(request) || await caches.match(url.pathname) || await caches.match('/');
+        return cached || caches.match('/offline.html');
+      }
+    })());
+    return;
+  }
+
+  if (url.pathname.startsWith('/css/') || url.pathname.startsWith('/js/') || url.pathname.startsWith('/images/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      const cached = await cache.match(request) || await caches.match(request);
+      const network = fetch(request).then((response) => {
+        if (response.ok) cache.put(request, response.clone());
+        return response;
+      }).catch(() => null);
+      return cached || await network || new Response('', { status: 504 });
+    })());
+    return;
+  }
+
+  if (url.pathname.startsWith('/uploads/')) {
+    event.respondWith((async () => (await caches.match(request)) || fetch(request))());
+  }
 });

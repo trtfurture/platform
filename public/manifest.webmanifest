@@ -1,12 +1,23 @@
 {
-  "name": "Kenya Schools",
+  "id": "/",
+  "name": "Kenya Schools – Education Directory",
   "short_name": "Kenya Schools",
-  "description": "Explore schools, colleges, universities and campus living across Kenya.",
+  "description": "Discover schools, colleges and universities across Kenya. Save school profiles and revisit public pages offline.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
   "background_color": "#f6f8fb",
   "theme_color": "#17324d",
+  "categories": [
+    "education",
+    "utilities"
+  ],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/images/schools-icon-192.png",
@@ -19,6 +30,41 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Explore schools",
+      "short_name": "Explore",
+      "url": "/schools",
+      "icons": [
+        {
+          "src": "/images/schools-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "School portals",
+      "short_name": "Portals",
+      "url": "/school-portal",
+      "icons": [
+        {
+          "src": "/images/schools-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Saved schools",
+      "short_name": "Saved",
+      "url": "/saved-schools",
+      "icons": [
+        {
+          "src": "/images/schools-icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

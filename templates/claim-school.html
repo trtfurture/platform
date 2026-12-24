@@ -1,0 +1,19 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="claim-page container section">
+  <div class="claim-intro"><div class="eyebrow">INSTITUTION PROFILE VERIFICATION</div><h1>Claim {{ school.name }}</h1><p>Are you an authorised school owner, administrator or representative? Send a claim request and the Kenya Schools team will verify your connection before changing the profile.</p><div class="claim-school-summary"><strong>{{ school.name }}</strong><small>{{ join_nonempty([school.town,school.county]) or 'Kenya' }}</small></div></div>
+  <section class="claim-form-card">
+    {% if sent %}<div class="success-message">Your claim request has been received. The team will review the information and contact you using the details supplied. The public listing will not change until the claim is approved.</div>{% endif %}
+    <form method="post" action="/school/{{ school.slug }}/claim">
+      <label>Your full name *<input name="contact_name" required maxlength="120" autocomplete="name"></label>
+      <label>Your role at the institution *<select name="role" required><option value="">Choose your role</option><option>Owner / Director</option><option>Headteacher / Principal</option><option>School administrator</option><option>Admissions officer</option><option>Authorised representative</option></select></label>
+      <label>Phone / WhatsApp *<input name="phone" required maxlength="60" autocomplete="tel"></label>
+      <label>Official email<input name="email" type="email" maxlength="160" autocomplete="email" placeholder="Preferably an institutional email"></label>
+      <label>Website or public proof of association<input name="evidence_url" type="url" maxlength="500" placeholder="https://school.example"></label>
+      <label>How can we verify your connection?<textarea name="message" rows="4" maxlength="1500" placeholder="Tell us how you are authorised to manage this institution's profile."></textarea></label>
+      <button class="button button-dark" type="submit">Submit profile claim</button>
+      <small class="form-footnote">Submitting a claim does not grant access automatically. The team may contact the institution through its published channels before approval.</small>
+    </form>
+  </section>
+</main>
+{% include 'partials/footer.html' %}

@@ -17,6 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
+APP_RELEASE='ks-2026-12-24-release-04'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -26,6 +27,36 @@ PROMOTION_PRICES = {
  'vvip': {30: 6000, 60: 11000, 90: 15000},
 }
 PROMOTION_DURATIONS = (30, 60, 90)
+
+PORTAL_PACKAGES = {
+ 'basic': {'label':'Essential Website','description':'A professional school website with core information pages.'},
+ 'standard': {'label':'School Portal','description':'A fuller website with content management and admissions tools.'},
+ 'advanced': {'label':'Advanced School Portal','description':'A tailored platform with expanded parent, student and operational features.'},
+}
+PORTAL_FEATURES = [
+ ('admissions','Admissions and application forms'),
+ ('gallery','Photo and video gallery'),
+ ('staff','Staff and teacher directory'),
+ ('news','News, notices and events manager'),
+ ('downloads','Downloads and document centre'),
+ ('parent_login','Parent login area'),
+ ('student_login','Student login area'),
+ ('results','Results and academic records'),
+ ('fees','Fee statements and payment integration'),
+ ('sms_whatsapp','SMS / WhatsApp notifications'),
+ ('multi_campus','Multi-campus support'),
+ ('content_migration','Migration of existing website content'),
+]
+PORTAL_STATUS = {
+ 'new':'Request received', 'awaiting_quote':'Quotation being prepared', 'requirements':'Requirements reviewed', 'awaiting_payment':'Awaiting initial payment',
+ 'design':'Design and planning', 'development':'Development in progress', 'testing':'Client review and testing',
+ 'completed':'Completed and handed over', 'on_hold':'Temporarily on hold'
+}
+PORTAL_PRICE_KEYS = {
+ 'basic':'portal_base_basic','standard':'portal_base_standard','advanced':'portal_base_advanced',
+ **{key:'portal_feature_'+key for key,_label in PORTAL_FEATURES},
+ 'annual_hosting':'portal_annual_hosting'
+}
 def promotion_price(tier, duration_days):
  try: return PROMOTION_PRICES[tier][int(duration_days)]
  except (KeyError, TypeError, ValueError): return None
@@ -268,6 +299,61 @@ SCHEMA=r'''
     created_at TEXT NOT NULL
   );
 
+
+  CREATE TABLE IF NOT EXISTS message_thread_replies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_type TEXT NOT NULL CHECK(message_type IN ('enquiry','portal','contact')),
+    message_id INTEGER NOT NULL,
+    sender_type TEXT NOT NULL CHECK(sender_type IN ('admin','visitor')),
+    reply_text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_message_thread_lookup ON message_thread_replies(message_type,message_id,created_at);
+  CREATE TABLE IF NOT EXISTS message_access (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_type TEXT NOT NULL CHECK(message_type IN ('enquiry','portal','contact')),
+    message_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    UNIQUE(message_type,message_id)
+  );
+  CREATE TABLE IF NOT EXISTS site_ads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    subtitle TEXT DEFAULT '',
+    image_path TEXT DEFAULT '',
+    target_url TEXT NOT NULL,
+    slot TEXT NOT NULL CHECK(slot IN ('left','right')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    starts_at TEXT DEFAULT '',
+    ends_at TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS site_ad_clicks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_site_ad_clicks_ad ON site_ad_clicks(ad_id,created_at);
+  CREATE TABLE IF NOT EXISTS school_claim_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id INTEGER NOT NULL,
+    contact_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL,
+    email TEXT DEFAULT '',
+    evidence_url TEXT DEFAULT '',
+    message TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT DEFAULT '',
+    FOREIGN KEY(school_id) REFERENCES schools(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_school_claim_status ON school_claim_requests(status,created_at);
+
   CREATE TABLE IF NOT EXISTS institution_reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     school_id INTEGER NOT NULL,
@@ -323,9 +409,11 @@ SCHEMA=r'''
 with conn() as c:
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
- for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''")]:
+ for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
+ c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_portal_tracking ON portal_enquiries(tracking_code)")
  c.execute("""UPDATE payment_records
   SET amount=CASE tier
     WHEN 'vip' THEN CASE duration_days WHEN 30 THEN '3000' WHEN 60 THEN '5500' WHEN 90 THEN '7500' END
@@ -347,6 +435,57 @@ with conn() as c:
  c.execute("DELETE FROM admin_errors WHERE route='/' AND message LIKE '405 Method Not Allowed%'")
  c.executescript("CREATE INDEX IF NOT EXISTS idx_visitors_created ON visitor_events(created_at); CREATE INDEX IF NOT EXISTS idx_visitors_path ON visitor_events(path); CREATE INDEX IF NOT EXISTS idx_schools_status_category ON schools(status, category); CREATE INDEX IF NOT EXISTS idx_schools_county ON schools(county); CREATE INDEX IF NOT EXISTS idx_schools_promotions ON schools(promotion_tier, promotion_expires_at); CREATE INDEX IF NOT EXISTS idx_reviews_school_status ON institution_reviews(school_id,status,created_at); CREATE INDEX IF NOT EXISTS idx_referral_code ON referral_partners(code); CREATE INDEX IF NOT EXISTS idx_school_referrals_referrer ON school_referrals(referrer_id,status); CREATE INDEX IF NOT EXISTS idx_referral_rewards_status ON referral_rewards(status,available_at);")
 
+
+def portal_pricing():
+    with conn() as c:
+        stored={row['key']:row['value'] for row in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'portal_%'")}
+    result={}; configured=[]
+    for key,setting_key in PORTAL_PRICE_KEYS.items():
+        raw=stored.get(setting_key,'')
+        if setting_key in stored and str(raw).strip()!='': configured.append(key)
+        try: result[key]=max(0,int(float(raw or 0)))
+        except (TypeError,ValueError): result[key]=0
+    # A configured KES 0 is a deliberate free item; a blank setting means unknown.
+    result['_configured']=configured
+    return result
+
+def calculate_portal_quote(package, selected_features, pricing=None):
+    pricing=pricing or portal_pricing()
+    if package not in PORTAL_PACKAGES: raise ValueError('Choose a valid portal package.')
+    selected=[key for key,_label in PORTAL_FEATURES if key in set(selected_features or [])]
+    base=pricing.get(package,0)
+    add_ons=[{'key':key,'label':label,'amount':pricing.get(key,0)} for key,label in PORTAL_FEATURES if key in selected]
+    one_time=base+sum(item['amount'] for item in add_ons)
+    annual=pricing.get('annual_hosting',0)
+    configured=set(pricing.get('_configured',[]))
+    ready=package in configured and 'annual_hosting' in configured and all(item['key'] in configured for item in add_ons)
+    return {'package':package,'package_label':PORTAL_PACKAGES[package]['label'],'base_amount':base,'features':add_ons,'one_time_total':one_time,'annual_hosting':annual,'first_year_total':one_time+annual,'pricing_configured':ready,'unconfigured_items':[key for key in [package,'annual_hosting']+[item['key'] for item in add_ons] if key not in configured]}
+
+def issue_message_access(c, message_type, message_id):
+    token=secrets.token_urlsafe(32)
+    c.execute('INSERT INTO message_access(message_type,message_id,token_hash,created_at) VALUES(?,?,?,?)',(message_type,message_id,sha256(token.encode()).hexdigest(),now()))
+    return token
+
+def message_source(message_type, message_id):
+    specs={'enquiry':('enquiries','name','email','phone','message',''), 'portal':('portal_enquiries','contact_name','email','phone','message',''), 'contact':('contact_messages','name','email','phone','message','subject')}
+    if message_type not in specs: return None
+    table,name_col,email_col,phone_col,message_col,subject_col=specs[message_type]
+    with conn() as c:
+        row=c.execute(f'SELECT * FROM {table} WHERE id=?',(message_id,)).fetchone()
+    return dict(row) if row else None
+
+def normalise_whatsapp(value):
+    digits=re.sub(r'\D','',str(value or ''))
+    if digits.startswith('0') and len(digits)==10: digits='254'+digits[1:]
+    elif len(digits)==9: digits='254'+digits
+    elif digits.startswith('00'): digits=digits[2:]
+    return digits if 9 <= len(digits) <= 15 else ''
+
+def active_side_ads():
+    t=now()
+    with conn() as c:
+        rows=[dict(x) for x in c.execute("SELECT * FROM site_ads WHERE active=1 AND (starts_at='' OR starts_at<=?) AND (ends_at='' OR ends_at>=?) ORDER BY slot,sort_order,id DESC",(t,t)).fetchall()]
+    return {slot:next((row for row in rows if row['slot']==slot),None) for slot in ('left','right')}
 def now(): return datetime.now(timezone.utc).isoformat()
 def safe(v,n=5000): return str(v or '').strip()[:n]
 def slugify(v):
@@ -626,7 +765,7 @@ apply_real_photo_defaults()
 
 def active_schools(where='',params=()):
  t=now()
- with conn() as c:return [dict(x) for x in c.execute(f"SELECT *, CASE WHEN promotion_tier <> 'none' AND promotion_expires_at > ? THEN promotion_tier ELSE 'none' END AS active_promotion_tier, COALESCE((SELECT ROUND(AVG(r.rating),1) FROM institution_reviews r WHERE r.school_id=schools.id AND r.status='approved'),0) AS average_rating, (SELECT COUNT(*) FROM institution_reviews r WHERE r.school_id=schools.id AND r.status='approved') AS review_count FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) {where} ORDER BY CASE WHEN promotion_tier='vvip' AND promotion_expires_at>? THEN 0 WHEN promotion_tier='vip' AND promotion_expires_at>? THEN 1 ELSE 2 END, CASE WHEN cover_path IS NOT NULL AND TRIM(cover_path)<>'' THEN 0 ELSE 1 END, COALESCE(last_featured_at,'') ASC, name COLLATE NOCASE ASC",(t,t,*params,t,t)).fetchall()]
+ with conn() as c:return [dict(x) for x in c.execute(f"SELECT *, CASE WHEN promotion_tier <> 'none' AND promotion_expires_at > ? THEN promotion_tier ELSE 'none' END AS active_promotion_tier, COALESCE((SELECT ROUND(AVG(r.rating),1) FROM institution_reviews r WHERE r.school_id=schools.id AND r.status='approved'),0) AS average_rating, (SELECT COUNT(*) FROM institution_reviews r WHERE r.school_id=schools.id AND r.status='approved') AS review_count FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) {where} ORDER BY CASE WHEN manual_featured_rank>0 THEN 0 ELSE 1 END, CASE WHEN manual_featured_rank>0 THEN manual_featured_rank ELSE 999999 END, CASE WHEN promotion_tier='vvip' AND promotion_expires_at>? THEN 0 WHEN promotion_tier='vip' AND promotion_expires_at>? THEN 1 ELSE 2 END, CASE WHEN cover_path IS NOT NULL AND TRIM(cover_path)<>'' THEN 0 ELSE 1 END, COALESCE(last_featured_at,'') ASC, name COLLATE NOCASE ASC",(t,t,*params,t,t)).fetchall()]
 def feature_rotation(rows,limit=4):
  picked=rows[:limit]; stamp=datetime.now(timezone.utc)
  with conn() as c:
@@ -763,13 +902,16 @@ def security_headers(resp):
   resp.set_cookie('schools_visit',request._visit_cookie,max_age=31536000,httponly=True,samesite='Lax',secure=PROD)
  if request.cookies.get('schools_analytics') != '1' and request.cookies.get('schools_visit'):
   resp.delete_cookie('schools_visit',path='/')
+ if request.path.startswith(('/admin','/track-portal','/conversation')):
+  resp.headers['Cache-Control']='private, no-store, max-age=0'
+  resp.headers['Pragma']='no-cache'
  if PROD:resp.headers.setdefault('Strict-Transport-Security','max-age=31536000; includeSubDomains')
  return resp
 @app.get('/healthz')
 def health():
  try:
   with conn() as c:c.execute('SELECT 1')
-  return {'ok':True,'service':'kenya-schools-platform','time':now()}
+  return {'ok':True,'service':'kenya-schools-platform','release':APP_RELEASE,'time':now()}
  except Exception as e:return {'ok':False},503
 @app.get('/')
 def home():
@@ -779,10 +921,11 @@ def home():
  countyDirectory=[{'name':r['county'],'count':r['count'],'slug':slugify(r['county'])} for r in county_rows]
  # Real-photo profiles form the visual first phase; profiles without photos stay searchable as text entries.
  photo_rows=active_schools("AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")
- photo_featured=photo_rows[:6]
- text_featured=active_schools("AND (cover_path IS NULL OR TRIM(cover_path)='')")[:12]
+ manual_featured=active_schools('AND manual_featured_rank>0')[:8]
+ photo_featured=active_schools("AND manual_featured_rank=0 AND cover_path IS NOT NULL AND TRIM(cover_path)<>''")[:6]
+ text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='')")[:12]
  vvip=feature_rotation(active_schools("AND promotion_tier='vvip' AND promotion_expires_at>?",[now()]),3)
- return page('home',photo_featured=photo_featured,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory)
+ return page('home',manual_featured=manual_featured,photo_featured=photo_featured,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory,sideAds=active_side_ads())
 @app.get('/schools')
 def schools():
  fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100)]}
@@ -795,6 +938,22 @@ def schools():
  results=active_schools(('AND '+' AND '.join(cond)) if cond else '',vals)
  ctx={'schools':results,'filters':fields,'title':'Explore institutions','intro':'Search schools, colleges and universities across Kenya.','counties':COUNTIES}
  out=page('directory',**ctx); return out
+@app.get('/saved-schools')
+def saved_schools_page():
+ return page('saved-schools',metaTitle='Saved Schools | Kenya Schools',metaDescription='Return to the schools and institutions you have saved on this device.',robots='noindex,follow')
+
+@app.get('/compare-schools')
+def compare_schools_page():
+ raw=safe(request.args.get('schools'),500)
+ slugs=list(dict.fromkeys([slug for slug in raw.split(',') if re.fullmatch(r'[a-z0-9-]{1,100}',slug)]))[:3]
+ records=[]
+ if slugs:
+  placeholders=','.join('?' for _ in slugs)
+  found=active_schools(f'AND slug IN ({placeholders})',slugs)
+  by_slug={item['slug']:item for item in found}
+  records=[by_slug[slug] for slug in slugs if slug in by_slug]
+ return page('compare-schools',compareSchools=records,metaTitle='Compare Schools | Kenya Schools',metaDescription='Compare published school and institution profile information side by side.',robots='noindex,follow')
+
 @app.get('/directory/<category>')
 def directory(category):
  category=category if category in ('school','college','university') else 'school'; label={'school':'Schools','college':'Colleges & TVET institutions','university':'Universities'}[category]
@@ -875,6 +1034,28 @@ def school_map():
  schema={'@context':'https://schema.org','@type':'CollectionPage','name':'Map of Schools in Kenya','url':map_url,'description':'Explore Kenyan school and institution profiles by county, with exact campus pins shown separately from county reference locations.','mainEntity':{'@type':'ItemList','itemListElement':schema_items}}
  return page('map',includeLeaflet=True,mapSchools=points,mapSchoolProfiles=profiles,totalPinned=total,totalCountyAreas=len(county_points),filters={'county':county,'category':category,'q':query},counties=COUNTIES,metaTitle='Map of Schools in Kenya | School Locations by County',metaDescription='Explore schools across Kenya on an interactive map. See county-level school coverage and separately identified campus locations where exact coordinates have been submitted.',canonical=map_url,robots=robots,structured_data=schema)
 
+@app.get('/school/<slug>/claim')
+def school_claim_page(slug):
+ with conn() as c: row=c.execute("SELECT id,name,slug,county,town FROM schools WHERE slug=? AND status='published'",(slug,)).fetchone()
+ if not row:abort(404)
+ return page('claim-school',school=dict(row),sent=request.args.get('sent')=='1',metaTitle='Claim School Profile | Kenya Schools',robots='noindex,nofollow')
+
+@app.post('/school/<slug>/claim')
+@limiter.limit('5 per hour')
+def school_claim_submit(slug):
+ name=safe(request.form.get('contact_name'),120); role=safe(request.form.get('role'),100); phone=safe(request.form.get('phone'),60); email=safe(request.form.get('email'),160)
+ message=safe(request.form.get('message'),1500); evidence=safe_url(request.form.get('evidence_url'))
+ if not name or not role or not phone:return error_page('Complete your claim request','Enter your name, role at the institution and phone number.')
+ if not email and not message and not evidence:return error_page('Add a way to verify your request','Provide an official email address, a public evidence link or explain how the team can verify your connection to the institution.')
+ with conn() as c:
+  school=c.execute("SELECT id,name FROM schools WHERE slug=? AND status='published'",(slug,)).fetchone()
+  if not school:abort(404)
+  duplicate=c.execute("SELECT id FROM school_claim_requests WHERE school_id=? AND phone=? AND status='pending' LIMIT 1",(school['id'],phone)).fetchone()
+  if duplicate:return redirect('/school/'+slug+'/claim?sent=1')
+  cur=c.execute('INSERT INTO school_claim_requests(school_id,contact_name,role,phone,email,evidence_url,message,created_at) VALUES(?,?,?,?,?,?,?,?)',(school['id'],name,role,phone,email,evidence,message,now()))
+ audit('school_profile_claim_received','school_claim',cur.lastrowid,school['name']+' · '+name)
+ return redirect('/school/'+slug+'/claim?sent=1')
+
 @app.get('/school/<slug>')
 def school_profile(slug):
  t=now()
@@ -927,8 +1108,10 @@ def enquiry(slug):
  if not school:abort(404)
  name=safe(request.form.get('name'),120); msg=safe(request.form.get('message'),2000)
  if not name or len(msg)<10:return error_page('Please complete the enquiry','Enter your name and a message of at least 10 characters.')
- with conn() as c:c.execute('INSERT INTO enquiries(school_id,name,email,phone,message,created_at) VALUES(?,?,?,?,?,?)',(school['id'],name,safe(request.form.get('email'),160),safe(request.form.get('phone'),60),msg,now()))
- audit('parent_enquiry_received','school',school['id'],name); return redirect(f"/school/{slug}?enquiry=sent")
+ with conn() as c:
+  cur=c.execute('INSERT INTO enquiries(school_id,name,email,phone,message,created_at) VALUES(?,?,?,?,?,?)',(school['id'],name,safe(request.form.get('email'),160),safe(request.form.get('phone'),60),msg,now()))
+  token=issue_message_access(c,'enquiry',cur.lastrowid)
+ audit('parent_enquiry_received','school',school['id'],name); return redirect('/conversation/'+token)
 @app.post('/school/<slug>/review')
 @limiter.limit('3 per hour')
 def submit_review(slug):
@@ -1086,14 +1269,73 @@ def advertise_post():
  response.delete_cookie('schools_referral',path='/')
  return response
 @app.get('/school-portal')
-def portal():return page('portal',sent=request.args.get('sent')=='1')
+def portal():
+ pricing=portal_pricing()
+ return page('portal',sent=request.args.get('sent')=='1',portalPackages=PORTAL_PACKAGES,portalFeatures=PORTAL_FEATURES,portalPricing=pricing,metaTitle='School Website & Portal Development | Kenya Schools')
 @app.post('/school-portal')
 @limiter.limit('8 per hour')
 def portal_post():
  name=safe(request.form.get('contact_name'),120); inst=safe(request.form.get('institution'),160); phone=safe(request.form.get('phone'),60)
+ email=safe(request.form.get('email'),160)
  if not name or not inst or not phone:return error_page('Please complete the request','Enter your name, institution and phone number so we can follow up.')
- with conn() as c:c.execute('INSERT INTO portal_enquiries(contact_name,institution,phone,email,message,created_at) VALUES(?,?,?,?,?,?)',(name,inst,phone,safe(request.form.get('email'),160),safe(request.form.get('message'),1500),now()))
- audit('school_portal_enquiry_received','portal',None,inst); return redirect('/school-portal?sent=1')
+ package=safe(request.form.get('package'),20)
+ selected=request.form.getlist('features')
+ try: quote=calculate_portal_quote(package,selected,portal_pricing())
+ except ValueError as exc:return error_page('Choose a portal package',str(exc))
+ custom=safe(request.form.get('requirements'),2000)
+ brief=safe(request.form.get('message'),1500)
+ requirements={'package':package,'features':[item['key'] for item in quote['features']],'custom_requirements':custom,'message':brief}
+ tracking_code='KS-'+secrets.token_hex(4).upper()
+ access_token=secrets.token_urlsafe(32)
+ pricing_ready=bool(quote['pricing_configured'])
+ status='new' if pricing_ready else 'awaiting_quote'
+ amount=quote['first_year_total'] if pricing_ready else None
+ account_id=None
+ try: account_id=get_or_create_customer(name,phone,email)
+ except Exception: pass
+ with conn() as c:
+  cur=c.execute('INSERT INTO portal_enquiries(contact_name,institution,phone,email,message,created_at,tracking_code,access_token_hash,requirements_json,quote_breakdown_json,quote_total,portal_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+   (name,inst,phone, email,brief,now(),tracking_code,sha256(access_token.encode()).hexdigest(),json.dumps(requirements),json.dumps(quote),amount,status,now()))
+  portal_id=cur.lastrowid
+  if account_id:
+   c.execute('INSERT INTO payment_records(account_id,purpose,tier,duration_days,amount,status,notes,created_at,portal_enquiry_id) VALUES(?,?,?,?,?,?,?,?,?)',
+    (account_id,'School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',json.dumps(quote),now(),portal_id))
+  else:
+   c.execute('INSERT INTO payment_records(purpose,tier,duration_days,amount,status,notes,created_at,portal_enquiry_id) VALUES(?,?,?,?,?,?,?,?)',
+    ('School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',json.dumps(quote),now(),portal_id))
+ audit('school_portal_request_received','portal',portal_id,inst+' · '+tracking_code)
+ return redirect('/track-portal/'+tracking_code+'?key='+access_token)
+
+@app.get('/track-portal/<tracking_code>')
+def track_portal(tracking_code):
+ key=safe(request.args.get('key'),120)
+ if not key:return error_page('Tracking link required','Open the private tracking link sent when the portal request was submitted.',403)
+ digest=sha256(key.encode()).hexdigest()
+ with conn() as c:
+  row=c.execute('SELECT * FROM portal_enquiries WHERE tracking_code=? AND access_token_hash=?',(tracking_code,digest)).fetchone()
+  if not row:abort(404)
+  updates=[dict(x) for x in c.execute("SELECT * FROM message_thread_replies WHERE message_type='portal' AND message_id=? ORDER BY id ASC",(row['id'],)).fetchall()]
+ try: quote=json.loads(row['quote_breakdown_json'] or '{}')
+ except Exception: quote={}
+ try: reqs=json.loads(row['requirements_json'] or '{}')
+ except Exception: reqs={}
+ return page('track-portal',portalRequest=dict(row),trackingKey=key,portalQuote=quote,portalRequirements=reqs,portalUpdates=updates,portalStatuses=PORTAL_STATUS,metaTitle='Track Your School Portal | Kenya Schools',robots='noindex,nofollow')
+
+@app.post('/track-portal/<tracking_code>/reply')
+@limiter.limit('12 per hour')
+def track_portal_reply(tracking_code):
+ key=safe(request.form.get('key'),120); text_value=safe(request.form.get('reply_text'),2000)
+ if not key or len(text_value)<2:return error_page('Reply not ready','Enter a message before submitting.')
+ digest=sha256(key.encode()).hexdigest()
+ with conn() as c:
+  row=c.execute('SELECT id FROM portal_enquiries WHERE tracking_code=? AND access_token_hash=?',(tracking_code,digest)).fetchone()
+  if not row:abort(404)
+  c.execute("INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES('portal',?,'visitor',?,?)",(row['id'],text_value,now()))
+ audit('portal_client_update','portal',row['id'],'Client replied through private tracking page')
+ return redirect('/track-portal/'+tracking_code+'?key='+key+'#conversation')
+
+@app.get('/portal-demo')
+def portal_demo(): return page('portal-demo',metaTitle='Sample School Website & Portal | Kenya Schools',robots='noindex,nofollow')
 @app.get('/campus-living')
 def campus():
  with conn() as c:props=[dict(x) for x in c.execute("SELECT * FROM properties WHERE status='published' ORDER BY created_at DESC LIMIT 30").fetchall()]
@@ -1122,9 +1364,37 @@ def contact_post():
  if safe(request.form.get('website_confirm'),150):return redirect('/contact?sent=1')
  name=safe(request.form.get('name'),120); message=safe(request.form.get('message'),2500)
  if not name or len(message)<8:return error_page('Complete your message','Enter your name and a message of at least 8 characters.')
- with conn() as c:c.execute('INSERT INTO contact_messages(name,email,phone,subject,message,status,created_at) VALUES(?,?,?,?,?,?,?)',(name,safe(request.form.get('email'),160),safe(request.form.get('phone'),60),safe(request.form.get('subject'),160),message,'new',now()))
+ with conn() as c:
+  cur=c.execute('INSERT INTO contact_messages(name,email,phone,subject,message,status,created_at) VALUES(?,?,?,?,?,?,?)',(name,safe(request.form.get('email'),160),safe(request.form.get('phone'),60),safe(request.form.get('subject'),160),message,'new',now()))
+  token=issue_message_access(c,'contact',cur.lastrowid)
  audit('contact_message_received','contact',None,name)
- return redirect('/contact?sent=1')
+ return redirect('/conversation/'+token)
+
+@app.get('/conversation/<token>')
+def public_conversation(token):
+ digest=sha256(safe(token,160).encode()).hexdigest()
+ with conn() as c:
+  access=c.execute('SELECT message_type,message_id FROM message_access WHERE token_hash=?',(digest,)).fetchone()
+  if not access:abort(404)
+  kind=access['message_type']; mid=access['message_id']
+  tables={'enquiry':('enquiries','name','email','phone','message'),'portal':('portal_enquiries','contact_name','email','phone','message'),'contact':('contact_messages','name','email','phone','message')}
+  table,ncol,ecol,pcol,mcol=tables[kind]
+  source=c.execute(f'SELECT * FROM {table} WHERE id=?',(mid,)).fetchone()
+  if not source:abort(404)
+  thread=[dict(x) for x in c.execute('SELECT * FROM message_thread_replies WHERE message_type=? AND message_id=? ORDER BY id ASC',(kind,mid)).fetchall()]
+ return page('conversation',conversation=dict(source),conversationType=kind,conversationToken=token,conversationThread=thread,metaTitle='Your Kenya Schools Conversation',robots='noindex,nofollow')
+
+@app.post('/conversation/<token>/reply')
+@limiter.limit('12 per hour')
+def public_conversation_reply(token):
+ digest=sha256(safe(token,160).encode()).hexdigest(); reply=safe(request.form.get('reply_text'),2000)
+ if len(reply)<2:return error_page('Message too short','Enter a message before sending.')
+ with conn() as c:
+  access=c.execute('SELECT message_type,message_id FROM message_access WHERE token_hash=?',(digest,)).fetchone()
+  if not access:abort(404)
+  c.execute('INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES(?,?,?,?,?)',(access['message_type'],access['message_id'],'visitor',reply,now()))
+ audit('visitor_replied_in_thread',access['message_type'],access['message_id'],'Visitor replied through private conversation link')
+ return redirect('/conversation/'+token+'#conversation')
 
 @app.post('/admin/messages/reply')
 def admin_message_reply():
@@ -1135,31 +1405,179 @@ def admin_message_reply():
  try: message_id=int(request.form.get('message_id','0'))
  except (TypeError,ValueError): message_id=0
  reply_text=safe(request.form.get('reply_text'),3000)
- if message_type not in ('enquiry','portal','contact') or channel not in ('email','whatsapp') or message_id<1 or len(reply_text)<2:
+ if message_type not in ('enquiry','portal','contact') or channel not in ('email','whatsapp','website') or message_id<1 or len(reply_text)<2:
   return error_page('Reply not ready','Choose a valid reply channel and enter a message before continuing.')
  tables={'enquiry':('enquiries','name','email','phone','message'), 'portal':('portal_enquiries','contact_name','email','phone','message'), 'contact':('contact_messages','name','email','phone','message')}
  table,name_col,email_col,phone_col,message_col=tables[message_type]
  with conn() as c:
   row=c.execute(f'SELECT id,{name_col} AS sender,{email_col} AS email,{phone_col} AS phone,{message_col} AS original_message FROM {table} WHERE id=?',(message_id,)).fetchone()
   if not row: abort(404)
-  recipient=safe(row['email'] if channel=='email' else row['phone'],200)
-  if not recipient:
-   return error_page('No matching contact','This message does not contain an email address or phone number for the selected reply channel.')
-  c.execute('INSERT INTO message_replies(message_type,message_id,channel,recipient,reply_text,created_at) VALUES(?,?,?,?,?,?)',(message_type,message_id,channel,recipient,reply_text,now()))
- audit('inbox_reply_prepared',message_type,message_id,f'{channel} draft prepared for {recipient}')
+  recipient=''
+  if channel in ('email','whatsapp'):
+   recipient=safe(row['email'] if channel=='email' else row['phone'],200)
+   if not recipient:return error_page('No matching contact','This message does not contain an email address or phone number for the selected reply channel.')
+  # Every admin response is also written to the website thread. Email and WhatsApp
+  # are optional delivery hand-offs, so the customer can still read the response here.
+  duplicate=c.execute("SELECT id FROM message_thread_replies WHERE message_type=? AND message_id=? AND sender_type='admin' AND reply_text=? AND created_at>=? ORDER BY id DESC LIMIT 1",(message_type,message_id,reply_text,(datetime.now(timezone.utc)-timedelta(minutes=5)).isoformat())).fetchone()
+  if not duplicate:
+   c.execute('INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES(?,?,?,?,?)',(message_type,message_id,'admin',reply_text,now()))
+  if channel=='website':
+   audit_detail='Reply saved in the website conversation thread'
+  else:
+   c.execute('INSERT INTO message_replies(message_type,message_id,channel,recipient,reply_text,created_at) VALUES(?,?,?,?,?,?)',(message_type,message_id,channel,recipient,reply_text,now()))
+   audit_detail=f'{channel} draft prepared for {recipient}; same reply is also visible in the website conversation'
+ audit('inbox_reply_'+channel,message_type,message_id,audit_detail)
+ if channel=='website':return redirect('/admin#inbox')
  if channel=='email':
   subject='Re: Kenya Schools message'
-  if message_type=='contact':
-   subject='Re: '+safe(request.form.get('subject') or 'Your message to Kenya Schools',160)
+  if message_type=='contact':subject='Re: '+safe(request.form.get('subject') or 'Your message to Kenya Schools',160)
   destination='mailto:'+recipient+'?subject='+quote_plus(subject)+'&body='+quote_plus(reply_text)
  else:
-  digits=re.sub(r'\D','',recipient)
-  if digits.startswith('0') and len(digits)==10: digits='254'+digits[1:]
-  elif len(digits)==9: digits='254'+digits
-  if len(digits)<9:
-   return error_page('Invalid phone number','The saved phone number is not valid enough to open a WhatsApp reply.')
+  digits=normalise_whatsapp(recipient)
+  if not digits:return error_page('Invalid phone number','The saved phone number is not valid enough to open a WhatsApp reply.')
   destination='https://wa.me/'+digits+'?text='+quote_plus(reply_text)
  return redirect(destination)
+
+@app.post('/admin/messages/<message_type>/<int:message_id>/delete')
+def admin_message_delete(message_type,message_id):
+ r=admin_guard()
+ if r:return r
+ tables={'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}
+ if message_type not in tables:abort(404)
+ table=tables[message_type]
+ with conn() as c:
+  cur=c.execute(f'UPDATE {table} SET deleted_at=? WHERE id=?',(now(),message_id))
+  if not cur.rowcount:abort(404)
+ audit('inbox_item_archived',message_type,message_id,'Soft-deleted from active inbox; retained in database')
+ return redirect('/admin#'+('inbox' if message_type in ('enquiry','portal') else 'messages'))
+
+@app.post('/admin/messages/<message_type>/<int:message_id>/restore')
+def admin_message_restore(message_type,message_id):
+ r=admin_guard()
+ if r:return r
+ tables={'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}
+ if message_type not in tables:abort(404)
+ table=tables[message_type]
+ with conn() as c:
+  cur=c.execute(f"UPDATE {table} SET deleted_at='' WHERE id=?",(message_id,))
+  if not cur.rowcount:abort(404)
+ audit('inbox_item_restored',message_type,message_id,'Restored to active inbox')
+ return redirect('/admin#'+('inbox' if message_type in ('enquiry','portal') else 'messages'))
+
+@app.post('/admin/messages/<message_type>/<int:message_id>/purge')
+def admin_message_purge(message_type,message_id):
+ r=admin_guard()
+ if r:return r
+ tables={'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}
+ if message_type not in tables:abort(404)
+ table=tables[message_type]
+ with conn() as c:
+  row=c.execute(f"SELECT id FROM {table} WHERE id=? AND COALESCE(deleted_at,'')<>''",(message_id,)).fetchone()
+  if not row:abort(404)
+  c.execute('DELETE FROM message_thread_replies WHERE message_type=? AND message_id=?',(message_type,message_id))
+  c.execute('DELETE FROM message_replies WHERE message_type=? AND message_id=?',(message_type,message_id))
+  c.execute('DELETE FROM message_access WHERE message_type=? AND message_id=?',(message_type,message_id))
+  if message_type=='portal':
+   # Keep financial records for audit/accounting even when the conversation is purged.
+   c.execute('UPDATE payment_records SET portal_enquiry_id=NULL WHERE portal_enquiry_id=?',(message_id,))
+  c.execute(f'DELETE FROM {table} WHERE id=?',(message_id,))
+ audit('inbox_item_permanently_deleted',message_type,message_id,'Permanently deleted from archived inbox by administrator')
+ return redirect('/admin#archive')
+
+@app.post('/admin/portal/<int:portal_id>/update')
+def admin_portal_update(portal_id):
+ r=admin_guard()
+ if r:return r
+ status=safe(request.form.get('portal_status'),30)
+ if status not in PORTAL_STATUS:return error_page('Invalid portal stage','Choose a valid development stage.')
+ note=safe(request.form.get('progress_note'),1200)
+ portal_url=safe_url(request.form.get('portal_url'))
+ if status=='completed' and not portal_url:return error_page('Portal link required','Add the final portal URL before marking the project completed.')
+ with conn() as c:
+  cur=c.execute('UPDATE portal_enquiries SET portal_status=?,progress_note=?,portal_url=?,updated_at=? WHERE id=?',(status,note,portal_url,now(),portal_id))
+  if not cur.rowcount:abort(404)
+  c.execute('INSERT INTO message_thread_replies(message_type,message_id,sender_type,reply_text,created_at) VALUES(?,?,?,?,?)',('portal',portal_id,'admin',f'Progress update: {PORTAL_STATUS[status]}. '+note,now()))
+ audit('portal_progress_updated','portal',portal_id,PORTAL_STATUS[status])
+ return redirect('/admin#inbox')
+
+@app.post('/admin/featured/reorder')
+def admin_featured_reorder():
+ r=admin_guard()
+ if r:return r
+ try: ids=json.loads(request.form.get('ordered_ids','[]'))
+ except Exception: ids=[]
+ ids=[int(x) for x in ids if str(x).isdigit()][:100]
+ with conn() as c:
+  c.execute('UPDATE schools SET manual_featured_rank=0')
+  for position,school_id in enumerate(ids,1):
+   c.execute("UPDATE schools SET manual_featured_rank=?,updated_at=? WHERE id=? AND status='published'",(position,now(),school_id))
+ audit('featured_school_order_updated','school',None,f'{len(ids)} manual featured positions saved')
+ return redirect('/admin#featured')
+
+@app.post('/admin/ads/save')
+def admin_ad_save():
+ r=admin_guard()
+ if r:return r
+ title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); slot=safe(request.form.get('slot'),10)
+ if not title or not target or slot not in ('left','right'):return error_page('Complete the advert','Enter a title, valid destination URL and screen position.')
+ image_path=''; uploaded=request.files.get('image')
+ if uploaded and uploaded.filename:
+  ext=Path(secure_filename(uploaded.filename)).suffix.lower(); allowed={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
+  uploaded.seek(0,2); size=uploaded.tell(); uploaded.seek(0)
+  if uploaded.mimetype not in allowed or ext not in allowed[uploaded.mimetype] or size>8*1024*1024:return error_page('Invalid advert image','Use a JPG, PNG or WebP image up to 8MB.')
+  filename=f'ad-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); image_path='/uploads/'+filename
+ try: ad_id=int(request.form.get('ad_id','0'))
+ except (TypeError,ValueError): ad_id=0
+ active=1 if request.form.get('active')=='1' else 0
+ with conn() as c:
+  if ad_id:
+   old=c.execute('SELECT image_path FROM site_ads WHERE id=?',(ad_id,)).fetchone()
+   if not old:abort(404)
+   c.execute('UPDATE site_ads SET title=?,subtitle=?,image_path=?,target_url=?,slot=?,active=?,updated_at=? WHERE id=?',(title,subtitle,image_path or old['image_path'],target,slot,active,now(),ad_id))
+  else:c.execute('INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',(title,subtitle,image_path,target,slot,active,now(),now()))
+ audit('side_ad_saved','advert',ad_id or None,title+' · '+slot)
+ return redirect('/admin#advertising')
+
+@app.post('/admin/ads/<int:ad_id>/delete')
+def admin_ad_delete(ad_id):
+ return admin_action('DELETE FROM site_ads WHERE id=?',(ad_id,),'side_ad_deleted','advert',ad_id,'Side advert deleted')
+
+@app.post('/admin/portal-pricing')
+def admin_portal_pricing_save():
+ r=admin_guard()
+ if r:return r
+ # Validate every field before writing any of them, so one bad value cannot
+ # leave the pricing table partially updated.
+ parsed={}
+ for key in PORTAL_PRICE_KEYS.values():
+  raw=safe(request.form.get(key),40)
+  if raw=='':
+   parsed[key]=None
+   continue
+  try:
+   numeric=float(raw)
+   if not numeric.is_integer(): raise ValueError
+   parsed[key]=max(0,min(100000000,int(numeric)))
+  except (TypeError,ValueError):
+   return error_page('Invalid portal price','Enter a whole-number KES amount, use 0 for a free item, or leave the field blank to mark it not configured.')
+ with conn() as c:
+  for key,value in parsed.items():
+   if value is None:
+    c.execute('DELETE FROM site_settings WHERE key=?',(key,))
+   else:
+    c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(value)))
+ audit('portal_pricing_updated','settings',None,'Portal package and feature pricing updated')
+ return redirect('/admin#portal-pricing')
+@app.get('/sponsored/<int:ad_id>')
+def sponsored_ad_click(ad_id):
+ t=now()
+ with conn() as c:
+  ad=c.execute("SELECT id,target_url FROM site_ads WHERE id=? AND active=1 AND (starts_at='' OR starts_at<=?) AND (ends_at='' OR ends_at>=?)",(ad_id,t,t)).fetchone()
+  if not ad:abort(404)
+  c.execute('INSERT INTO site_ad_clicks(ad_id,created_at) VALUES(?,?)',(ad_id,t))
+ destination=safe_url(ad['target_url'])
+ return redirect(destination or '/',code=302)
+
 @app.get('/privacy')
 def privacy():return page('privacy')
 @app.get('/admin/login')
@@ -1182,6 +1600,27 @@ def admin_logout():
  r=admin_guard()
  if r:return r
  session.clear(); return redirect('/admin/login')
+@app.post('/admin/claims/<int:claim_id>/review')
+def admin_claim_review(claim_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20)
+ if decision not in ('approved','rejected'):return error_page('Choose a decision','Select approve or reject for this school profile claim.')
+ with conn() as c: claim=c.execute('SELECT * FROM school_claim_requests WHERE id=?',(claim_id,)).fetchone()
+ if not claim:abort(404)
+ trust=safe(request.form.get('trust_status'),20)
+ if trust not in ('recognised','official'):trust='recognised'
+ account_id=None
+ if decision=='approved':
+  account_id=get_or_create_customer(claim['contact_name'],claim['phone'],claim['email'])
+  with conn() as c:
+   c.execute("UPDATE schools SET owner_account_id=?,trust_status=?,updated_at=? WHERE id=?",(account_id,trust,now(),claim['school_id']))
+   c.execute("UPDATE school_claim_requests SET status='approved',reviewed_at=? WHERE id=?",(now(),claim_id))
+ else:
+  with conn() as c:c.execute("UPDATE school_claim_requests SET status='rejected',reviewed_at=? WHERE id=?",(now(),claim_id))
+ audit('school_profile_claim_'+decision,'school_claim',claim_id,('Linked customer record and marked '+trust) if decision=='approved' else 'Claim request rejected')
+ return redirect('/admin#claims')
+
 @app.get('/admin')
 def admin_dashboard():
  r=admin_required()
@@ -1190,13 +1629,23 @@ def admin_dashboard():
   schools=[dict(x) for x in c.execute("SELECT * FROM schools ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'expired' THEN 1 ELSE 2 END,created_at DESC LIMIT 100").fetchall()]
   props=[dict(x) for x in c.execute("SELECT * FROM properties ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 30").fetchall()]
   errors=[dict(x) for x in c.execute('SELECT * FROM admin_errors ORDER BY id DESC LIMIT 12').fetchall()]
-  enquiries=[dict(x) for x in c.execute('SELECT e.*,s.name AS school_name FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id ORDER BY e.id DESC').fetchall()]
-  portals=[dict(x) for x in c.execute('SELECT * FROM portal_enquiries ORDER BY id DESC').fetchall()]
-  messages=[dict(x) for x in c.execute('SELECT * FROM contact_messages ORDER BY id DESC').fetchall()]
+  enquiries=[dict(x) for x in c.execute("SELECT e.*,s.name AS school_name FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id WHERE COALESCE(e.deleted_at,'')='' ORDER BY e.id DESC").fetchall()]
+  portals=[dict(x) for x in c.execute("SELECT * FROM portal_enquiries WHERE COALESCE(deleted_at,'')='' ORDER BY id DESC").fetchall()]
+  messages=[dict(x) for x in c.execute("SELECT * FROM contact_messages WHERE COALESCE(deleted_at,'')='' ORDER BY id DESC").fetchall()]
+  archived_enquiries=[dict(x) for x in c.execute("SELECT e.*,s.name AS school_name FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id WHERE COALESCE(e.deleted_at,'')<>'' ORDER BY e.id DESC LIMIT 100").fetchall()]
+  archived_portals=[dict(x) for x in c.execute("SELECT * FROM portal_enquiries WHERE COALESCE(deleted_at,'')<>'' ORDER BY id DESC LIMIT 100").fetchall()]
+  archived_messages=[dict(x) for x in c.execute("SELECT * FROM contact_messages WHERE COALESCE(deleted_at,'')<>'' ORDER BY id DESC LIMIT 100").fetchall()]
   message_replies={}
   for reply in c.execute('SELECT * FROM message_replies ORDER BY id DESC LIMIT 500').fetchall():
    key=f"{reply['message_type']}:{reply['message_id']}"
    message_replies.setdefault(key,[]).append(dict(reply))
+  message_thread_replies={}
+  for reply in c.execute('SELECT * FROM message_thread_replies ORDER BY id DESC LIMIT 1000').fetchall():
+   key=f"{reply['message_type']}:{reply['message_id']}"
+   message_thread_replies.setdefault(key,[]).append(dict(reply))
+  site_ads=[dict(x) for x in c.execute('SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks FROM site_ads a ORDER BY slot,sort_order,id DESC').fetchall()]
+  featured_schools=[dict(x) for x in c.execute("SELECT id,name,county,slug,manual_featured_rank FROM schools WHERE status='published' ORDER BY CASE WHEN manual_featured_rank>0 THEN 0 ELSE 1 END,manual_featured_rank,name COLLATE NOCASE LIMIT 80").fetchall()]
+  school_claims=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug,s.county,s.town FROM school_claim_requests r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 150").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
   stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
@@ -1211,7 +1660,7 @@ def admin_dashboard():
   unconverted_referrals=[dict(x) for x in c.execute("SELECT sr.id,sr.created_at,rp.full_name AS referrer_name,rp.phone AS referrer_phone,s.name AS school_name,s.county FROM school_referrals sr JOIN referral_partners rp ON rp.id=sr.referrer_id JOIN schools s ON s.id=sr.school_id WHERE sr.status='registered' AND NOT EXISTS (SELECT 1 FROM payment_records p WHERE p.referral_id=sr.id AND p.purpose='Institution promotion' AND p.status NOT IN ('rejected','refunded')) ORDER BY sr.id DESC LIMIT 100").fetchall()]
   referral_stats={'partners':c.execute('SELECT COUNT(*) FROM referral_partners').fetchone()[0],'referrals':c.execute('SELECT COUNT(*) FROM school_referrals').fetchone()[0],'converted':c.execute("SELECT COUNT(*) FROM school_referrals WHERE status='converted'").fetchone()[0],'pending_kes':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM referral_rewards WHERE status IN ('pending_clearance','payable')").fetchone()[0],'paid_kes':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM referral_rewards WHERE status='paid'").fetchone()[0]}
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,messageReplies=message_replies,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats); return render_template('admin-dashboard.html',**ctx)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,featuredSchools=featured_schools,schoolClaims=school_claims,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats); return render_template('admin-dashboard.html',**ctx)
 def admin_action(sql,args,action,typ,rid,detail=''):
  r=admin_guard()
  if r:return r
