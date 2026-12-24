@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-11-tv-ad-studio'
+APP_RELEASE='ks-2026-12-24-release-12-inbox-and-house-ads'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -476,6 +476,19 @@ def migrate_schema(c):
   transition TEXT NOT NULL DEFAULT 'fade', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE)""")
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id)")
+ # First-party house campaigns: fill only empty screen slots; never replace an existing advertiser.
+ house_campaigns = [
+  ('Kenya Schools · VVIP spotlight','Give your institution the premium stage.','screen1','left',0,[('Your school deserves the spotlight','Premium visibility across Kenya Schools.','/static/images/ads/screen01-01.svg',9,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/static/images/ads/screen01-02.svg',9,'slide'),('Own the first impression','Ask about VVIP featured advertising.','/static/images/ads/screen01-03.svg',9,'fade')]),
+  ('Kenya Schools · VIP discovery','Help more families discover your institution.','screen2','right',0,[('Be easier to discover','Put your school in front of families exploring their options.','/static/images/ads/screen02-01.svg',8,'slide'),('Make your profile work harder','Bring your campus, programmes and story together.','/static/images/ads/screen02-02.svg',8,'fade'),('Take your place in the spotlight','Explore VIP advertising on Kenya Schools.','/static/images/ads/screen02-03.svg',8,'cut')]),
+  ('Kenya Schools · Regular noticeboard','A clear place for school news and announcements.','screen3','right',0,[('Admissions. Events. Announcements.','Share timely school news with families and learners.','/static/images/ads/screen03-01.svg',8,'fade'),('Put your next update where people look','A simple advertising option for schools and institutions.','/static/images/ads/screen03-02.svg',8,'slide'),('Your message belongs here','Ask us about regular advertising.','/static/images/ads/screen03-03.svg',8,'fade')])]
+ for title,subtitle,placement,slot,order,scenes in house_campaigns:
+  exists=c.execute("SELECT id FROM site_ads WHERE COALESCE(NULLIF(placement,''),CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END)=? LIMIT 1",(placement,)).fetchone()
+  if exists: continue
+  first=scenes[0]
+  cur=c.execute("INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'','',?,?)",(title,subtitle,first[2],'https://kenyanschools.co.ke/advertise#packages',slot,placement,order,now(),now()))
+  ad_id=cur.lastrowid
+  for idx,(scene_title,scene_subtitle,image_path,duration,transition) in enumerate(scenes):
+   c.execute("INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(ad_id,scene_title,scene_subtitle,image_path,'','https://kenyanschools.co.ke/advertise#packages',duration,idx,transition,now(),now()))
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_portal_tracking ON portal_enquiries(tracking_code)")
  c.execute("""UPDATE payment_records
@@ -1572,7 +1585,7 @@ def admin_message_reply():
   for destination in destinations:
    c.execute('INSERT INTO message_replies(message_type,message_id,channel,recipient,reply_text,created_at) VALUES(?,?,?,?,?,?)',(message_type,message_id,destination['channel'].lower(),destination['recipient'],reply_text,now()))
  audit('inbox_reply_multi_channel',message_type,message_id,'Website thread saved; external drafts prepared: '+(', '.join(item['channel'] for item in destinations) or 'none'))
- if not destinations:return redirect('/admin#inbox')
+ if not destinations:return redirect('/admin#'+('messages' if message_type=='contact' else 'inbox'))
  return render_template('admin-reply-dispatch.html',destinations=destinations,replyText=reply_text,metaTitle='Send Kenya Schools Reply',robots='noindex,nofollow')
 
 @app.post('/admin/messages/<message_type>/<int:message_id>/delete')

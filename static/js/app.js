@@ -562,4 +562,21 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-07', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
+
+  // Admin inbox appearance: themes are local to this browser and do not alter site data.
+  const inboxWorkspaces = [...document.querySelectorAll('.inbox-workspace[data-inbox-theme]')];
+  if (inboxWorkspaces.length) {
+    const themeButtons = inboxWorkspaces.flatMap((workspace) => [...workspace.querySelectorAll('[data-inbox-theme-choice]')]);
+    const allowedThemes = ['classic', 'chat', 'night'];
+    let savedTheme = 'classic';
+    try { const stored = window.localStorage.getItem('kenyaschools-inbox-theme'); if (allowedThemes.includes(stored)) savedTheme = stored; } catch (_) {}
+    const applyInboxTheme = (theme) => {
+      if (!allowedThemes.includes(theme)) return;
+      inboxWorkspaces.forEach((workspace) => { workspace.dataset.inboxTheme = theme; });
+      themeButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.inboxThemeChoice === theme)));
+      try { window.localStorage.setItem('kenyaschools-inbox-theme', theme); } catch (_) {}
+    };
+    applyInboxTheme(savedTheme);
+    themeButtons.forEach((button) => button.addEventListener('click', () => applyInboxTheme(button.dataset.inboxThemeChoice)));
+  }
 })();
