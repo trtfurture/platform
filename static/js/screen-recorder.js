@@ -27,6 +27,8 @@
   let lastFileName = '';
   let lastMimeType = 'video/webm';
   let lastDurationSeconds = 0;
+  let lastVideoWidth = 0;
+  let lastVideoHeight = 0;
   let startedAt = 0;
   let clockTimer = null;
   let statusTimer = null;
@@ -156,6 +158,10 @@
     stopClock();
     stopButton.disabled = true;
     startButton.disabled = !enabled;
+    const videoTrackForMetadata = captureStream && captureStream.getVideoTracks ? captureStream.getVideoTracks()[0] : null;
+    const trackSettingsForMetadata = videoTrackForMetadata && videoTrackForMetadata.getSettings ? videoTrackForMetadata.getSettings() : {};
+    lastVideoWidth = Number(trackSettingsForMetadata.width) || 0;
+    lastVideoHeight = Number(trackSettingsForMetadata.height) || 0;
     releaseStream();
 
     const mimeType = (recorder && recorder.mimeType) || 'video/webm';
@@ -323,7 +329,7 @@
       if (!lastBlob) return;
       if (window.KSVideoEditor && typeof window.KSVideoEditor.loadFile === 'function') {
         const file = new File([lastBlob], lastFileName || makeFileName('webm'), { type: lastMimeType || lastBlob.type || 'video/webm' });
-        window.KSVideoEditor.loadFile(file);
+        window.KSVideoEditor.loadFile(file, { duration: lastDurationSeconds, width: lastVideoWidth, height: lastVideoHeight });
       } else {
         setStatus('The video editor is not ready yet. Refresh the Studio and try again.');
       }

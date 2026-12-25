@@ -119,3 +119,41 @@ body:has(.ks-recorder-page){margin:0;background:#f4f6f8;color:#172e43;font-famil
 .ks-video-editor-notes span{color:#81909b;font-size:8px;line-height:1.6}
 @media(max-width:980px){.ks-video-editor-workspace{grid-template-columns:1fr}.ks-video-editor-controls{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.ks-video-editor-control-block:last-child{grid-column:1/-1}}
 @media(max-width:620px){.ks-video-editor-heading{display:grid}.ks-video-editor-local{justify-self:start}.ks-video-editor-import{grid-template-columns:38px minmax(0,1fr)}.ks-video-editor-import .ks-video-editor-secondary{grid-column:1/-1;width:100%}.ks-video-editor-workspace{grid-template-columns:1fr}.ks-video-editor-controls{grid-template-columns:1fr}.ks-video-editor-control-block:last-child{grid-column:auto}.ks-video-editor-source,.ks-video-editor-controls{padding:11px}.ks-video-editor-output{grid-template-columns:1fr}.ks-video-editor-save{grid-column:auto;width:100%}.ks-recorder-download-actions{width:100%}.ks-recorder-edit-button,.ks-recorder-download-actions .ks-recorder-download-button{width:100%;justify-content:center}}
+
+
+/* Release 20 · compact creator workspace and direct freeform crop */
+.ks-recorder-page{max-width:1240px;margin:0 auto;padding:16px 22px 30px}
+.ks-recorder-hero{padding:18px 22px;margin:10px 0 14px;min-height:0;border-radius:14px}
+.ks-recorder-hero-copy h1{font-size:clamp(24px,3vw,34px);margin:5px 0 7px}
+.ks-recorder-hero-copy p{max-width:680px;margin:0;font-size:11px;line-height:1.45}
+.ks-recorder-mark{transform:scale(.78);transform-origin:center right}
+.ks-recorder-workspace{gap:14px;align-items:start}
+.ks-recorder-console{padding:16px}
+.ks-recorder-console-head{margin-bottom:10px}
+.ks-recorder-step{padding:9px 0;gap:10px}
+.ks-recorder-step p{margin:3px 0;font-size:10px;line-height:1.4}
+.ks-recorder-options{margin:10px 0;gap:12px}
+.ks-recorder-controls{margin:10px 0}
+.ks-recorder-guide{padding:14px;position:sticky;top:12px}
+.ks-recorder-guide ol{gap:9px}
+.ks-recorder-guide li span,.ks-recorder-privacy p{font-size:9px;line-height:1.4}
+.ks-recorder-network{margin-top:14px;padding:14px}
+.ks-recorder-network-heading p,.ks-recorder-network-note{display:none}
+.ks-recorder-network-heading h2{font-size:17px;margin:4px 0 10px}
+.ks-recorder-network-card{min-height:115px;padding:12px}
+.ks-video-editor{margin-top:14px;padding:14px}
+.ks-video-editor-heading{margin-bottom:10px}
+.ks-video-editor-heading p{display:none}
+.ks-video-editor-import{padding:10px}
+.ks-video-editor-workspace{gap:10px;margin-top:10px}
+.ks-video-editor-source,.ks-video-editor-controls{padding:10px}
+.ks-video-editor-controls{gap:8px}
+.ks-video-editor-control-block{gap:6px;padding-bottom:8px}
+.ks-video-editor-section-title small{display:none}
+.ks-video-editor-preview-frame{touch-action:pan-y}
+.ks-video-editor-crop-overlay{position:absolute;z-index:4;border:2px solid #f7d27d;box-shadow:0 0 0 9999px #07152166;pointer-events:none;touch-action:none;box-sizing:border-box}
+.ks-video-editor-crop-overlay[hidden]{display:none}
+.ks-video-editor-notes{display:none}
+.ks-recorder-footnote{font-size:9px;line-height:1.4;margin:9px 0}
+@media(max-width:900px){.ks-recorder-guide{position:static}.ks-recorder-workspace{grid-template-columns:1fr}.ks-recorder-guide{display:none}}
+@media(max-width:620px){.ks-recorder-page{padding:10px 10px 22px}.ks-recorder-hero{padding:13px;margin:6px 0 10px}.ks-recorder-mark{display:none}.ks-recorder-console{padding:11px}.ks-recorder-network-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ks-recorder-network-card{min-height:105px}.ks-video-editor{padding:10px;margin-top:10px}}

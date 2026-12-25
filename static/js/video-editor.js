@@ -8,6 +8,7 @@
   const workspace = byId('ks-video-editor-workspace');
   const sourceVideo = byId('ks-video-editor-preview');
   const previewFrame = byId('ks-video-editor-preview-frame');
+  const cropOverlay = byId('ks-video-editor-crop-overlay');
   const status = byId('ks-video-editor-status');
   const sourceName = byId('ks-video-editor-source-name');
   const sourceInfo = byId('ks-video-editor-source-info');
@@ -62,6 +63,10 @@
   let coreBlobUrl = '';
   let wasmBlobUrl = '';
   let isExporting = false;
+  let durationHint = 0;
+  let dimensionsHint = null;
+  let freeCrop = null;
+  let cropDragStart = null;
 
   const formatTime = (seconds) => {
     const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -117,7 +122,11 @@
       if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) ratio = parts[0] / parts[1];
     }
     previewFrame.style.aspectRatio = String(ratio);
-    sourceVideo.style.objectFit = ratioValue === 'original' ? 'contain' : 'cover';
+    sourceVideo.style.objectFit = ratioValue === 'original' || ratioValue === 'custom' ? 'contain' : 'cover';
+    if (cropOverlay) {
+      cropOverlay.hidden = ratioValue !== 'custom';
+      if (freeCrop) { cropOverlay.style.left = `${freeCrop.x * 100}%`; cropOverlay.style.top = `${freeCrop.y * 100}%`; cropOverlay.style.width = `${freeCrop.w * 100}%`; cropOverlay.style.height = `${freeCrop.h * 100}%`; }
+    }
     sourceVideo.style.objectPosition = `${xRange.value}% ${yRange.value}%`;
     xValue.textContent = `${xRange.value}%`;
     yValue.textContent = `${yRange.value}%`;
@@ -157,7 +166,7 @@
     durationLabel.textContent = `Duration: ${formatTime(sourceDuration)} · ${sourceWidth} × ${sourceHeight}`;
   };
 
-  const loadFile = (file) => {
+  const loadFile = (file, hints = {}) => {
     if (!file) return;
     if (!file.size) {
       setStatus('That file is empty. Please choose a valid video recording.', 'error');
@@ -172,16 +181,20 @@
     releaseSourceUrl();
     releaseOutput();
     sourceFile = file;
+    durationHint = Number(hints.duration) > 0 ? Number(hints.duration) : 0;
+    dimensionsHint = hints.width > 0 && hints.height > 0 ? { width: Number(hints.width), height: Number(hints.height) } : null;
     sourceDuration = 0;
     sourceWidth = 0;
     sourceHeight = 0;
     sourceUrl = URL.createObjectURL(file);
     // Attach media handlers before assigning the object URL so fast local files
     // cannot fire metadata/error before the editor is listening.
-    sourceVideo.onloadedmetadata = () => {
-      sourceDuration = Number.isFinite(sourceVideo.duration) ? sourceVideo.duration : 0;
-      sourceWidth = sourceVideo.videoWidth || 0;
-      sourceHeight = sourceVideo.videoHeight || 0;
+    const finalizeMetadata = () => {
+      sourceWidth = sourceVideo.videoWidth || (dimensionsHint && dimensionsHint.width) || 0;
+      sourceHeight = sourceVideo.videoHeight || (dimensionsHint && dimensionsHint.height) || 0;
+      const mediaDuration = Number.isFinite(sourceVideo.duration) && sourceVideo.duration > 0 ? sourceVideo.duration : 0;
+      const seekableEnd = sourceVideo.seekable && sourceVideo.seekable.length ? sourceVideo.seekable.end(sourceVideo.seekable.length - 1) : 0;
+      sourceDuration = mediaDuration || (Number.isFinite(seekableEnd) && seekableEnd > 0 ? seekableEnd : 0) || durationHint;
       if (sourceDuration > 0 && sourceWidth > 0 && sourceHeight > 0) {
         startInput.value = '0.0';
         endInput.value = sourceDuration.toFixed(1);
@@ -200,6 +213,18 @@
       if (file.size > 500 * 1024 * 1024) {
         setStatus('Large video loaded. Processing stays on this PC, but files above 500 MB can use substantial browser memory. Consider trimming a shorter source clip first.', 'warning');
       }
+    };
+    sourceVideo.onloadedmetadata = () => {
+      finalizeMetadata();
+      // WebM recordings frequently report Infinity because the container has
+      // no duration index. A seek-to-end asks Chromium to resolve its duration.
+      if ((!Number.isFinite(sourceVideo.duration) || sourceVideo.duration === Infinity) && !durationHint) {
+        try { sourceVideo.currentTime = 1e101; } catch (_) { /* Use seekable range if available. */ }
+      }
+    };
+    sourceVideo.onloadeddata = finalizeMetadata;
+    sourceVideo.onseeked = () => {
+      if ((!sourceDuration || !sourceWidth || !sourceHeight) && sourceVideo.currentTime > 0) finalizeMetadata();
     };
     sourceVideo.onerror = () => {
       durationLabel.textContent = 'Preview unavailable for this codec';
@@ -290,6 +315,12 @@
     const width = sourceWidth;
     const height = sourceHeight;
     if (!width || !height || ratioSelect.value === 'original') return null;
+    if (ratioSelect.value === 'custom') {
+      if (!freeCrop) return null;
+      const cropWidth = Math.max(2, Math.floor(width * freeCrop.w / 2) * 2);
+      const cropHeight = Math.max(2, Math.floor(height * freeCrop.h / 2) * 2);
+      return { width: cropWidth, height: cropHeight, x: Math.max(0, Math.floor(width * freeCrop.x / 2) * 2), y: Math.max(0, Math.floor(height * freeCrop.y / 2) * 2) };
+    }
     const parts = ratioSelect.value.split(':').map(Number);
     const targetRatio = parts[0] / parts[1];
     const sourceRatio = width / height;
@@ -501,6 +532,9 @@
     releaseOutput();
     sourceFile = null;
     sourceDuration = 0;
+    durationHint = 0;
+    dimensionsHint = null;
+    freeCrop = null;
     sourceWidth = 0;
     sourceHeight = 0;
     sourceVideo.removeAttribute('src');
@@ -538,6 +572,27 @@
   ratioSelect.addEventListener('change', updateCropPreview);
   xRange.addEventListener('input', updateCropPreview);
   yRange.addEventListener('input', updateCropPreview);
+  if (cropOverlay) {
+    previewFrame.addEventListener('pointerdown', (event) => {
+      if (ratioSelect.value !== 'custom') return;
+      const rect = previewFrame.getBoundingClientRect();
+      cropDragStart = { x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) };
+      freeCrop = { x: cropDragStart.x, y: cropDragStart.y, w: 0.01, h: 0.01 };
+      previewFrame.setPointerCapture(event.pointerId);
+      updateCropPreview();
+    });
+    previewFrame.addEventListener('pointermove', (event) => {
+      if (!cropDragStart) return;
+      const rect = previewFrame.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      freeCrop = { x: Math.min(x, cropDragStart.x), y: Math.min(y, cropDragStart.y), w: Math.max(0.02, Math.abs(x - cropDragStart.x)), h: Math.max(0.02, Math.abs(y - cropDragStart.y)) };
+      updateCropPreview();
+    });
+    const finishCrop = () => { cropDragStart = null; };
+    previewFrame.addEventListener('pointerup', finishCrop);
+    previewFrame.addEventListener('pointercancel', finishCrop);
+  }
   exportButton.addEventListener('click', exportMp4);
   saveButton.addEventListener('click', saveMp4);
   clearButton.addEventListener('click', resetEditor);

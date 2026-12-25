@@ -89,6 +89,7 @@
             </div>
             <div class="ks-video-editor-preview-frame" id="ks-video-editor-preview-frame">
               <video id="ks-video-editor-preview" controls playsinline preload="metadata"></video>
+              <div id="ks-video-editor-crop-overlay" class="ks-video-editor-crop-overlay" aria-label="Drag to select a custom crop area"></div>
               <span class="ks-video-editor-preview-tag">CROP PREVIEW</span>
             </div>
             <div class="ks-video-editor-preview-actions">
@@ -112,6 +113,7 @@
               <label class="ks-video-editor-select-field">Aspect ratio
                 <select id="ks-video-editor-ratio">
                   <option value="original">Original · no crop</option>
+                  <option value="custom">Free crop · drag on video</option>
                   <option value="16:9">16:9 · YouTube / landscape</option>
                   <option value="9:16">9:16 · Reels / TikTok / Status</option>
                   <option value="1:1">1:1 · Square</option>
@@ -157,10 +159,7 @@
           <video id="ks-video-editor-output-preview" controls playsinline preload="metadata"></video>
           <button class="ks-video-editor-save" id="ks-video-editor-save" type="button">Save MP4 to PC · choose folder</button>
         </div>
-        <div class="ks-video-editor-notes">
-          <strong>Quality and privacy</strong>
-          <span>High-quality H.264 MP4 is created locally in your browser. The editor does not upload videos to Kenya Schools, store them in SQLite or add them to website uploads. The first export loads the video engine (about 31 MB) from a pinned public library; a connection is required. Large 4K or very long videos may take time and use substantial PC memory. WhatsApp may compress Status uploads after you share them.</span>
-        </div>
+
       </section>
       <p class="ks-recorder-footnote">The recording stays temporarily in this browser tab until you save it. On supported Microsoft Edge and Chrome versions, the Save dialog lets you choose the exact folder. In other browsers, the file is sent to the browser's Downloads location; press Ctrl+J and choose “Show in folder”. The website cannot read your computer's private full folder path.</p>
     </article>
@@ -196,7 +195,7 @@
   </section>
   <footer class="ks-recorder-footer">KENYA SCHOOLS · CREATOR STUDIO <span>Use responsibly and only record content you have permission to share.</span></footer>
 </main>
-<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor" defer></script>
-<script src="/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor" defer></script>
+<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-20-editor-fix" defer></script>
+<script src="/js/video-editor.js?v=ks-2026-12-25-release-20-editor-fix" defer></script>
 </body>
 </html>
