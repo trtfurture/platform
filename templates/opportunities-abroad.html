@@ -1,0 +1,132 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="global-page global-opportunities-home">
+  <section class="global-hero" aria-labelledby="global-home-title">
+    <div class="container global-hero-inner">
+      <div class="global-hero-copy">
+        <span class="global-kicker">KENYA SCHOOLS · INTERNATIONAL PATHWAYS</span>
+        <h1 id="global-home-title">Study abroad, scholarships and <em>global work opportunities.</em></h1>
+        <p>Explore international study destinations, scholarship information and overseas work guidance for Kenyan applicants. Compare the questions that matter, check official sources and register your interests privately.</p>
+        <div class="global-hero-actions">
+          <a class="global-button global-button-light" href="/opportunities-abroad/apply?pathway=study">Explore study options <span aria-hidden="true">↗</span></a>
+          <a class="global-hero-secondary" href="/opportunities-abroad/listings">View verified listings</a>
+        </div>
+        <div class="global-trust-line" aria-label="Service principles">
+          <span><i aria-hidden="true"></i> Destination guidance</span>
+          <span><i aria-hidden="true"></i> Manual listing review</span>
+          <span><i aria-hidden="true"></i> Official-source checks</span>
+        </div>
+      </div>
+      <aside class="global-hero-panel" aria-label="How to get started">
+        <div class="global-panel-top"><span>YOUR NEXT STEP</span><b>01 / 03</b></div>
+        <div class="global-steps-mini">
+          <div class="is-current"><b>01</b><span>Choose a pathway</span></div>
+          <div><b>02</b><span>Compare destinations and requirements</span></div>
+          <div><b>03</b><span>Register your interests for review</span></div>
+        </div>
+        <div class="global-panel-foot"><strong>Start with the right information.</strong><small>Requirements, fees, funding and eligibility vary by institution, employer and country.</small></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="container global-quick-paths" aria-label="Choose an international pathway">
+    <a href="/opportunities-abroad/apply?pathway=study"><span class="global-path-icon" aria-hidden="true">ST</span><span><strong>Study abroad</strong><small>Explore universities, courses and entry requirements.</small></span><b aria-hidden="true">↗</b></a>
+    <a href="/opportunities-abroad/apply?pathway=scholarship"><span class="global-path-icon" aria-hidden="true">SC</span><span><strong>Scholarships</strong><small>Research funding routes and scholarship information.</small></span><b aria-hidden="true">↗</b></a>
+    <a href="/opportunities-abroad/apply?pathway=employment"><span class="global-path-icon" aria-hidden="true">WK</span><span><strong>Overseas work</strong><small>Register interest in overseas work information.</small></span><b aria-hidden="true">↗</b></a>
+  </section>
+
+  <section class="container global-section" aria-labelledby="global-destinations-title">
+    <div class="global-section-heading">
+      <div><span class="global-kicker">DESTINATION GUIDES</span><h2 id="global-destinations-title">Explore study destinations around the world.</h2><p>Start with a country, then check the specific programme and institution requirements.</p></div>
+      <a class="global-text-link" href="/opportunities-abroad/listings">Opportunity board <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="global-country-groups">
+      {% for group_name in ['English-speaking', 'Additional destinations'] %}
+        <div>
+          <div class="global-group-label">{{ group_name|upper }}</div>
+          <div class="global-country-grid">
+            {% for destination in destinations if destination.group == group_name %}
+              <a class="global-country-card" href="/opportunities-abroad/{{ destination.slug }}"><span>{{ destination.name }}</span><b aria-hidden="true">↗</b></a>
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="global-process-band" aria-label="How the service works">
+    <div class="container global-process-grid">
+      <div><span class="global-kicker">A CLEAR PROCESS</span><h2>From research to a sensible next step.</h2></div>
+      <div class="global-process-step"><b>01</b><strong>Explore</strong><small>Compare countries, study routes, funding options and official requirements.</small></div>
+      <div class="global-process-step"><b>02</b><strong>Share your profile</strong><small>Tell us about your qualifications, interests, preferences and realistic budget.</small></div>
+      <div class="global-process-step"><b>03</b><strong>Review and verify</strong><small>Potential matches are checked before anything is released to your private account.</small></div>
+    </div>
+  </section>
+
+  <section class="container global-section global-plan-section" aria-labelledby="global-plans-title">
+    <div class="global-section-heading">
+      <div><span class="global-kicker">STUDY SUPPORT</span><h2 id="global-plans-title">A plan is considered only after your profile review.</h2><p>Country coverage and guided-application support depend on the selected plan and the service activation status.</p></div>
+      {% if flags.plans_active %}<span class="global-plan-status">STUDY PLANS ACTIVE</span>{% else %}<span class="global-plan-status">NOT CURRENTLY ACTIVE</span>{% endif %}
+    </div>
+    {% if flags.plans_active %}
+      <div class="global-plan-grid">
+        {% for code, plan in plans.items() %}
+          <article class="global-plan-card {{ 'is-featured' if code == 'vip' else '' }}">
+            {% if code == 'vip' %}<span class="global-plan-ribbon">POPULAR</span>{% endif %}
+            <span class="global-plan-name">{{ plan.label }}</span>
+            <div class="global-plan-price">KSh {{ '{:,}'.format(plan.price) }}</div>
+            <strong>{{ plan.scope }}</strong>
+            <ul><li>{{ plan.countries }} destination{{ 's' if plan.countries != 1 else '' }}</li><li>{{ plan.credits }} guided-application credits</li><li>Profile review before activation</li></ul>
+            <a class="global-plan-link" href="/opportunities-abroad/apply?pathway=study">Register your study interest <span aria-hidden="true">↗</span></a>
+          </article>
+        {% endfor %}
+      </div>
+      <p class="global-plan-disclaimer">Prices are shown only while the owner has activated the authorised study-plan service. A plan request does not guarantee admission, a scholarship, an application outcome or a visa. Payment guidance is provided only through the website’s configured official contacts after profile review.</p>
+    {% else %}
+      <div class="global-empty-state"><span class="global-empty-mark" aria-hidden="true">i</span><div><strong>Study-plan activation is currently unavailable.</strong><p>You can still register your study or scholarship interests. No payment is due at this stage. Any paid service is shown only after the required authorisation and owner activation checks.</p></div><a href="/opportunities-abroad/apply?pathway=study">Register interest <span aria-hidden="true">↗</span></a></div>
+    {% endif %}
+  </section>
+
+  <section class="container global-section global-listing-section" aria-labelledby="global-listings-title">
+    <div class="global-section-heading">
+      <div><span class="global-kicker">OPPORTUNITY BOARD</span><h2 id="global-listings-title">Verified study, scholarship and work information.</h2><p>Public listings appear only after the relevant authorisation checks and manual review.</p></div>
+      <a class="global-text-link" href="/opportunities-abroad/listings">Browse all listings <span aria-hidden="true">↗</span></a>
+    </div>
+    {% if offers %}
+      <div class="global-offer-grid">
+        {% for offer in offers %}
+          <a class="global-offer-card" href="/global-opportunity/{{ offer.id }}"><span class="global-offer-meta">{{ offer.country }} · {{ offer.opportunity_type|capitalize }}</span><strong>{{ offer.title }}</strong><small>{{ offer.institution_or_employer }}{% if offer.deadline %} · Deadline {{ offer.deadline }}{% endif %}</small><span class="global-offer-open">Review details <span aria-hidden="true">↗</span></span></a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="global-empty-state"><span class="global-empty-mark" aria-hidden="true">◎</span><div><strong>There are no public verified listings to display at the moment.</strong><p>New listings are published only after manual review and the relevant service authorisation checks. You can still register your interests for review.</p></div><a href="/opportunities-abroad/apply">Register interest <span aria-hidden="true">↗</span></a></div>
+    {% endif %}
+  </section>
+
+  <section class="container global-section" aria-labelledby="global-checklist-title">
+    <div class="global-section-heading"><div><span class="global-kicker">BEFORE YOU APPLY</span><h2 id="global-checklist-title">What every applicant should compare.</h2><p>Do not rely on a headline price or an unverified promise. Check the complete picture.</p></div></div>
+    <div class="global-guide-grid">
+      <article><b>01</b><strong>Entry requirements</strong><p>Check accepted qualifications, grades, language tests and programme-specific conditions.</p></article>
+      <article><b>02</b><strong>Total cost and funding</strong><p>Compare tuition, living costs, insurance, travel and application costs. Confirm funding directly with its provider.</p></article>
+      <article><b>03</b><strong>Institution or employer</strong><p>Confirm that the university, recruiter or employer is genuine and appropriately authorised.</p></article>
+      <article><b>04</b><strong>Official rules</strong><p>Use government and official provider sources for current work eligibility, deadlines and visa requirements.</p></article>
+    </div>
+  </section>
+
+  <section class="container global-section" aria-labelledby="global-faq-title">
+    <div class="global-section-heading"><div><span class="global-kicker">FREQUENT QUESTIONS</span><h2 id="global-faq-title">Study and work abroad: what to know.</h2></div></div>
+    <div class="global-faq-list">
+      <details><summary>Can Kenya Schools guarantee admission, a scholarship, a job or a visa?</summary><p>No. Kenya Schools provides destination information and a supervised interest and opportunity discovery service. Decisions are made by the relevant institutions, employers and authorities.</p></details>
+      <details><summary>Are all overseas opportunities already verified and available?</summary><p>No. Public listings appear only after the relevant service authorisation checks and manual review. When no verified listing is available, you can still register interest.</p></details>
+      <details><summary>Where should I confirm fees, requirements and deadlines?</summary><p>Confirm current course requirements, costs, deadlines and application procedures directly with the official university, scholarship provider, employer or government authority.</p></details>
+      <details><summary>Can Kenyan applicants register interest in study abroad or overseas work information?</summary><p>Yes. You can privately submit your interests for review. An interest profile is not an admission, job or visa application.</p></details>
+    </div>
+  </section>
+
+  <section class="container global-partner-cta">
+    <div><span class="global-kicker">FOR INSTITUTIONS AND ORGANISATIONS</span><h2>Represent a genuine opportunity?</h2><p>Universities, scholarship sponsors and employers can request partner verification. Submissions are reviewed before publication.</p></div>
+    <a class="global-button global-button-dark" href="/opportunities-abroad/partner">Request partner review <span aria-hidden="true">↗</span></a>
+  </section>
+  <section class="container global-section global-footnote"><p>Kenya Schools is an independent education discovery platform, not an immigration authority, university admissions office or government recruitment agency. No admission, scholarship, job, work permit or visa outcome is guaranteed. Always verify details through official sources before paying fees or sharing documents.</p></section>
+</main>
+{% include 'partials/footer.html' %}

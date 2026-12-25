@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-23-budget-aware-matching'
+APP_RELEASE='ks-2026-12-26-release-24-opportunities-hub-seo'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1304,7 +1304,23 @@ def page(template,**kwargs):
  elif template=='campus':
   ctx.update(metaTitle='Student Accommodation, Hostels & Rentals in Kenya | Kenya Schools',metaDescription='Explore student hostels, rental accommodation and campus-area services. Find places near colleges and universities.')
  elif template=='opportunities-abroad':
-  ctx.update(metaTitle='Study Abroad, Scholarships & Global Opportunities for Kenyans | Kenya Schools',metaDescription='Explore study abroad guidance, scholarship information and verified global opportunity updates for Kenyan applicants. Compare destinations and register your interest.')
+  ctx.update(metaTitle='Study Abroad for Kenyans | Scholarships & Overseas Work | Kenya Schools',
+   metaDescription='Study abroad from Kenya, scholarships and overseas work information. Explore Canada, the UK, USA, Australia and Europe, compare requirements and register interest.',
+   pageImage=current_site()+'/images/kenya-schools-profile.jpg',
+   pageImageAlt='Kenya Schools — study abroad, scholarship and overseas opportunity information for Kenyans')
+  hub_url=current_site()+'/opportunities-abroad'
+  destination_items=[{'@type':'ListItem','position':i+1,'name':d['name'],'url':hub_url+'/'+d['slug']} for i,d in enumerate(GLOBAL_DESTINATIONS)]
+  faq_items=[
+   {'@type':'Question','name':'Can Kenya Schools guarantee admission, a scholarship, a job or a visa?','acceptedAnswer':{'@type':'Answer','text':'No. Kenya Schools provides destination information and a supervised interest and opportunity discovery service. Admissions, funding, employment and visa decisions are made by the relevant institutions, employers and authorities.'}},
+   {'@type':'Question','name':'Are all overseas study and work opportunities already verified and available?','acceptedAnswer':{'@type':'Answer','text':'No. Public opportunity listings appear only after the relevant service authorisation checks and manual review. If no verified listing is available, you can register your interest for review.'}},
+   {'@type':'Question','name':'Where should I confirm course requirements, costs and application deadlines?','acceptedAnswer':{'@type':'Answer','text':'Confirm current requirements, tuition and living costs, deadlines and application procedures directly with the official university, scholarship provider, employer or government authority.'}},
+   {'@type':'Question','name':'Can Kenyan applicants register interest in study abroad or overseas work information?','acceptedAnswer':{'@type':'Answer','text':'Yes. Applicants can privately submit their study, scholarship or overseas-work interests for review. Submitting an interest profile is not an admission, job or visa application.'}}
+  ]
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'CollectionPage','@id':hub_url+'#webpage','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':hub_url,'inLanguage':'en-KE','isPartOf':{'@type':'WebSite','@id':current_site()+'/#website'},'about':[{'@type':'Thing','name':'Study abroad for Kenyan students'},{'@type':'Thing','name':'Scholarships for Kenyan applicants'},{'@type':'Thing','name':'Overseas work information'}],'mainEntity':{'@type':'ItemList','name':'Study abroad destination guides','numberOfItems':len(destination_items),'itemListElement':destination_items}},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Study and Work Abroad','item':hub_url}]},
+   {'@type':'FAQPage','mainEntity':faq_items}
+  ]}
  elif template=='global-country':
   ctx.setdefault('metaTitle', 'Study Opportunities in '+kwargs.get('destination',{}).get('name','your destination')+' | Global Opportunities')
   ctx.setdefault('metaDescription', 'Explore study and scholarship information for '+kwargs.get('destination',{}).get('name','international destinations')+'. Check official entry requirements and verified opportunity updates.')
@@ -4148,11 +4164,14 @@ def llms_txt():
   '',
   '> Kenya-focused directory of schools, colleges, TVET institutions and universities, with a supervised Global Opportunities information service.',
   '',
-  '## Global Opportunities',
+  '## Study abroad, scholarships and overseas work information',
   '',
-  'The Global Opportunities hub provides public destination guidance, a manually reviewed opportunity board when authorised, and private interest-registration forms for study, scholarship and overseas-work information.',
-  'Provider applications are manually reviewed. Provider-submitted offers remain private drafts until checked. Public listings link to official institution or employer sources.',
-  'No admission, scholarship, employment or visa outcome is guaranteed. Regulated study recruitment and overseas employment services are displayed only when the relevant authorisation controls are enabled by the site owner.',
+  f'- [Study and Work Abroad hub]({origin}/opportunities-abroad) — Kenya-focused destination guidance and private interest registration for people researching international education, scholarships and overseas work information.',
+  'This section is intended for Kenyan students, graduates, skilled applicants and families researching study abroad, international universities, scholarship opportunities and overseas employment information.',
+  'Destination guides currently cover the United Kingdom, United States, Canada, Australia, New Zealand, Ireland, South Africa, Germany, France, Italy and Türkiye.',
+  'Public opportunity listings are conditional: study and scholarship items appear only when the study-service authorisation control is active; overseas employment items appear only when the employment-service authorisation control is active. Every public listing is manually reviewed and should link to an official institution, scholarship provider, employer or government source.',
+  'Provider submissions and imported feed items are private drafts until reviewed. No admission, scholarship, employment offer, salary, work permit or visa outcome is guaranteed. An interest profile is not an application to a university, employer or immigration authority.',
+  'For current course entry requirements, tuition, living costs, funding terms, deadlines, work eligibility and visa rules, confirm details with the relevant official institution, employer or government authority.',
   '',
   '## Main pages',
   '',

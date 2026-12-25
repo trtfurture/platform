@@ -1,12 +1,34 @@
 # Kenya Schools
 
-> Kenya Schools is an independent Kenyan education discovery directory for schools, colleges, TVET institutions and universities. It helps families and learners explore institution profiles, locations, campus photographs, admissions information and official contact links.
+> Kenya Schools is an independent Kenyan education discovery directory for schools, colleges, TVET institutions and universities. It also provides a supervised information and interest-registration hub for Kenyans researching international study, scholarships and overseas work information.
 
-## Main pages
+## Study abroad, scholarships and overseas work information
+- [Study and Work Abroad hub](https://kenyanschools.co.ke/opportunities-abroad) — destination guides, opportunity discovery and private interest registration for Kenyan applicants.
+- [Public verified opportunity listings](https://kenyanschools.co.ke/opportunities-abroad/listings) — public listings appear only after the applicable service authorisation checks and manual review.
+- [Partner verification](https://kenyanschools.co.ke/opportunities-abroad/partner) — institutions, scholarship sponsors and employers can request review.
+- [Study in the United Kingdom](https://kenyanschools.co.ke/opportunities-abroad/united-kingdom)
+- [Study in the United States](https://kenyanschools.co.ke/opportunities-abroad/united-states)
+- [Study in Canada](https://kenyanschools.co.ke/opportunities-abroad/canada)
+- [Study in Australia](https://kenyanschools.co.ke/opportunities-abroad/australia)
+- [Study in New Zealand](https://kenyanschools.co.ke/opportunities-abroad/new-zealand)
+- [Study in Ireland](https://kenyanschools.co.ke/opportunities-abroad/ireland)
+- [Study in South Africa](https://kenyanschools.co.ke/opportunities-abroad/south-africa)
+- [Study in Germany](https://kenyanschools.co.ke/opportunities-abroad/germany)
+- [Study in France](https://kenyanschools.co.ke/opportunities-abroad/france)
+- [Study in Italy](https://kenyanschools.co.ke/opportunities-abroad/italy)
+- [Study in Türkiye](https://kenyanschools.co.ke/opportunities-abroad/turkiye)
+- [Privacy notice](https://kenyanschools.co.ke/privacy) — explains how interest-registration information is handled.
+
+The destination guides currently cover the United Kingdom, United States, Canada, Australia, New Zealand, Ireland, South Africa, Germany, France, Italy and Türkiye. They provide general orientation, not a guarantee of admission or eligibility.
+
+Study and scholarship opportunities are shown publicly only when the study-service authorisation control is active. Overseas employment listings are shown only when the employment-service authorisation control is active. Provider submissions and imported feeds remain private drafts until manually reviewed. Public listings should direct readers to official university, scholarship-provider, employer or government sources.
+
+An interest profile is not a university, employer or visa application. No admission, scholarship, employment offer, salary, work permit or visa outcome is guaranteed. Confirm current course requirements, costs, deadlines, work eligibility and immigration rules with the relevant official institution, employer or government authority.
+
+## Main education directory pages
 - [Home](https://kenyanschools.co.ke/) — national education discovery homepage.
 - [All institutions](https://kenyanschools.co.ke/schools) — searchable school and institution directory.
 - [School map](https://kenyanschools.co.ke/map) — map-based institution discovery.
-- [Schools by county](https://kenyanschools.co.ke/schools) — browse county directories from the main directory.
 - [International schools in Kenya](https://kenyanschools.co.ke/international-schools-in-kenya) — international and internationally oriented school profiles.
 - [Colleges and TVET](https://kenyanschools.co.ke/directory/college) — college and technical training directory.
 - [Universities](https://kenyanschools.co.ke/directory/university) — university directory.
@@ -18,7 +40,6 @@
 - [Robots policy](https://kenyanschools.co.ke/robots.txt) — crawler access rules.
 - Institution profile pages use stable `/school/<slug>` URLs.
 - Directory records may be introductory or unclaimed. A profile is marked institution-confirmed only after verification. Check each institution's official website or contact details for current admissions, fees and availability.
-- The senior-school cluster filter currently includes the C1 dataset available to the directory; do not infer that absent C2, C3 or C4 schools are not operating.
 
 ## Content and attribution
 - Campus photographs are matched to the institution shown and carry source/author/licence attribution where applicable.
