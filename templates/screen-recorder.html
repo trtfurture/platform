@@ -47,10 +47,16 @@
       </div>
       <div class="ks-recorder-status" id="ks-recorder-status" role="status" aria-live="polite">Ready. Open the public website in another tab, then choose it when the sharing picker appears.</div>
       <div class="ks-recorder-download" id="ks-recorder-download" hidden>
-        <div><strong>Your recording is ready</strong><small id="ks-recorder-file-info">Saved as a WebM video.</small></div>
-        <button class="ks-recorder-download-button" id="ks-recorder-download-button" type="button">Save video to PC</button>
+        <div class="ks-recorder-download-copy">
+          <span class="ks-recorder-save-kicker">RECORDING COMPLETE</span>
+          <strong>Your video is ready — save it to your PC.</strong>
+          <small id="ks-recorder-file-info">Your video is waiting in this Studio.</small>
+          <p id="ks-recorder-save-location" class="ks-recorder-save-location">Not saved yet. Choose a folder with the save button. Keep this Studio tab open until you save.</p>
+        </div>
+        <video id="ks-recorder-preview" class="ks-recorder-preview" controls playsinline preload="metadata" hidden></video>
+        <button class="ks-recorder-download-button" id="ks-recorder-download-button" type="button">Save video to PC · choose folder</button>
       </div>
-      <p class="ks-recorder-footnote">Your recording is processed in this browser and downloaded directly to your computer. Nothing is sent to the Kenya Schools server. For smoother editing, record short promotional scenes and use the highest-resolution screen available.</p>
+      <p class="ks-recorder-footnote">The recording stays temporarily in this browser tab until you save it. On supported Microsoft Edge and Chrome versions, the Save dialog lets you choose the exact folder. In other browsers, the file is sent to the browser's Downloads location; press Ctrl+J and choose “Show in folder”. The website cannot read your computer's private full folder path.</p>
     </article>
 
     <aside class="ks-recorder-guide">
@@ -66,8 +72,24 @@
       <a class="ks-recorder-back" href="/admin/settings#screen-recorder">Back to recorder controls <span aria-hidden="true">↗</span></a>
     </aside>
   </section>
+
+  <section class="ks-recorder-network" aria-labelledby="ks-recorder-network-title">
+    <div class="ks-recorder-network-heading">
+      <span class="ks-recorder-eyebrow">THE TOROR DIGITAL NETWORK</span>
+      <h2 id="ks-recorder-network-title">Other projects you can showcase.</h2>
+      <p>Open any project in a new tab, then select that tab in the recording picker. You can record a tour of one site or move between the connected projects.</p>
+    </div>
+    <div class="ks-recorder-network-grid">
+      <a class="ks-recorder-network-card ks-network-schools" href="https://kenyanschools.co.ke/" target="_blank" rel="noopener noreferrer"><span class="ks-network-index">01 / EDUCATION</span><strong>Kenya Schools</strong><small>Schools, colleges, universities and campus discovery</small><span class="ks-network-open">Open project ↗</span></a>
+      <a class="ks-recorder-network-card" href="https://luxhari.co.ke/" target="_blank" rel="noopener noreferrer"><span class="ks-network-index">02 / COMMERCE</span><strong>Luxhari</strong><small>Online store and shopping experience</small><span class="ks-network-open">Open project ↗</span></a>
+      <a class="ks-recorder-network-card" href="https://trave.trorinovationstech.co.ke/" target="_blank" rel="noopener noreferrer"><span class="ks-network-index">03 / TRAVEL</span><strong>Travel</strong><small>Travel discovery and services</small><span class="ks-network-open">Open project ↗</span></a>
+      <a class="ks-recorder-network-card" href="https://denmart.co.ke/" target="_blank" rel="noopener noreferrer"><span class="ks-network-index">04 / RETAIL</span><strong>Denmart Supermarket</strong><small>Online shopping and supermarket catalogue</small><span class="ks-network-open">Open project ↗</span></a>
+      <a class="ks-recorder-network-card" href="https://trorinovationstech.co.ke/" target="_blank" rel="noopener noreferrer"><span class="ks-network-index">05 / TECHNOLOGY</span><strong>Toror Technology</strong><small>The company and connected technology projects</small><span class="ks-network-open">Open project ↗</span></a>
+    </div>
+    <p class="ks-recorder-network-note">Each link opens separately. For a clean recording, start the capture from this Studio and choose the project tab you want to feature. The Travel address above uses the exact subdomain supplied for this update.</p>
+  </section>
   <footer class="ks-recorder-footer">KENYA SCHOOLS · CREATOR STUDIO <span>Use responsibly and only record content you have permission to share.</span></footer>
 </main>
-<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-17" defer></script>
+<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-18" defer></script>
 </body>
 </html>

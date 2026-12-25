@@ -13,6 +13,8 @@
   const downloadPanel = byId('ks-recorder-download');
   const downloadButton = byId('ks-recorder-download-button');
   const fileInfo = byId('ks-recorder-file-info');
+  const saveLocation = byId('ks-recorder-save-location');
+  const preview = byId('ks-recorder-preview');
 
   if (!startButton || !stopButton) return;
 
@@ -20,7 +22,10 @@
   let captureStream = null;
   let chunks = [];
   let lastBlobUrl = '';
+  let lastBlob = null;
   let lastFileName = '';
+  let lastMimeType = 'video/webm';
+  let lastDurationSeconds = 0;
   let startedAt = 0;
   let clockTimer = null;
   let statusTimer = null;
@@ -67,11 +72,11 @@
     const now = new Date();
     const stamp = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('')
       + '-' + [String(now.getHours()).padStart(2, '0'), String(now.getMinutes()).padStart(2, '0'), String(now.getSeconds()).padStart(2, '0')].join('');
-    return `Kenya-Schools-site-tour-${stamp}.${extension}`;
+    return `Toror-network-site-tour-${stamp}.${extension}`;
   };
 
   const triggerDownload = () => {
-    if (!lastBlobUrl || !lastFileName) return;
+    if (!lastBlobUrl || !lastFileName) return false;
     const link = document.createElement('a');
     link.href = lastBlobUrl;
     link.download = lastFileName;
@@ -79,6 +84,54 @@
     document.body.appendChild(link);
     link.click();
     link.remove();
+    return true;
+  };
+
+  const saveRecording = async () => {
+    if (!lastBlob || !lastFileName) {
+      setStatus('There is no finished recording to save yet. Record a video and stop it first.');
+      return;
+    }
+    downloadButton.disabled = true;
+    const extension = lastFileName.split('.').pop().toLowerCase();
+    const baseMime = (lastMimeType || lastBlob.type || 'video/webm').split(';')[0];
+
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        setStatus('Opening the Save As dialog. Choose the folder where you want this video stored.');
+        const handle = await window.showSaveFilePicker({
+          suggestedName: lastFileName,
+          types: [{ description: 'Recorded website video', accept: { [baseMime]: [`.${extension}`] } }]
+        });
+        const writable = await handle.createWritable();
+        await writable.write(lastBlob);
+        await writable.close();
+        downloadButton.textContent = 'Save another copy';
+        saveLocation.textContent = `Saved successfully as ${lastFileName}. You chose the destination folder in the Save As window. For privacy, the browser does not reveal the full folder path to this website.`;
+        setStatus(`Saved to your chosen folder: ${lastFileName} (${(lastBlob.size / (1024 * 1024)).toFixed(1)} MB).`);
+        setReadyState('Saved to PC');
+        downloadButton.disabled = false;
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          setStatus('Save was cancelled. Your recording is still available in this Studio; choose Save video to PC when ready.');
+          downloadButton.disabled = false;
+          return;
+        }
+        // Older browsers and restricted environments use the normal download route.
+      }
+    }
+
+    const started = triggerDownload();
+    if (started) {
+      downloadButton.textContent = 'Download another copy';
+      saveLocation.textContent = `Download sent to your browser as ${lastFileName}. In Microsoft Edge press Ctrl+J, then select “Show in folder”. It normally goes to your Windows Downloads folder unless you changed the browser's download location.`;
+      setStatus('Your browser has started the download. Press Ctrl+J to open Edge Downloads, then choose “Show in folder” to see the exact location.');
+      setReadyState('Download started');
+    } else {
+      setStatus('The download could not be started. Try saving again or use a current Microsoft Edge or Chrome browser.');
+    }
+    downloadButton.disabled = false;
   };
 
   const supportedMimeType = () => {
@@ -113,15 +166,26 @@
     }
 
     if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+    lastBlob = blob;
+    lastMimeType = mimeType;
+    lastDurationSeconds = startedAt ? (Date.now() - startedAt) / 1000 : 0;
     lastBlobUrl = URL.createObjectURL(blob);
     const extension = mimeType.includes('mp4') ? 'mp4' : 'webm';
     lastFileName = makeFileName(extension);
     const megabytes = (blob.size / (1024 * 1024)).toFixed(1);
-    fileInfo.textContent = `${lastFileName} · ${megabytes} MB · stored on your PC when downloaded`;
+    fileInfo.textContent = `${lastFileName} · ${extension.toUpperCase()} · ${megabytes} MB · ${formatTime(lastDurationSeconds)}`;
+    if (preview) {
+      preview.src = lastBlobUrl;
+      preview.hidden = false;
+      preview.load();
+    }
+    saveLocation.textContent = 'Not saved to your PC yet. Your recording is temporarily held in this Studio. Choose “Save video to PC” and select a folder.';
+    downloadButton.textContent = 'Save video to PC · choose folder';
+    downloadButton.disabled = false;
     downloadPanel.hidden = false;
-    setReadyState(enabled ? 'Saved locally' : 'Recorder disabled');
-    setStatus('Your video is ready. The browser should download it now; use “Save video to PC” if the download did not start.');
-    triggerDownload();
+    setReadyState(enabled ? 'Ready to save' : 'Recorder disabled');
+    setStatus('Recording complete. Your video is ready to save, but it has not been placed in a PC folder yet. Choose Save video to PC below.');
+    downloadPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
     finishing = false;
   };
 
@@ -145,7 +209,7 @@
     }
 
     startButton.disabled = true;
-    setStatus('Opening the browser sharing picker. Choose the Kenya Schools public-site tab for a clean website-only recording.');
+    setStatus('Opening the browser sharing picker. Choose the public website tab you want to showcase for a clean website-only recording.');
 
     try {
       const includeAudio = Boolean(audioToggle.checked);
@@ -189,7 +253,7 @@
       recorder.start(1000);
       stopButton.disabled = false;
       setRecordingState();
-      setStatus('Recording in progress. Switch to the Kenya Schools public-site tab and browse normally. Return to this Studio tab when you are ready to stop and save.');
+      setStatus('Recording in progress. Switch to the public-site tab you selected and browse normally. Return here to stop, preview and save the video.');
       clockTimer = window.setInterval(() => { clock.textContent = formatTime((Date.now() - startedAt) / 1000); }, 500);
     } catch (error) {
       releaseStream();
@@ -239,11 +303,12 @@
 
   startButton.addEventListener('click', startRecording);
   stopButton.addEventListener('click', stopRecording);
-  downloadButton.addEventListener('click', triggerDownload);
+  downloadButton.addEventListener('click', saveRecording);
   window.addEventListener('beforeunload', () => {
     stopClock();
     releaseStream();
     if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+    if (preview) preview.removeAttribute('src');
   });
 
   checkEnabled();

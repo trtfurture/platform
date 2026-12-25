@@ -17,7 +17,7 @@ Release 17 is a single combined code patch containing the Release 16 persistent 
 - The capture picker also permits selecting a window or full screen. Selecting the public-site browser tab is recommended for clean social-media footage.
 - Quality profiles set the video bitrate (16, 24 or 35 Mbps); actual resolution is determined by the selected screen/window/tab and browser.
 - Optional shared audio capture is available where the browser and selected source support it.
-- The browser records locally and downloads the resulting WebM or MP4 file to the administrator's PC. No recording file is uploaded to the server, saved to `uploads/`, or placed in SQLite.
+- The browser records locally. Release 18 replaces the earlier automatic-download behaviour with a visible preview and an explicit Save As / download step; no recording file is uploaded to the server, saved to `uploads/`, or placed in SQLite.
 - The recording page is authenticated, noindex and sent with no-store cache headers. Disabling the recorder prevents new sessions and stops an already-open Studio within its next status check.
 
 ## Data and migration safety
@@ -31,4 +31,4 @@ Release 17 is a single combined code patch containing the Release 16 persistent 
 
 Use an up-to-date Microsoft Edge or Google Chrome on the secure HTTPS site. The browser will always show its native screen-sharing permission picker; recording cannot begin without the administrator choosing a source. Select the public Kenya Schools tab rather than the Studio tab to keep the controls out of the video. Enable shared audio only when the browser offers the desired tab/system-audio source.
 
-The browser holds recording data until the take is stopped and assembled for download. Short promotional clips are recommended, particularly at the higher bitrate profiles.
+The browser holds recording data in the open Studio tab until the take is saved. Save it before closing or refreshing the tab. See `RELEASE_18_RECORDING_SAVE_AND_LINKED_PROJECTS.md` for the final save workflow and connected-project launcher.
