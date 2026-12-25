@@ -12,6 +12,7 @@
   const clock = byId('ks-recorder-clock');
   const downloadPanel = byId('ks-recorder-download');
   const downloadButton = byId('ks-recorder-download-button');
+  const editButton = byId('ks-recorder-edit-button');
   const fileInfo = byId('ks-recorder-file-info');
   const saveLocation = byId('ks-recorder-save-location');
   const preview = byId('ks-recorder-preview');
@@ -136,11 +137,15 @@
 
   const supportedMimeType = () => {
     if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+    // Prefer MP4/H.264 when this browser can record it natively. Browsers
+    // that only support WebM still work: the local editor can convert that take.
     const candidates = [
+      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+      'video/mp4;codecs=avc1.42E01E',
+      'video/mp4',
       'video/webm;codecs=vp9,opus',
       'video/webm;codecs=vp8,opus',
-      'video/webm',
-      'video/mp4'
+      'video/webm'
     ];
     return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
   };
@@ -180,8 +185,9 @@
       preview.load();
     }
     saveLocation.textContent = 'Not saved to your PC yet. Your recording is temporarily held in this Studio. Choose “Save video to PC” and select a folder.';
-    downloadButton.textContent = 'Save video to PC · choose folder';
+    downloadButton.textContent = `Save original ${extension.toUpperCase()} to PC · choose folder`;
     downloadButton.disabled = false;
+    if (editButton) editButton.hidden = false;
     downloadPanel.hidden = false;
     setReadyState(enabled ? 'Ready to save' : 'Recorder disabled');
     setStatus('Recording complete. Your video is ready to save, but it has not been placed in a PC folder yet. Choose Save video to PC below.');
@@ -226,7 +232,15 @@
       };
       if (mimeType) options.mimeType = mimeType;
 
-      recorder = new MediaRecorder(captureStream, options);
+      try {
+        recorder = new MediaRecorder(captureStream, options);
+      } catch (preferredCodecError) {
+        // Some browser builds advertise a codec but reject it for a particular
+        // display stream. Retry with the browser's default recording format.
+        if (!mimeType) throw preferredCodecError;
+        delete options.mimeType;
+        recorder = new MediaRecorder(captureStream, options);
+      }
       chunks = [];
       finishing = false;
 
@@ -304,6 +318,17 @@
   startButton.addEventListener('click', startRecording);
   stopButton.addEventListener('click', stopRecording);
   downloadButton.addEventListener('click', saveRecording);
+  if (editButton) {
+    editButton.addEventListener('click', () => {
+      if (!lastBlob) return;
+      if (window.KSVideoEditor && typeof window.KSVideoEditor.loadFile === 'function') {
+        const file = new File([lastBlob], lastFileName || makeFileName('webm'), { type: lastMimeType || lastBlob.type || 'video/webm' });
+        window.KSVideoEditor.loadFile(file);
+      } else {
+        setStatus('The video editor is not ready yet. Refresh the Studio and try again.');
+      }
+    });
+  }
   window.addEventListener('beforeunload', () => {
     stopClock();
     releaseStream();

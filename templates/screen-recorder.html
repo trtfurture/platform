@@ -54,8 +54,114 @@
           <p id="ks-recorder-save-location" class="ks-recorder-save-location">Not saved yet. Choose a folder with the save button. Keep this Studio tab open until you save.</p>
         </div>
         <video id="ks-recorder-preview" class="ks-recorder-preview" controls playsinline preload="metadata" hidden></video>
-        <button class="ks-recorder-download-button" id="ks-recorder-download-button" type="button">Save video to PC · choose folder</button>
+        <div class="ks-recorder-download-actions">
+          <button class="ks-recorder-download-button" id="ks-recorder-download-button" type="button">Save original video to PC · choose folder</button>
+          <button class="ks-recorder-edit-button" id="ks-recorder-edit-button" type="button" hidden>Edit / convert this recording</button>
+        </div>
       </div>
+
+      <section class="ks-video-editor" id="ks-video-editor" aria-labelledby="ks-video-editor-title">
+        <div class="ks-video-editor-heading">
+          <div>
+            <span class="ks-recorder-eyebrow">LOCAL VIDEO EDITOR</span>
+            <h2 id="ks-video-editor-title">Trim, crop and export MP4.</h2>
+            <p>Use a recording from this Studio or import an existing video from your PC. Your video stays in this browser and is never uploaded to the site.</p>
+          </div>
+          <span class="ks-video-editor-local"><i></i> On-device processing</span>
+        </div>
+
+        <div class="ks-video-editor-import" id="ks-video-editor-dropzone">
+          <div class="ks-video-editor-import-mark" aria-hidden="true">↥</div>
+          <div>
+            <strong>Bring in a video to edit</strong>
+            <p>Drop a video here or choose one from your PC. WebM recordings, MP4, MOV and M4V are supported when your browser can preview their video codec. MKV, AVI and 3GP may need a browser-playable conversion first.</p>
+          </div>
+          <button class="ks-video-editor-secondary" id="ks-video-editor-browse" type="button">Choose video from PC</button>
+          <input id="ks-video-editor-file" type="file" accept="video/*,.webm,.mp4,.mov,.m4v,.mkv,.avi,.3gp" hidden>
+        </div>
+        <div class="ks-video-editor-status" id="ks-video-editor-status" role="status" aria-live="polite">No video selected yet. Import an existing recording or finish a recording above and choose “Edit / convert this recording”.</div>
+
+        <div class="ks-video-editor-workspace" id="ks-video-editor-workspace" hidden>
+          <div class="ks-video-editor-source">
+            <div class="ks-video-editor-source-head">
+              <div><span class="ks-video-editor-label">SOURCE PREVIEW</span><strong id="ks-video-editor-source-name">Selected video</strong><small id="ks-video-editor-source-info"></small></div>
+              <button class="ks-video-editor-quiet" id="ks-video-editor-clear" type="button">Remove video</button>
+            </div>
+            <div class="ks-video-editor-preview-frame" id="ks-video-editor-preview-frame">
+              <video id="ks-video-editor-preview" controls playsinline preload="metadata"></video>
+              <span class="ks-video-editor-preview-tag">CROP PREVIEW</span>
+            </div>
+            <div class="ks-video-editor-preview-actions">
+              <button class="ks-video-editor-secondary" id="ks-video-editor-preview-selection" type="button">Preview selected section</button>
+              <span id="ks-video-editor-duration-label">Duration: —</span>
+            </div>
+          </div>
+
+          <div class="ks-video-editor-controls">
+            <div class="ks-video-editor-control-block">
+              <div class="ks-video-editor-section-title"><span>01</span><div><strong>Trim the video</strong><small>Choose exactly where the finished clip begins and ends.</small></div></div>
+              <label class="ks-video-editor-time-field">Start time <input id="ks-video-editor-start" type="number" min="0" step="0.1" value="0"></label>
+              <input class="ks-video-editor-range" id="ks-video-editor-start-range" type="range" min="0" max="1" step="0.1" value="0" aria-label="Trim start position">
+              <label class="ks-video-editor-time-field">End time <input id="ks-video-editor-end" type="number" min="0.1" step="0.1" value="0.1"></label>
+              <input class="ks-video-editor-range" id="ks-video-editor-end-range" type="range" min="0.1" max="1" step="0.1" value="0.1" aria-label="Trim end position">
+              <p class="ks-video-editor-hint">The selected section is re-encoded accurately. The original recording remains unchanged.</p>
+            </div>
+
+            <div class="ks-video-editor-control-block">
+              <div class="ks-video-editor-section-title"><span>02</span><div><strong>Crop and frame</strong><small>Choose the shape, then adjust which part stays in view.</small></div></div>
+              <label class="ks-video-editor-select-field">Aspect ratio
+                <select id="ks-video-editor-ratio">
+                  <option value="original">Original · no crop</option>
+                  <option value="16:9">16:9 · YouTube / landscape</option>
+                  <option value="9:16">9:16 · Reels / TikTok / Status</option>
+                  <option value="1:1">1:1 · Square</option>
+                  <option value="4:5">4:5 · Portrait post</option>
+                  <option value="4:3">4:3 · Classic</option>
+                </select>
+              </label>
+              <label class="ks-video-editor-slider-field"><span>Horizontal framing <output id="ks-video-editor-x-value">50%</output></span><input id="ks-video-editor-x" type="range" min="0" max="100" value="50"></label>
+              <label class="ks-video-editor-slider-field"><span>Vertical framing <output id="ks-video-editor-y-value">50%</output></span><input id="ks-video-editor-y" type="range" min="0" max="100" value="50"></label>
+              <button class="ks-video-editor-status-preset" id="ks-video-editor-whatsapp" type="button">Use WhatsApp Status framing · 9:16 / up to 90 sec</button>
+            </div>
+
+            <div class="ks-video-editor-control-block">
+              <div class="ks-video-editor-section-title"><span>03</span><div><strong>MP4 export quality</strong><small>H.264 video · AAC audio · compatible MP4 container.</small></div></div>
+              <label class="ks-video-editor-select-field">Output size
+                <select id="ks-video-editor-size">
+                  <option value="source">Keep source resolution</option>
+                  <option value="1080">Social 1080p maximum · no upscaling</option>
+                  <option value="720">720p maximum · smaller file</option>
+                </select>
+              </label>
+              <label class="ks-video-editor-select-field">Encoding quality
+                <select id="ks-video-editor-quality">
+                  <option value="16">Maximum quality · larger file</option>
+                  <option value="18" selected>Very high quality · recommended</option>
+                  <option value="21">High quality · smaller file</option>
+                </select>
+              </label>
+              <label class="ks-video-editor-name-field">MP4 file name <input id="ks-video-editor-filename" type="text" maxlength="100" value="kenya-schools-video-edited.mp4"></label>
+              <button class="ks-video-editor-export" id="ks-video-editor-export" type="button">Prepare high-quality MP4</button>
+              <div class="ks-video-editor-progress" id="ks-video-editor-progress" hidden><div><span id="ks-video-editor-progress-label">Preparing</span><strong id="ks-video-editor-progress-value">0%</strong></div><div class="ks-video-editor-progress-track"><i id="ks-video-editor-progress-bar"></i></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ks-video-editor-output" id="ks-video-editor-output" hidden>
+          <div class="ks-video-editor-output-copy">
+            <span class="ks-video-editor-label">MP4 EXPORT READY</span>
+            <strong id="ks-video-editor-output-name">edited-video.mp4</strong>
+            <small id="ks-video-editor-output-info">H.264 MP4 · AAC audio</small>
+            <p id="ks-video-editor-output-save-location">Not saved to your PC yet. Choose a folder with the save button.</p>
+          </div>
+          <video id="ks-video-editor-output-preview" controls playsinline preload="metadata"></video>
+          <button class="ks-video-editor-save" id="ks-video-editor-save" type="button">Save MP4 to PC · choose folder</button>
+        </div>
+        <div class="ks-video-editor-notes">
+          <strong>Quality and privacy</strong>
+          <span>High-quality H.264 MP4 is created locally in your browser. The editor does not upload videos to Kenya Schools, store them in SQLite or add them to website uploads. The first export loads the video engine (about 31 MB) from a pinned public library; a connection is required. Large 4K or very long videos may take time and use substantial PC memory. WhatsApp may compress Status uploads after you share them.</span>
+        </div>
+      </section>
       <p class="ks-recorder-footnote">The recording stays temporarily in this browser tab until you save it. On supported Microsoft Edge and Chrome versions, the Save dialog lets you choose the exact folder. In other browsers, the file is sent to the browser's Downloads location; press Ctrl+J and choose “Show in folder”. The website cannot read your computer's private full folder path.</p>
     </article>
 
@@ -90,6 +196,7 @@
   </section>
   <footer class="ks-recorder-footer">KENYA SCHOOLS · CREATOR STUDIO <span>Use responsibly and only record content you have permission to share.</span></footer>
 </main>
-<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-18" defer></script>
+<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor" defer></script>
+<script src="/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor" defer></script>
 </body>
 </html>
