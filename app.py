@@ -1,4 +1,4 @@
-import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, csv, math
+import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, csv, math, socket, ipaddress, urllib.request, urllib.error, xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-25-release-19-video-editor'
+APP_RELEASE='ks-2026-12-26-release-23-budget-aware-matching'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -27,6 +27,30 @@ PROMOTION_PRICES = {
  'vvip': {30: 6000, 60: 11000, 90: 15000},
 }
 PROMOTION_DURATIONS = (30, 60, 90)
+
+# Global Opportunities is initially a supervised discovery and interest service.
+# Active student recruitment and overseas employment matching are controlled by
+# separate, explicit authorisation settings and remain off until verified.
+GLOBAL_DESTINATIONS = [
+ {'name':'United Kingdom','slug':'united-kingdom','group':'English-speaking','hint':'Universities, colleges and scholarship routes.'},
+ {'name':'United States','slug':'united-states','group':'English-speaking','hint':'Universities, colleges and funded programmes.'},
+ {'name':'Canada','slug':'canada','group':'English-speaking','hint':'Study pathways, institutions and funding options.'},
+ {'name':'Australia','slug':'australia','group':'English-speaking','hint':'International study and eligible scholarship options.'},
+ {'name':'New Zealand','slug':'new-zealand','group':'English-speaking','hint':'Study programmes and institution information.'},
+ {'name':'Ireland','slug':'ireland','group':'English-speaking','hint':'Higher education and scholarship opportunities.'},
+ {'name':'South Africa','slug':'south-africa','group':'English-speaking','hint':'Universities and regional study opportunities.'},
+ {'name':'Germany','slug':'germany','group':'Additional destinations','hint':'Check each programme’s language and entry requirements.'},
+ {'name':'France','slug':'france','group':'Additional destinations','hint':'Check programme language and admission requirements.'},
+ {'name':'Italy','slug':'italy','group':'Additional destinations','hint':'Review course language, costs and entry criteria.'},
+ {'name':'Türkiye','slug':'turkiye','group':'Additional destinations','hint':'Compare programmes and the language of instruction.'},
+]
+GLOBAL_DESTINATION_BY_SLUG = {item['slug']: item for item in GLOBAL_DESTINATIONS}
+GLOBAL_PLANS = {
+ 'basic': {'label':'BASIC','price':600,'countries':1,'scope':'One selected country','credits':5},
+ 'vip': {'label':'VIP','price':1500,'countries':3,'scope':'Up to three selected countries','credits':5},
+ 'vvip': {'label':'VVIP','price':2500,'countries':len(GLOBAL_DESTINATIONS),'scope':'All listed destinations','credits':5},
+}
+GLOBAL_PATHWAYS = {'study':'Study abroad','scholarship':'Scholarship seeker','employment':'Overseas work interest'}
 
 PORTAL_PACKAGES = {
  'basic': {'label':'Essential Website','description':'A professional school website with core information pages.'},
@@ -495,6 +519,185 @@ def migrate_schema(c):
  migration_timestamp=datetime.now(timezone.utc).isoformat()
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
+ # Global Opportunities tables are additive. Existing school, photo, advert,
+ # owner and payment tables are deliberately left untouched.
+ c.executescript("""
+ CREATE TABLE IF NOT EXISTS global_applicant_intakes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  pathway TEXT NOT NULL,
+  highest_qualification TEXT DEFAULT '',
+  qualification_subject TEXT DEFAULT '',
+  target_course_or_role TEXT DEFAULT '',
+  experience_level TEXT DEFAULT '',
+  english_level TEXT DEFAULT '',
+  funding_need TEXT DEFAULT '',
+  preferred_start TEXT DEFAULT '',
+  preferred_countries_json TEXT NOT NULL DEFAULT '[]',
+  plan_interest TEXT DEFAULT '',
+  consent_at TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  admin_note TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_applicants_status ON global_applicant_intakes(status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_global_applicants_pathway ON global_applicant_intakes(pathway,created_at);
+ CREATE TABLE IF NOT EXISTS global_provider_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT NOT NULL UNIQUE,
+  organisation_name TEXT NOT NULL,
+  provider_type TEXT NOT NULL,
+  country TEXT NOT NULL,
+  contact_name TEXT NOT NULL,
+  official_email TEXT NOT NULL,
+  official_phone TEXT NOT NULL,
+  website TEXT DEFAULT '',
+  registration_reference TEXT DEFAULT '',
+  offer_type TEXT NOT NULL,
+  offer_summary TEXT NOT NULL,
+  consent_at TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  admin_note TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_providers_status ON global_provider_requests(status,created_at);
+ CREATE TABLE IF NOT EXISTS global_provider_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_request_id INTEGER NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash BLOB NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  last_login_at TEXT DEFAULT '',
+  FOREIGN KEY(provider_request_id) REFERENCES global_provider_requests(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_provider_accounts_email ON global_provider_accounts(email);
+ CREATE TABLE IF NOT EXISTS global_opportunities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_request_id INTEGER,
+  provider_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  opportunity_type TEXT NOT NULL,
+  country TEXT NOT NULL,
+  institution_or_employer TEXT NOT NULL,
+  programme_or_role TEXT DEFAULT '',
+  study_level TEXT DEFAULT '',
+  field_or_sector TEXT DEFAULT '',
+  funding_or_salary TEXT DEFAULT '',
+  eligibility_summary TEXT NOT NULL,
+  deadline TEXT DEFAULT '',
+  official_url TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  verified_by TEXT DEFAULT '',
+  verified_at TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY(provider_request_id) REFERENCES global_provider_requests(id) ON DELETE SET NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_opportunities_public ON global_opportunities(status,country,opportunity_type,deadline);
+ CREATE TABLE IF NOT EXISTS global_service_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  action TEXT NOT NULL,
+  record_type TEXT NOT NULL,
+  record_id INTEGER,
+  detail TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_service_audit_created ON global_service_audit(created_at);
+ """)
+ # Release 22: additive global-opportunities engine and applicant account security.
+ c.executescript("""
+ CREATE TABLE IF NOT EXISTS global_matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, applicant_id INTEGER NOT NULL, opportunity_id INTEGER NOT NULL,
+  match_score INTEGER NOT NULL DEFAULT 0, match_reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending_review', created_at TEXT NOT NULL, reviewed_at TEXT DEFAULT '', notified_at TEXT DEFAULT '',
+  UNIQUE(applicant_id,opportunity_id),
+  FOREIGN KEY(applicant_id) REFERENCES global_applicant_intakes(id) ON DELETE CASCADE,
+  FOREIGN KEY(opportunity_id) REFERENCES global_opportunities(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_matches_review ON global_matches(status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_global_matches_applicant ON global_matches(applicant_id,status);
+ CREATE TABLE IF NOT EXISTS global_payment_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, applicant_id INTEGER NOT NULL, request_reference TEXT NOT NULL UNIQUE,
+  plan_code TEXT NOT NULL, amount_kes INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'requested',
+  payment_method TEXT NOT NULL DEFAULT 'manual', submitted_reference TEXT DEFAULT '', applicant_note TEXT DEFAULT '',
+  admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, submitted_at TEXT DEFAULT '', confirmed_at TEXT DEFAULT '', reviewed_by TEXT DEFAULT '',
+  FOREIGN KEY(applicant_id) REFERENCES global_applicant_intakes(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_payments_status ON global_payment_requests(status,created_at);
+ CREATE TABLE IF NOT EXISTS global_feed_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, source_name TEXT NOT NULL, feed_url TEXT NOT NULL, country TEXT NOT NULL,
+  opportunity_type TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, last_checked_at TEXT DEFAULT '',
+  last_success_at TEXT DEFAULT '', last_error TEXT DEFAULT '', items_imported INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS global_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, applicant_id INTEGER NOT NULL, match_id INTEGER, channel TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued', recipient TEXT DEFAULT '', subject TEXT DEFAULT '', detail TEXT DEFAULT '',
+  created_at TEXT NOT NULL, sent_at TEXT DEFAULT '',
+  FOREIGN KEY(applicant_id) REFERENCES global_applicant_intakes(id) ON DELETE CASCADE,
+  FOREIGN KEY(match_id) REFERENCES global_matches(id) ON DELETE SET NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_notifications_status ON global_notifications(status,created_at);
+ CREATE TABLE IF NOT EXISTS global_engine_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_type TEXT NOT NULL DEFAULT 'scheduled', status TEXT NOT NULL DEFAULT 'running',
+  feeds_checked INTEGER NOT NULL DEFAULT 0, items_imported INTEGER NOT NULL DEFAULT 0, matches_created INTEGER NOT NULL DEFAULT 0,
+  errors_count INTEGER NOT NULL DEFAULT 0, summary TEXT DEFAULT '', started_at TEXT NOT NULL, finished_at TEXT DEFAULT ''
+ );
+ CREATE TABLE IF NOT EXISTS global_recovery_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, applicant_id INTEGER NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+  purpose TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT DEFAULT '', created_at TEXT NOT NULL,
+  FOREIGN KEY(applicant_id) REFERENCES global_applicant_intakes(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_recovery_applicant ON global_recovery_tokens(applicant_id,expires_at);
+ CREATE TABLE IF NOT EXISTS global_application_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, applicant_id INTEGER NOT NULL, match_id INTEGER NOT NULL,
+  request_reference TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'received', applicant_note TEXT DEFAULT '',
+  admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE(applicant_id,match_id),
+  FOREIGN KEY(applicant_id) REFERENCES global_applicant_intakes(id) ON DELETE CASCADE,
+  FOREIGN KEY(match_id) REFERENCES global_matches(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_global_application_requests_status ON global_application_requests(status,created_at);
+ """)
+ _global_additions={
+  'global_applicant_intakes': {
+   'account_id': "TEXT DEFAULT ''", 'password_hash': "BLOB", 'security_question': "TEXT DEFAULT ''",
+   'security_answer_hash': "BLOB", 'login_failed_attempts': "INTEGER NOT NULL DEFAULT 0",
+   'login_locked_until': "TEXT DEFAULT ''", 'recovery_failed_attempts': "INTEGER NOT NULL DEFAULT 0",
+   'recovery_locked_until': "TEXT DEFAULT ''", 'admin_recovery_hash': "TEXT DEFAULT ''",
+   'admin_recovery_expires_at': "TEXT DEFAULT ''", 'grade_or_result': "TEXT DEFAULT ''",
+   'budget_range': "TEXT DEFAULT ''", 'budget_comfort_kes': "INTEGER NOT NULL DEFAULT 0", 'budget_max_kes': "INTEGER NOT NULL DEFAULT 0", 'budget_basis': "TEXT NOT NULL DEFAULT 'annual'", 'monitoring_status': "TEXT NOT NULL DEFAULT 'awaiting_review'",
+   'plan_code': "TEXT DEFAULT ''", 'payment_state': "TEXT NOT NULL DEFAULT 'not_requested'",
+   'monitoring_starts_at': "TEXT DEFAULT ''", 'monitoring_ends_at': "TEXT DEFAULT ''",
+   'credits_total': "INTEGER NOT NULL DEFAULT 0", 'credits_used': "INTEGER NOT NULL DEFAULT 0",
+   'last_match_check_at': "TEXT DEFAULT ''", 'admin_approved_at': "TEXT DEFAULT ''"
+  },
+  'global_opportunities': {
+   'source_feed_id': "INTEGER", 'source_guid': "TEXT DEFAULT ''", 'source_url': "TEXT DEFAULT ''",
+   'external_published_at': "TEXT DEFAULT ''", 'estimated_cost_kes': "INTEGER NOT NULL DEFAULT 0", 'cost_basis': "TEXT NOT NULL DEFAULT 'unknown'", 'confirmed_funding_kes': "INTEGER NOT NULL DEFAULT 0", 'funding_status': "TEXT NOT NULL DEFAULT 'none'"
+  },
+  'global_matches': {
+   'budget_fit': "TEXT NOT NULL DEFAULT 'unknown'", 'net_cost_kes': "INTEGER NOT NULL DEFAULT 0", 'budget_basis': "TEXT NOT NULL DEFAULT 'unknown'"
+  }
+ }
+ for _table,_cols in _global_additions.items():
+  _existing={r['name'] for r in c.execute(f'PRAGMA table_info({_table})').fetchall()}
+  for _col,_definition in _cols.items():
+   if _col not in _existing:c.execute(f'ALTER TABLE {_table} ADD COLUMN {_col} {_definition}')
+ c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_global_applicant_account_id ON global_applicant_intakes(account_id) WHERE account_id IS NOT NULL AND account_id<>''")
+ c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_global_feed_item_unique ON global_opportunities(source_feed_id,source_guid) WHERE source_feed_id IS NOT NULL AND source_guid<>''")
+ for _key,_value in [
+  ('global_study_authorized','0'),('global_study_authorization_reference',''),
+  ('global_employment_authorized','0'),('global_employment_authorization_reference',''),
+  ('global_plans_active','0'),('global_plan_basic_price','600'),('global_plan_vip_price','1500'),
+  ('global_plan_vvip_price','2500'),('global_monitoring_days','180'),('global_engine_interval_minutes','60')]:
+  c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(_key,_value))
  school_cols=[r['name'] for r in c.execute('PRAGMA table_info(schools)')]
  if 'senior_school_cluster' not in school_cols:
   c.execute("ALTER TABLE schools ADD COLUMN senior_school_cluster TEXT DEFAULT ''")
@@ -1100,6 +1303,16 @@ def page(template,**kwargs):
   ctx.update(metaTitle='Get a School Website & Portal | Kenya Schools',metaDescription='Get a modern school website with admissions pages, galleries, announcements and an easy content dashboard.')
  elif template=='campus':
   ctx.update(metaTitle='Student Accommodation, Hostels & Rentals in Kenya | Kenya Schools',metaDescription='Explore student hostels, rental accommodation and campus-area services. Find places near colleges and universities.')
+ elif template=='opportunities-abroad':
+  ctx.update(metaTitle='Study Abroad, Scholarships & Global Opportunities for Kenyans | Kenya Schools',metaDescription='Explore study abroad guidance, scholarship information and verified global opportunity updates for Kenyan applicants. Compare destinations and register your interest.')
+ elif template=='global-country':
+  ctx.setdefault('metaTitle', 'Study Opportunities in '+kwargs.get('destination',{}).get('name','your destination')+' | Global Opportunities')
+  ctx.setdefault('metaDescription', 'Explore study and scholarship information for '+kwargs.get('destination',{}).get('name','international destinations')+'. Check official entry requirements and verified opportunity updates.')
+ elif template=='global-listings':
+  ctx.update(metaTitle='Verified Study, Scholarship & Global Opportunity Listings | Kenya Schools',metaDescription='Browse manually reviewed opportunity information and open official institution or employer application pages.')
+ elif template=='global-offer':
+  ctx.setdefault('metaTitle', kwargs.get('offer',{}).get('title','Global Opportunity')+' | Kenya Schools')
+  ctx.setdefault('metaDescription', kwargs.get('offer',{}).get('summary','Review opportunity eligibility and official application details.'))
  return render_template(template+'.html',**ctx)
 def error_page(title,message,status=400):return page('error',title=title,message=message),status
 def admin_required():
@@ -1133,6 +1346,10 @@ def maintenance_loop():
  while True:
   try: expire_listings()
   except Exception as exc: log_error(exc, 'scheduled-expiry')
+  try:
+   engine_tick=globals().get('global_automation_tick')
+   if callable(engine_tick): engine_tick(force=False)
+  except Exception as exc: log_error(exc, 'global-opportunities-engine')
   if time.monotonic()-last_backup >= 86400:
    try: create_backup(); last_backup=time.monotonic()
    except Exception as exc: log_error(exc, 'scheduled-backup')
@@ -1838,6 +2055,984 @@ def campus_post():
  vals=[title,safe(request.form.get('property_type'),80),safe(request.form.get('institution'),160),safe(request.form.get('county'),80),safe(request.form.get('town'),80),safe(request.form.get('price'),80),safe(request.form.get('contact'),80),safe(request.form.get('description'),1500),'pending',now(),account_id]
  with conn() as c:c.execute('INSERT INTO properties(title,property_type,institution,county,town,price,contact,description,status,created_at,owner_account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',vals)
  audit('property_submitted','property',None,title); return redirect('/campus-living?sent=1')
+# -----------------------------------------------------------------------------
+# Global Opportunities — supervised intake and verified information directory
+# -----------------------------------------------------------------------------
+def global_setting(key, default=''):
+ with conn() as c:row=c.execute('SELECT value FROM site_settings WHERE key=?',(key,)).fetchone()
+ return row['value'] if row else default
+
+def global_service_flags():
+ with conn() as c:
+  values={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'global_%'")}
+ study_ref=safe(values.get('global_study_authorization_reference'),180)
+ work_ref=safe(values.get('global_employment_authorization_reference'),180)
+ # A service is considered active only when the owner has explicitly entered
+ # the corresponding licence or licensed-partner reference and enabled it.
+ study_on=values.get('global_study_authorized','0')=='1' and bool(study_ref)
+ work_on=values.get('global_employment_authorized','0')=='1' and bool(work_ref)
+ plans_on=values.get('global_plans_active','0')=='1' and study_on
+ return {'study_active':study_on,'employment_active':work_on,'plans_active':plans_on,
+         'study_reference':study_ref,'employment_reference':work_ref}
+
+def public_global_offers(country='', offer_type=''):
+ flags=global_service_flags()
+ conditions=["status='verified'"]
+ params=[]
+ if country:
+  conditions.append('lower(country)=lower(?)'); params.append(country)
+ if offer_type:
+  conditions.append('opportunity_type=?'); params.append(offer_type)
+ # Public listings remain hidden unless the matching regulated service is active.
+ with conn() as c:
+  rows=[dict(r) for r in c.execute('SELECT * FROM global_opportunities WHERE '+' AND '.join(conditions)+" AND (deadline='' OR date(deadline)>=date('now')) ORDER BY CASE WHEN deadline<>'' THEN deadline ELSE '9999-12-31' END,created_at DESC LIMIT 120",params).fetchall()]
+ filtered=[]
+ for row in rows:
+  if row['opportunity_type'] in ('study','scholarship') and flags['study_active']:
+   filtered.append(row)
+  elif row['opportunity_type']=='employment' and flags['employment_active']:
+   filtered.append(row)
+ return filtered
+
+def global_intake_reference(prefix='GO'):
+ return prefix+'-'+datetime.now(timezone.utc).strftime('%y%m')+'-'+secrets.token_hex(3).upper()
+
+def global_audit(action, record_type, record_id=None, detail=''):
+ with conn() as c:
+  c.execute('INSERT INTO global_service_audit(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',
+            (safe(action,80),safe(record_type,50),record_id,safe(detail,1000),now()))
+
+@app.get('/opportunities-abroad')
+def global_opportunities_home():
+ flags=global_service_flags()
+ offers=public_global_offers()[:6]
+ with conn() as c:
+  counts={
+   'applicants':c.execute('SELECT COUNT(*) FROM global_applicant_intakes').fetchone()[0],
+   'providers':c.execute("SELECT COUNT(*) FROM global_provider_requests WHERE status='approved'").fetchone()[0],
+   'offers':len(offers),
+  }
+ return page('opportunities-abroad',destinations=GLOBAL_DESTINATIONS,plans=global_plan_catalog(),
+             offers=offers,flags=flags,counts=counts,
+             canonical=current_site()+'/opportunities-abroad',robots='index,follow')
+
+@app.get('/opportunities-abroad/<country_slug>')
+def global_country_page(country_slug):
+ destination=GLOBAL_DESTINATION_BY_SLUG.get(country_slug)
+ if not destination: abort(404)
+ offers=public_global_offers(country=destination['name'])
+ return page('global-country',destination=destination,offers=offers,flags=global_service_flags(),
+             destinations=GLOBAL_DESTINATIONS,canonical=current_site()+'/opportunities-abroad/'+country_slug,
+             robots='index,follow')
+
+@app.get('/opportunities-abroad/listings')
+def global_opportunity_listings():
+ offer_type=safe(request.args.get('type'),20)
+ if offer_type not in ('','study','scholarship','employment'): offer_type=''
+ country=safe(request.args.get('country'),80)
+ offers=public_global_offers(country=country,offer_type=offer_type)
+ return page('global-listings',offers=offers,destinations=GLOBAL_DESTINATIONS,
+             selectedCountry=country,selectedType=offer_type,flags=global_service_flags(),
+             canonical=current_site()+'/opportunities-abroad/listings',robots='index,follow')
+
+@app.get('/global-opportunity/<int:offer_id>')
+def global_opportunity_detail(offer_id):
+ offers=public_global_offers()
+ offer=next((row for row in offers if int(row['id'])==offer_id),None)
+ if not offer: abort(404)
+ return page('global-offer',offer=offer,flags=global_service_flags(),
+             canonical=current_site()+'/global-opportunity/'+str(offer_id),robots='index,follow')
+
+@app.get('/opportunities-abroad/apply')
+def global_applicant_form():
+ pathway=safe(request.args.get('pathway'),30)
+ if pathway not in GLOBAL_PATHWAYS:pathway='study'
+ return page('global-apply',destinations=GLOBAL_DESTINATIONS,plans=global_plan_catalog(),
+             selectedPathway=pathway,flags=global_service_flags(),
+             metaTitle='Register Interest in Global Opportunities | Kenya Schools',
+             metaDescription='Share your study, scholarship or overseas-work interests with the Kenya Schools Global Opportunities team.',
+             canonical=current_site()+'/opportunities-abroad/apply',robots='noindex,nofollow')
+
+@app.post('/opportunities-abroad/apply')
+@limiter.limit('5 per hour')
+def global_applicant_submit():
+ if safe(request.form.get('company_website'),180):return redirect('/opportunities-abroad/thanks')
+ full_name=safe(request.form.get('full_name'),120); email=safe(request.form.get('email'),160).lower()
+ phone=safe(request.form.get('phone'),40); pathway=safe(request.form.get('pathway'),30)
+ qualification=safe(request.form.get('highest_qualification'),100); grade=safe(request.form.get('grade_or_result'),100); budget=safe(request.form.get('budget_range'),100); subject=safe(request.form.get('qualification_subject'),120)
+ try: budget_comfort=max(0,min(100000000,int(request.form.get('budget_comfort_kes') or 0)))
+ except (TypeError,ValueError): budget_comfort=0
+ try: budget_max=max(0,min(100000000,int(request.form.get('budget_max_kes') or 0)))
+ except (TypeError,ValueError): budget_max=0
+ budget_basis=safe(request.form.get('budget_basis'),30) or 'annual'
+ target=safe(request.form.get('target_course_or_role'),160); experience=safe(request.form.get('experience_level'),80)
+ english=safe(request.form.get('english_level'),80); funding=safe(request.form.get('funding_need'),80)
+ start=safe(request.form.get('preferred_start'),40); plan=safe(request.form.get('plan_interest'),20)
+ chosen=[x for x in request.form.getlist('preferred_countries') if x in {d['name'] for d in GLOBAL_DESTINATIONS}]
+ consent=request.form.get('consent')=='1'; password=request.form.get('account_password') or ''
+ confirm=request.form.get('account_password_confirm') or ''; question=safe(request.form.get('security_question'),180)
+ answer=safe(request.form.get('security_answer'),180).casefold()
+ valid_questions={'What was the name of your first school?','What was the name of your first teacher?','What was the first town you lived in?','What was the name of your childhood best friend?','What was your first memorable nickname?'}
+ if pathway not in GLOBAL_PATHWAYS:return error_page('Choose a pathway','Select study, scholarships or overseas work before submitting.')
+ if not full_name or not email or '@' not in email or not phone or len(phone)<7:return error_page('Check your contact details','Enter your name, a valid email address and a phone number.')
+ if budget_basis not in ('annual','full_programme','semester'):return error_page('Check your budget period','Choose whether your budget is per year, per semester or for the full programme.')
+ if budget_comfort and budget_max and budget_max < budget_comfort:return error_page('Check your budget limits','Your maximum budget must be equal to or higher than your comfortable budget.')
+ if not chosen:return error_page('Choose a destination','Select at least one country that interests you.')
+ if not consent:return error_page('Consent is required','Please agree to the privacy and contact statement before submitting.')
+ if len(password)<12 or password!=confirm:return error_page('Create a stronger password','Use at least 12 characters and enter the same password twice.')
+ if question not in valid_questions or len(answer)<4:return error_page('Set your recovery question','Choose a security question and give an answer of at least four characters. Keep it memorable but hard to guess.')
+ if pathway in ('study','scholarship'):
+  if plan not in GLOBAL_PLANS:plan='basic'
+ else:plan=''
+ ref=global_intake_reference('GO'); stamp=now(); account_id='KS-GO-'+secrets.token_hex(4).upper()
+ with conn() as c:
+  if c.execute('SELECT 1 FROM global_applicant_intakes WHERE email=?',(email,)).fetchone():
+   return error_page('Email already registered','Sign in with your existing Global Opportunities ID, or use Forgot password.')
+  c.execute('''INSERT INTO global_applicant_intakes
+   (reference,full_name,email,phone,pathway,highest_qualification,grade_or_result,budget_range,budget_comfort_kes,budget_max_kes,budget_basis,qualification_subject,target_course_or_role,experience_level,english_level,funding_need,preferred_start,preferred_countries_json,plan_interest,consent_at,status,created_at,updated_at,account_id,password_hash,security_question,security_answer_hash)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+   (ref,full_name,email,phone,pathway,qualification,grade,budget,budget_comfort,budget_max,budget_basis,subject,target,experience,english,funding,start,json.dumps(chosen,ensure_ascii=False),plan,stamp,'new',stamp,stamp,account_id,global_password_hash(password),question,global_security_answer_hash(answer)))
+  applicant_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+ global_audit('applicant_account_created','applicant',applicant_id,account_id+' · '+pathway)
+ session['global_new_account_id']=account_id
+ return redirect('/my-opportunities/welcome?ref='+quote_plus(ref))
+
+@app.get('/opportunities-abroad/thanks')
+def global_applicant_thanks():
+ ref=safe(request.args.get('ref'),40)
+ return page('global-thanks',reference=ref,flags=global_service_flags(),
+             metaTitle='Interest Received | Global Opportunities',robots='noindex,nofollow')
+
+@app.get('/opportunities-abroad/partner')
+def global_partner_form():
+ return page('global-partner',destinations=GLOBAL_DESTINATIONS,
+             metaTitle='Partner with Global Opportunities | Kenya Schools',
+             metaDescription='Institutions, scholarship sponsors and employers can request verification before publishing opportunities.',
+             canonical=current_site()+'/opportunities-abroad/partner',robots='noindex,nofollow')
+
+@app.post('/opportunities-abroad/partner')
+@limiter.limit('4 per hour')
+def global_partner_submit():
+ if safe(request.form.get('company_website'),180): return redirect('/opportunities-abroad/partner?sent=1')
+ organisation=safe(request.form.get('organisation_name'),180)
+ provider_type=safe(request.form.get('provider_type'),30)
+ country=safe(request.form.get('country'),80)
+ contact=safe(request.form.get('contact_name'),120)
+ email=safe(request.form.get('official_email'),160).lower()
+ phone=safe(request.form.get('official_phone'),50)
+ website=safe_url(request.form.get('website'))
+ registration=safe(request.form.get('registration_reference'),150)
+ offer_type=safe(request.form.get('offer_type'),30)
+ summary=safe(request.form.get('offer_summary'),1800)
+ password=request.form.get('account_password') or ''
+ password_confirm=request.form.get('account_password_confirm') or ''
+ consent=request.form.get('consent')=='1'
+ allowed_provider={'institution','employer','sponsor','licensed_agency'}
+ provider_offer_types={'institution':{'study'},'employer':{'employment'},'sponsor':{'study','scholarship'},'licensed_agency':{'employment'}}
+ if not all((organisation,provider_type in allowed_provider,country,contact,email,'@' in email,phone,offer_type in provider_offer_types.get(provider_type,set()),len(summary)>=20,consent)):
+  return error_page('Check the partner details','Choose an offer type that matches your organisation, and complete the official contact and consent fields.')
+ if len(password)<12 or password!=password_confirm:
+  return error_page('Check your account password','Use at least 12 characters and enter the same password twice.')
+ ref=global_intake_reference('PR'); stamp=now()
+ with conn() as c:
+  if c.execute('SELECT 1 FROM global_provider_accounts WHERE email=?',(email,)).fetchone():
+   return error_page('Account email already registered','Use the existing provider sign-in or contact support about your organisation.')
+  c.execute('''INSERT INTO global_provider_requests
+   (reference,organisation_name,provider_type,country,contact_name,official_email,official_phone,website,
+    registration_reference,offer_type,offer_summary,consent_at,status,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+   (ref,organisation,provider_type,country,contact,email,phone,website,registration,offer_type,summary,stamp,'pending',stamp,stamp))
+  provider_request_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+  c.execute('''INSERT INTO global_provider_accounts(provider_request_id,email,password_hash,created_at)
+               VALUES(?,?,?,?)''',(provider_request_id,email,bcrypt.hashpw(password.encode(),bcrypt.gensalt()),stamp))
+ global_audit('provider_verification_requested','provider',provider_request_id,ref+' · '+organisation)
+ return redirect('/opportunities-abroad/partner?sent=1&ref='+quote_plus(ref))
+
+def current_global_provider():
+ account_id=session.get('global_provider_account_id')
+ if not account_id:return None
+ with conn() as c:
+  row=c.execute('''SELECT a.id AS account_id,a.email,a.active,r.*
+                   FROM global_provider_accounts a JOIN global_provider_requests r ON r.id=a.provider_request_id
+                   WHERE a.id=?''',(account_id,)).fetchone()
+ if not row or not row['active'] or row['status']!='approved':return None
+ return dict(row)
+
+def provider_csrf_ok():
+ submitted=safe(request.form.get('_provider_csrf'),120)
+ expected=safe(session.get('globalProviderCSRF'),120)
+ return bool(submitted and expected and hmac.compare_digest(submitted,expected))
+
+@app.route('/partner/login',methods=['GET','POST'])
+@limiter.limit('8 per 15 minutes',methods=['POST'])
+def global_provider_login():
+ if request.method=='GET':
+  if current_global_provider():return redirect('/partner/workspace')
+  return page('global-provider-login',error='',metaTitle='Verified Partner Sign In | Global Opportunities',robots='noindex,nofollow')
+ email=safe(request.form.get('email'),160).lower()
+ password=request.form.get('password') or ''
+ with conn() as c:
+  account=c.execute('''SELECT a.*,r.status AS provider_status,r.organisation_name
+                       FROM global_provider_accounts a JOIN global_provider_requests r ON r.id=a.provider_request_id
+                       WHERE a.email=? AND a.active=1''',(email,)).fetchone()
+ if not account or not bcrypt.checkpw(password.encode(),account['password_hash']):
+  return page('global-provider-login',error='Email or password was not recognised.',metaTitle='Verified Partner Sign In | Global Opportunities',robots='noindex,nofollow'),401
+ if account['provider_status']!='approved':
+  message='Your verification request is still under review.' if account['provider_status'] in ('pending','needs_info') else 'This provider account is not approved for access. Contact support if you believe this is an error.'
+  return page('global-provider-login',error=message,metaTitle='Verified Partner Sign In | Global Opportunities',robots='noindex,nofollow'),403
+ session['global_provider_account_id']=account['id']
+ session['globalProviderCSRF']=secrets.token_urlsafe(32)
+ with conn() as c:c.execute('UPDATE global_provider_accounts SET last_login_at=? WHERE id=?',(now(),account['id']))
+ global_audit('provider_account_login','provider',account['provider_request_id'],account['email'])
+ return redirect('/partner/workspace')
+
+@app.get('/partner/workspace')
+def global_provider_workspace():
+ provider=current_global_provider()
+ if not provider:return redirect('/partner/login')
+ with conn() as c:
+  offers=[dict(r) for r in c.execute('SELECT * FROM global_opportunities WHERE provider_request_id=? ORDER BY id DESC LIMIT 100',(provider['id'],)).fetchall()]
+ return page('global-provider-workspace',provider=provider,offers=offers,destinations=GLOBAL_DESTINATIONS,
+             providerCSRF=session.get('globalProviderCSRF',''),robots='noindex,nofollow',
+             metaTitle='Partner Workspace | Global Opportunities')
+
+@app.post('/partner/opportunities')
+def global_provider_submit_opportunity():
+ provider=current_global_provider()
+ if not provider:return redirect('/partner/login')
+ if not provider_csrf_ok():return error_page('Session check failed','Reload your partner workspace and try again.',403)
+ title=safe(request.form.get('title'),180)
+ typ=safe(request.form.get('opportunity_type'),30)
+ country=safe(request.form.get('country'),80)
+ organisation=safe(request.form.get('institution_or_employer'),180)
+ programme=safe(request.form.get('programme_or_role'),180)
+ level=safe(request.form.get('study_level'),100)
+ field=safe(request.form.get('field_or_sector'),120)
+ funding=safe(request.form.get('funding_or_salary'),120)
+ try: estimated_cost, cost_basis, confirmed_funding, funding_status = global_cost_fields_from_form(request.form)
+ except ValueError as exc: return error_page('Check the cost details',str(exc),400)
+ eligibility=safe(request.form.get('eligibility_summary'),1200)
+ deadline=safe(request.form.get('deadline'),20)
+ official=safe_url(request.form.get('official_url'))
+ summary=safe(request.form.get('summary'),1600)
+ allowed_types={'institution':{'study'},'sponsor':{'scholarship','study'},'employer':{'employment'},'licensed_agency':{'employment'}}
+ if not all((title,typ in allowed_types.get(provider['provider_type'],set()),country in {d['name'] for d in GLOBAL_DESTINATIONS},organisation,eligibility,official.startswith('https://'),len(summary)>=20)):
+  return error_page('Check the opportunity details','Complete all required details and use an official HTTPS application page for an opportunity type allowed for your organisation.',400)
+ if deadline:
+  try:datetime.strptime(deadline,'%Y-%m-%d')
+  except ValueError:return error_page('Check the deadline','Choose a valid deadline date.',400)
+ stamp=now()
+ with conn() as c:
+  c.execute('''INSERT INTO global_opportunities
+   (provider_request_id,provider_name,title,opportunity_type,country,institution_or_employer,programme_or_role,study_level,field_or_sector,
+    funding_or_salary,estimated_cost_kes,cost_basis,confirmed_funding_kes,funding_status,eligibility_summary,deadline,official_url,summary,status,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)''',
+   (provider['id'],provider['organisation_name'],title,typ,country,organisation,programme,level,field,funding,estimated_cost,cost_basis,confirmed_funding,funding_status,eligibility,deadline,official,summary,stamp,stamp))
+  offer_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+ global_audit('provider_opportunity_submitted','opportunity',offer_id,provider['organisation_name'])
+ return redirect('/partner/workspace?submitted=1')
+
+@app.post('/partner/logout')
+def global_provider_logout():
+ if not provider_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ session.pop('global_provider_account_id',None);session.pop('globalProviderCSRF',None)
+ return redirect('/partner/login')
+
+@app.get('/admin/global-opportunities')
+def admin_global_opportunities():
+ r=admin_required()
+ if r:return r
+ with conn() as c:
+  applicants=[dict(x) for x in c.execute('SELECT * FROM global_applicant_intakes ORDER BY CASE status WHEN \'new\' THEN 0 WHEN \'reviewing\' THEN 1 ELSE 2 END,id DESC LIMIT 150').fetchall()]
+  for item in applicants:
+   try:item['preferred_countries']=json.loads(item.get('preferred_countries_json') or '[]')
+   except Exception:item['preferred_countries']=[]
+  providers=[dict(x) for x in c.execute('SELECT * FROM global_provider_requests ORDER BY CASE status WHEN \'pending\' THEN 0 WHEN \'needs_info\' THEN 1 ELSE 2 END,id DESC LIMIT 100').fetchall()]
+  for item in providers:item['whatsapp_digits']=normalise_whatsapp(item.get('official_phone',''))
+  opportunities=[dict(x) for x in c.execute('SELECT * FROM global_opportunities ORDER BY id DESC LIMIT 100').fetchall()]
+  stats={
+   'applicants_new':c.execute("SELECT COUNT(*) FROM global_applicant_intakes WHERE status='new'").fetchone()[0],
+   'applicants_total':c.execute('SELECT COUNT(*) FROM global_applicant_intakes').fetchone()[0],
+   'providers_pending':c.execute("SELECT COUNT(*) FROM global_provider_requests WHERE status='pending'").fetchone()[0],
+   'providers_total':c.execute('SELECT COUNT(*) FROM global_provider_requests').fetchone()[0],
+   'offers_draft':c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='draft'").fetchone()[0],
+   'offers_verified':c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified'").fetchone()[0],
+  }
+  settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'global_%'")}
+  globalMatches=[dict(x) for x in c.execute("SELECT m.*,a.full_name,a.account_id,a.email,a.phone,o.title,o.country,o.opportunity_type,o.estimated_cost_kes,o.cost_basis,o.confirmed_funding_kes,o.funding_status FROM global_matches m JOIN global_applicant_intakes a ON a.id=m.applicant_id JOIN global_opportunities o ON o.id=m.opportunity_id ORDER BY CASE m.status WHEN 'pending_review' THEN 0 ELSE 1 END,m.match_score DESC LIMIT 150").fetchall()]
+  globalPayments=[dict(x) for x in c.execute("SELECT p.*,a.full_name,a.account_id,a.email,a.phone FROM global_payment_requests p JOIN global_applicant_intakes a ON a.id=p.applicant_id ORDER BY CASE p.status WHEN 'submitted' THEN 0 WHEN 'requested' THEN 1 ELSE 2 END,p.id DESC LIMIT 100").fetchall()]
+  globalFeeds=[dict(x) for x in c.execute('SELECT * FROM global_feed_sources ORDER BY id DESC').fetchall()]
+  globalAccounts=[dict(x) for x in c.execute("SELECT id,reference,account_id,full_name,email,phone,pathway,status,monitoring_status,payment_state,created_at FROM global_applicant_intakes ORDER BY id DESC LIMIT 150").fetchall()]
+  globalRuns=[dict(x) for x in c.execute('SELECT * FROM global_engine_runs ORDER BY id DESC LIMIT 10').fetchall()]
+  globalApplications=[dict(x) for x in c.execute("SELECT ar.*,a.full_name,a.account_id,a.email,a.phone,o.title,o.country FROM global_application_requests ar JOIN global_applicant_intakes a ON a.id=ar.applicant_id JOIN global_matches m ON m.id=ar.match_id JOIN global_opportunities o ON o.id=m.opportunity_id ORDER BY ar.id DESC LIMIT 150").fetchall()]
+ for item in applicants:
+  item['whatsapp_digits']=normalise_whatsapp(item.get('phone',''))
+ flags=global_service_flags()
+ ctx=base_context()
+ ctx.update(robots='noindex,nofollow',metaTitle='Global Opportunities Admin | Kenya Schools',activeAdminPage='global-opportunities',
+            applicants=applicants,providers=providers,globalOffers=opportunities,globalStats=stats,globalFlags=flags,globalSettings=settings,
+            plans=global_plan_catalog(),destinations=GLOBAL_DESTINATIONS,globalMatches=globalMatches,globalPayments=globalPayments,
+            globalFeeds=globalFeeds,globalAccounts=globalAccounts,globalRuns=globalRuns,globalApplications=globalApplications,engineFlash=session.pop('global_engine_flash',''),
+            recoveryCodeFlash=session.pop('global_recovery_code_flash',None))
+ return render_template('admin-global-opportunities.html',**ctx)
+
+@app.post('/admin/global-opportunities/applicants/<int:applicant_id>/review')
+def admin_global_applicant_review(applicant_id):
+ r=admin_guard()
+ if r:return r
+ status=safe(request.form.get('status'),30)
+ note=safe(request.form.get('admin_note'),1200)
+ if status not in ('new','reviewing','contacted','needs_info','not_suitable','closed'):
+  return error_page('Invalid review status','Choose a valid applicant review status.',400)
+ with conn() as c:
+  cur=c.execute('UPDATE global_applicant_intakes SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),applicant_id))
+  if cur.rowcount!=1:abort(404)
+ global_audit('applicant_review_updated','applicant',applicant_id,status)
+ return redirect('/admin/global-opportunities#applicants')
+
+@app.post('/admin/global-opportunities/providers/<int:provider_id>/review')
+def admin_global_provider_review(provider_id):
+ r=admin_guard()
+ if r:return r
+ status=safe(request.form.get('status'),30)
+ note=safe(request.form.get('admin_note'),1200)
+ if status not in ('pending','needs_info','approved','rejected'):
+  return error_page('Invalid provider status','Choose a valid provider decision.',400)
+ with conn() as c:
+  cur=c.execute('UPDATE global_provider_requests SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),provider_id))
+  if cur.rowcount!=1:abort(404)
+ global_audit('provider_verification_decision','provider',provider_id,status)
+ return redirect('/admin/global-opportunities#providers')
+
+@app.post('/admin/global-opportunities/offers/create')
+def admin_global_offer_create():
+ r=admin_guard()
+ if r:return r
+ provider=safe(request.form.get('provider_name'),180)
+ title=safe(request.form.get('title'),180)
+ typ=safe(request.form.get('opportunity_type'),30)
+ country=safe(request.form.get('country'),80)
+ organisation=safe(request.form.get('institution_or_employer'),180)
+ programme=safe(request.form.get('programme_or_role'),180)
+ level=safe(request.form.get('study_level'),100)
+ field=safe(request.form.get('field_or_sector'),120)
+ funding=safe(request.form.get('funding_or_salary'),120)
+ try: estimated_cost, cost_basis, confirmed_funding, funding_status = global_cost_fields_from_form(request.form)
+ except ValueError as exc: return error_page('Check the cost details',str(exc),400)
+ eligibility=safe(request.form.get('eligibility_summary'),1200)
+ deadline=safe(request.form.get('deadline'),20)
+ official=safe_url(request.form.get('official_url'))
+ summary=safe(request.form.get('summary'),1600)
+ if not all((provider,title,typ in ('study','scholarship','employment'),country,organisation,eligibility,official.startswith('https://'),len(summary)>=20)):
+  return error_page('Complete the opportunity','Enter the provider, title, type, country, official HTTPS link, eligibility and summary.',400)
+ if country not in {d['name'] for d in GLOBAL_DESTINATIONS}:
+  return error_page('Choose a supported destination','Select one of the supported destinations.',400)
+ stamp=now()
+ with conn() as c:
+  c.execute('''INSERT INTO global_opportunities
+   (provider_name,title,opportunity_type,country,institution_or_employer,programme_or_role,study_level,field_or_sector,
+    funding_or_salary,estimated_cost_kes,cost_basis,confirmed_funding_kes,funding_status,eligibility_summary,deadline,official_url,summary,status,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)''',
+   (provider,title,typ,country,organisation,programme,level,field,funding,estimated_cost,cost_basis,confirmed_funding,funding_status,eligibility,deadline,official,summary,stamp,stamp))
+  offer_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+ global_audit('opportunity_record_created','opportunity',offer_id,title)
+ return redirect('/admin/global-opportunities#opportunities')
+
+@app.post('/admin/global-opportunities/offers/<int:offer_id>/edit')
+def admin_global_offer_edit(offer_id):
+ r=admin_guard()
+ if r:return r
+ title=safe(request.form.get('title'),180);typ=safe(request.form.get('opportunity_type'),30);country=safe(request.form.get('country'),80)
+ provider=safe(request.form.get('provider_name'),180);organisation=safe(request.form.get('institution_or_employer'),180)
+ programme=safe(request.form.get('programme_or_role'),180);level=safe(request.form.get('study_level'),100);field=safe(request.form.get('field_or_sector'),120)
+ funding=safe(request.form.get('funding_or_salary'),120)
+ try: estimated_cost,cost_basis,confirmed_funding,funding_status=global_cost_fields_from_form(request.form)
+ except ValueError as exc: return error_page('Check the cost details',str(exc),400)
+ eligibility=safe(request.form.get('eligibility_summary'),1200)
+ deadline=safe(request.form.get('deadline'),20);official=safe_url(request.form.get('official_url'));summary=safe(request.form.get('summary'),1600)
+ if not all((title,typ in ('study','scholarship','employment'),country in {d['name'] for d in GLOBAL_DESTINATIONS},provider,organisation,eligibility,official.startswith('https://'),len(summary)>=20)):
+  return error_page('Complete the opportunity details','Check the title, provider, type, country, organisation, eligibility, official HTTPS link and summary.',400)
+ if deadline:
+  try:datetime.strptime(deadline,'%Y-%m-%d')
+  except ValueError:return error_page('Check the deadline','Choose a valid date.',400)
+ with conn() as c:
+  cur=c.execute('''UPDATE global_opportunities SET provider_name=?,title=?,opportunity_type=?,country=?,institution_or_employer=?,programme_or_role=?,study_level=?,field_or_sector=?,funding_or_salary=?,estimated_cost_kes=?,cost_basis=?,confirmed_funding_kes=?,funding_status=?,eligibility_summary=?,deadline=?,official_url=?,summary=?,updated_at=? WHERE id=?''',(provider,title,typ,country,organisation,programme,level,field,funding,estimated_cost,cost_basis,confirmed_funding,funding_status,eligibility,deadline,official,summary,now(),offer_id))
+  if not cur.rowcount:return error_page('Opportunity not found','This opportunity no longer exists.',404)
+ global_audit('opportunity_details_edited','opportunity',offer_id,title)
+ return redirect('/admin/global-opportunities#opportunities')
+
+@app.post('/admin/global-opportunities/offers/<int:offer_id>/status')
+def admin_global_offer_status(offer_id):
+ r=admin_guard()
+ if r:return r
+ status=safe(request.form.get('status'),30)
+ if status not in ('draft','verified','expired','rejected'):
+  return error_page('Invalid opportunity status','Choose a valid opportunity status.',400)
+ # Publishing is split by pathway; no offer becomes public unless the matching
+ # compliance control is active. This prevents a stray click bypassing the gate.
+ flags=global_service_flags()
+ with conn() as c:
+  row=c.execute('SELECT * FROM global_opportunities WHERE id=?',(offer_id,)).fetchone()
+  if not row:abort(404)
+  if status=='verified' and row['opportunity_type'] in ('study','scholarship') and not flags['study_active']:
+   return error_page('Study publishing is locked','Enter and verify the CUE licence or licensed-partner reference before publishing study or scholarship offers.',403)
+  if status=='verified' and row['opportunity_type']=='employment' and not flags['employment_active']:
+   return error_page('Employment publishing is locked','Enter and verify the NEA registration reference before publishing overseas employment offers.',403)
+  c.execute('UPDATE global_opportunities SET status=?,verified_by=?,verified_at=?,updated_at=? WHERE id=?',
+            (status,safe(session.get('adminUsername') or 'admin',100) if status=='verified' else '',now() if status=='verified' else '',now(),offer_id))
+ global_audit('opportunity_status_changed','opportunity',offer_id,status)
+ return redirect('/admin/global-opportunities#opportunities')
+
+@app.post('/admin/global-opportunities/compliance')
+def admin_global_compliance_save():
+ r=admin_guard()
+ if r:return r
+ study_enabled='1' if request.form.get('study_enabled')=='1' else '0'
+ work_enabled='1' if request.form.get('work_enabled')=='1' else '0'
+ plans_enabled='1' if request.form.get('plans_enabled')=='1' else '0'
+ study_ref=safe(request.form.get('study_reference'),180)
+ work_ref=safe(request.form.get('employment_reference'),180)
+ # A tick alone is never enough: a written licence or named licensed partner
+ # reference is required to open each regulated pathway.
+ if study_enabled=='1' and not study_ref:
+  return error_page('Study service remains locked','Enter the CUE licence number or the name and licence reference of your licensed partner.',400)
+ if work_enabled=='1' and not work_ref:
+  return error_page('Employment service remains locked','Enter the NEA agency registration reference before enabling overseas employment.',400)
+ if plans_enabled=='1' and study_enabled!='1':
+  return error_page('Plans remain locked','Study plans cannot be activated before study-service authorisation is recorded.',400)
+ with conn() as c:
+  for key,value in [('global_study_authorized',study_enabled),('global_study_authorization_reference',study_ref),
+                    ('global_employment_authorized',work_enabled),('global_employment_authorization_reference',work_ref),
+                    ('global_plans_active',plans_enabled)]:
+   c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
+ global_audit('global_compliance_controls_updated','settings',None,'study='+study_enabled+'; employment='+work_enabled+'; plans='+plans_enabled)
+ return redirect('/admin/global-opportunities#compliance')
+
+
+@app.post('/internal/global-opportunities/engine')
+def global_engine_cron_endpoint():
+ expected=os.environ.get('GLOBAL_ENGINE_CRON_TOKEN','').strip()
+ supplied=request.headers.get('Authorization','')
+ if len(expected)<32 or not hmac.compare_digest(supplied,'Bearer '+expected):abort(404)
+ result=global_automation_tick(force=True,run_type='external_cron')
+ return jsonify(result),200
+
+@app.post('/admin/global-opportunities/engine/run')
+def admin_global_engine_run():
+ r=admin_guard()
+ if r:return r
+ result=global_automation_tick(force=True,run_type='manual_admin')
+ session['global_engine_flash']=result.get('summary') or result.get('error') or 'Engine run completed.'
+ return redirect('/admin/global-opportunities#engine')
+
+@app.post('/admin/global-opportunities/feeds/add')
+def admin_global_feed_add():
+ r=admin_guard()
+ if r:return r
+ name=safe(request.form.get('source_name'),160);url=safe(request.form.get('feed_url'),500);country=safe(request.form.get('country'),80);typ=safe(request.form.get('opportunity_type'),30)
+ if not name or country not in {d['name'] for d in GLOBAL_DESTINATIONS} or typ not in ('study','scholarship','employment') or not global_safe_feed_url(url):return error_page('Check the feed details','Use a public HTTPS RSS or Atom feed, a supported country and a valid opportunity type.',400)
+ with conn() as c:c.execute('INSERT INTO global_feed_sources(source_name,feed_url,country,opportunity_type,created_at) VALUES(?,?,?,?,?)',(name,url,country,typ,now()))
+ global_audit('global_feed_source_added','feed',None,name+' · '+url)
+ return redirect('/admin/global-opportunities#sources')
+
+@app.post('/admin/global-opportunities/feeds/<int:feed_id>/toggle')
+def admin_global_feed_toggle(feed_id):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:c.execute('UPDATE global_feed_sources SET active=CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id=?',(feed_id,))
+ global_audit('global_feed_source_toggled','feed',feed_id,'active state toggled')
+ return redirect('/admin/global-opportunities#sources')
+
+@app.post('/admin/global-opportunities/matches/<int:match_id>/release')
+def admin_global_match_release(match_id):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  row=c.execute("SELECT m.*,a.email,a.phone,a.full_name,a.pathway,o.title,o.opportunity_type FROM global_matches m JOIN global_applicant_intakes a ON a.id=m.applicant_id JOIN global_opportunities o ON o.id=m.opportunity_id WHERE m.id=?",(match_id,)).fetchone()
+  if not row:return error_page('Match not found','This match no longer exists.',404)
+  if row['budget_fit']=='over_budget' and request.form.get('confirm_over_budget')!='1':return error_page('Budget confirmation required','This opportunity exceeds the applicant maximum budget. Contact the applicant and explicitly confirm they wish to consider it before release.',400)
+  flags=global_service_flags()
+  if row['pathway'] in ('study','scholarship') and not flags.get('study_active'):return error_page('Study pathway is locked','Study authorisation is no longer active.',403)
+  if row['pathway']=='employment' and not flags.get('employment_active'):return error_page('Employment pathway is locked','NEA authorisation is no longer active.',403)
+  c.execute("UPDATE global_matches SET status='released',reviewed_at=?,notified_at=? WHERE id=?",(now(),now(),match_id))
+  c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','queued',?,?,?,?)",(row['applicant_id'],match_id,row['email'],'A potential opportunity match is ready',row['title'],now()))
+ global_audit('global_match_released','match',match_id,row['title'])
+ return redirect('/admin/global-opportunities#matches')
+
+@app.post('/admin/global-opportunities/payments/<int:payment_id>/review')
+def admin_global_payment_review(payment_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20);note=safe(request.form.get('admin_note'),500)
+ if decision not in ('confirm','reject'):return error_page('Choose a payment decision','Select confirm or reject.',400)
+ with conn() as c:
+  payment=c.execute('SELECT * FROM global_payment_requests WHERE id=?',(payment_id,)).fetchone()
+  if not payment:return error_page('Payment not found','This payment request no longer exists.',404)
+  if decision=='confirm':
+   if not safe(payment['submitted_reference'],100):return error_page('Payment reference required','Ask the applicant to submit the transaction reference before confirming payment.',400)
+   days=max(30,min(365,int(global_setting('global_monitoring_days','180'))));start=datetime.now(timezone.utc);end=start+timedelta(days=days)
+   applicant_state=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(payment['applicant_id'],)).fetchone()
+   flags=global_service_flags()
+   if not applicant_state or applicant_state['pathway'] not in ('study','scholarship') or not flags.get('study_active') or not flags.get('plans_active'):
+    return error_page('Study plan authorisation is not active','Do not confirm this payment until the required study-service authorisation is active.',403)
+   if applicant_state['monitoring_status']=='active' and applicant_state['monitoring_ends_at']:
+    try:end=max(end,datetime.fromisoformat(applicant_state['monitoring_ends_at'])+timedelta(days=days))
+    except Exception:pass
+    credits=int(applicant_state['credits_total'] or 0)+5
+   else:credits=5
+   c.execute("UPDATE global_payment_requests SET status='confirmed',confirmed_at=?,reviewed_by=?,admin_note=? WHERE id=?",(now(),safe(session.get('adminUsername') or 'admin',100),note,payment_id))
+   c.execute("UPDATE global_applicant_intakes SET payment_state='confirmed',monitoring_status='active',monitoring_starts_at=CASE WHEN monitoring_starts_at='' THEN ? ELSE monitoring_starts_at END,monitoring_ends_at=?,plan_code=?,credits_total=?,admin_approved_at=? WHERE id=?",(start.isoformat(),end.isoformat(),payment['plan_code'],credits,now(),payment['applicant_id']))
+  else:
+   c.execute("UPDATE global_payment_requests SET status='rejected',reviewed_by=?,admin_note=? WHERE id=?",(safe(session.get('adminUsername') or 'admin',100),note,payment_id))
+   c.execute("UPDATE global_applicant_intakes SET payment_state='rejected' WHERE id=?",(payment['applicant_id'],))
+ global_audit('global_payment_reviewed','payment',payment_id,decision)
+ return redirect('/admin/global-opportunities#payments')
+
+@app.post('/admin/global-opportunities/applicants/<int:applicant_id>/reset-code')
+def admin_global_applicant_reset_code(applicant_id):
+ r=admin_guard()
+ if r:return r
+ code=secrets.token_urlsafe(9);expiry=(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()
+ with conn() as c:
+  target=c.execute('SELECT account_id FROM global_applicant_intakes WHERE id=?',(applicant_id,)).fetchone()
+  if not target:return error_page('Applicant not found','This applicant account no longer exists.',404)
+  if not target['account_id']:return error_page('No applicant account ID','This is a legacy enquiry without a login account.',400)
+  cur=c.execute('UPDATE global_applicant_intakes SET admin_recovery_hash=?,admin_recovery_expires_at=? WHERE id=?',(global_account_hash(code),expiry,applicant_id))
+ global_audit('admin_recovery_code_issued','applicant',applicant_id,'24-hour single-use code')
+ session['global_recovery_code_flash']={'applicant_id':applicant_id,'code':code}
+ return redirect('/admin/global-opportunities#accounts')
+
+@app.post('/admin/global-opportunities/applicants/<int:applicant_id>/approve')
+def admin_global_applicant_approve(applicant_id):
+ r=admin_guard()
+ if r:return r
+ flags=global_service_flags()
+ with conn() as c:row=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(applicant_id,)).fetchone()
+ if not row:return error_page('Applicant not found','This applicant account no longer exists.',404)
+ if row['pathway'] in ('study','scholarship') and not flags.get('study_active'):return error_page('Study pathway locked','Complete the applicable CUE authorisation before approving paid matching.',403)
+ if row['pathway']=='employment' and not flags.get('employment_active'):return error_page('Employment pathway locked','Complete NEA registration before approving employment matching.',403)
+ if row['pathway']=='employment':
+  days=max(30,min(365,int(global_setting('global_monitoring_days','180'))));start=datetime.now(timezone.utc);end=start+timedelta(days=days)
+  with conn() as c:c.execute("UPDATE global_applicant_intakes SET monitoring_status='active',monitoring_starts_at=?,monitoring_ends_at=?,credits_total=0,admin_approved_at=?,status='approved',updated_at=? WHERE id=?",(start.isoformat(),end.isoformat(),now(),now(),applicant_id))
+ else:
+  with conn() as c:c.execute("UPDATE global_applicant_intakes SET monitoring_status='awaiting_payment',admin_approved_at=?,status='approved',updated_at=? WHERE id=?",(now(),now(),applicant_id))
+ global_audit('applicant_approved_for_service','applicant',applicant_id,row['pathway'])
+ return redirect('/admin/global-opportunities#applicants')
+
+
+# ---- Release 22: applicant accounts, recovery, payments, feed discovery and matching ----
+GLOBAL_SECURITY_QUESTIONS = (
+ 'What was the name of your first school?',
+ 'What was the name of your first teacher?',
+ 'What was the first town you lived in?',
+ 'What was the name of your childhood best friend?',
+ 'What was your first memorable nickname?'
+)
+
+def global_account_hash(value):
+ return sha256((str(value or '')+'|'+app.secret_key).encode()).hexdigest()
+
+def global_account_row(account_id):
+ with conn() as c:row=c.execute('SELECT * FROM global_applicant_intakes WHERE account_id=?',(safe(account_id,40).upper(),)).fetchone()
+ return dict(row) if row else None
+
+def current_global_applicant():
+ aid=session.get('global_applicant_id')
+ if not aid:return None
+ with conn() as c:row=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(aid,)).fetchone()
+ return dict(row) if row else None
+
+def global_applicant_csrf_ok():
+ submitted=safe(request.form.get('_applicant_csrf'),120);expected=safe(session.get('globalApplicantCSRF'),120)
+ return bool(submitted and expected and hmac.compare_digest(submitted,expected))
+
+def global_password_hash(password):
+ return bcrypt.hashpw(sha256(password.encode()).digest(),bcrypt.gensalt())
+
+def global_password_check(password,stored):
+ try:return bool(stored) and bcrypt.checkpw(sha256(password.encode()).digest(),stored)
+ except Exception:return False
+
+def global_security_answer_hash(answer):
+ return bcrypt.hashpw(sha256(answer.casefold().strip().encode()).digest(),bcrypt.gensalt())
+
+def global_security_answer_check(answer,stored):
+ try:return bool(stored) and bcrypt.checkpw(sha256(answer.casefold().strip().encode()).digest(),stored)
+ except Exception:return False
+
+def global_plan_catalog():
+ return {key:{**value,'price':max(0,int(global_setting('global_plan_'+key+'_price',str(value['price']))))} for key,value in GLOBAL_PLANS.items()}
+
+def global_password_valid(password):
+ return isinstance(password,str) and len(password)>=12 and len(password)<=128
+
+def global_issue_recovery_token(applicant_id,purpose='security_question',minutes=20):
+ token=secrets.token_urlsafe(32); stamp=datetime.now(timezone.utc); expiry=(stamp+timedelta(minutes=minutes)).isoformat()
+ with conn() as c:
+  c.execute('UPDATE global_recovery_tokens SET used_at=? WHERE applicant_id=? AND used_at=\'\' AND expires_at<?',(now(),applicant_id,now()))
+  c.execute('INSERT INTO global_recovery_tokens(applicant_id,token_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?)',(applicant_id,global_account_hash(token),purpose,expiry,now()))
+ return token
+
+def global_cost_fields_from_form(form):
+ try: estimated=max(0,min(100000000,int(form.get('estimated_cost_kes') or 0)))
+ except (TypeError,ValueError): estimated=0
+ try: confirmed=max(0,min(100000000,int(form.get('confirmed_funding_kes') or 0)))
+ except (TypeError,ValueError): confirmed=0
+ basis=safe(form.get('cost_basis'),30) or 'unknown'
+ funding_status=safe(form.get('funding_status'),30) or 'none'
+ if basis not in ('annual','full_programme','semester','unknown'): basis='unknown'
+ if funding_status not in ('none','unconfirmed','confirmed'): funding_status='none'
+ if estimated<=0: basis='unknown'
+ if confirmed<=0 and funding_status=='confirmed': funding_status='unconfirmed'
+ if funding_status!='confirmed': confirmed=0
+ if estimated>0 and basis=='unknown': raise ValueError('Select whether the cost is per year, per semester or for the full programme.')
+ if confirmed>estimated: raise ValueError('Confirmed funding cannot exceed the estimated total cost.')
+ return estimated,basis,confirmed,funding_status
+
+def global_match_score(applicant,offer):
+ reasons=[];score=0;budget_fit='unknown';net_cost=0;budget_basis=applicant.get('budget_basis') or 'annual'
+ pathway=applicant.get('pathway','');typ=offer.get('opportunity_type','')
+ if pathway=='study' and typ in ('study','scholarship'):score+=25;reasons.append('study pathway')
+ elif pathway=='scholarship' and typ in ('scholarship','study'):score+=25;reasons.append('scholarship pathway')
+ elif pathway=='employment' and typ=='employment':score+=25;reasons.append('employment pathway')
+ else:return 0,'','unknown',0,'unknown'
+ try:countries=json.loads(applicant.get('preferred_countries_json') or '[]')
+ except Exception:countries=[]
+ if offer.get('country') not in countries:return 0,'','unknown',0,'unknown'
+ score+=25;reasons.append('selected country')
+ field=(applicant.get('qualification_subject') or '')+' '+(applicant.get('target_course_or_role') or '')
+ target=' '.join([offer.get('field_or_sector') or '',offer.get('programme_or_role') or '',offer.get('summary') or '',offer.get('eligibility_summary') or ''])
+ stop={'with','from','course','role','study','work','your','that','this','and','the','for','level','degree'}
+ words={w for w in re.findall(r'[a-z]{4,}',field.lower()) if w not in stop}
+ overlap=words.intersection(set(re.findall(r'[a-z]{4,}',target.lower())))
+ if overlap:score+=min(30,10*len(overlap));reasons.append('related field: '+', '.join(sorted(overlap)[:4]))
+ else:score-=15
+ level=(applicant.get('highest_qualification') or '').lower();offer_level=(offer.get('study_level') or '').lower()
+ if level and offer_level:
+  if level in offer_level or offer_level in level:score+=15;reasons.append('qualification level appears compatible')
+  else:score-=10;reasons.append('qualification level needs manual checking')
+ elif offer_level:score+=3
+ if applicant.get('funding_need')=='Fully funded required':
+  funding=(offer.get('funding_or_salary') or '').lower()
+  if ('fully funded' in funding or 'full scholarship' in funding or 'full tuition' in funding) and offer.get('funding_status')=='confirmed':score+=10;reasons.append('full funding recorded as confirmed')
+  else:score-=5;reasons.append('full funding requirement needs verification')
+ # Compare costs only for study pathways and only when the periods match.
+ if pathway in ('study','scholarship'):
+  est=int(offer.get('estimated_cost_kes') or 0);confirmed=int(offer.get('confirmed_funding_kes') or 0)
+  applicant_comfort=int(applicant.get('budget_comfort_kes') or 0);applicant_max=int(applicant.get('budget_max_kes') or 0)
+  if est>0 and offer.get('cost_basis')==budget_basis and (applicant_comfort or applicant_max):
+   net_cost=max(0,est-(confirmed if offer.get('funding_status')=='confirmed' else 0));max_budget=applicant_max or applicant_comfort
+   if net_cost<=applicant_comfort and applicant_comfort>0:
+    budget_fit='within_budget';score+=10;reasons.append('estimated net cost is within comfortable budget')
+   elif net_cost<=max_budget:
+    budget_fit='stretch';score+=5;reasons.append('estimated net cost is above preferred budget but within maximum')
+   else:
+    budget_fit='over_budget';score-=20;reasons.append('estimated net cost exceeds stated maximum budget; owner confirmation required')
+   if offer.get('funding_status')=='unconfirmed':reasons.append('additional funding is unconfirmed and was not deducted')
+   if offer.get('funding_status')=='confirmed' and confirmed:reasons.append('confirmed funding deducted from estimated cost')
+  elif est>0 and offer.get('cost_basis')!=budget_basis:
+   budget_fit='period_mismatch';reasons.append('cost and applicant budget use different periods; manual comparison required')
+  elif est<=0:
+   budget_fit='cost_unknown';reasons.append('opportunity cost not supplied; affordability must be checked')
+  else:
+   budget_fit='budget_unspecified';reasons.append('applicant budget not supplied')
+ if applicant.get('grade_or_result'):reasons.append('grade/result requires manual eligibility check')
+ return max(0,min(score,100)),'; '.join(reasons),budget_fit,net_cost,budget_basis
+
+def global_safe_feed_url(url):
+ parsed=urlparse(url or '')
+ if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password:return False
+ try:
+  addresses=socket.getaddrinfo(parsed.hostname,443,type=socket.SOCK_STREAM)
+  for item in addresses:
+   ip=ipaddress.ip_address(item[4][0])
+   if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:return False
+ except Exception:return False
+ return True
+
+def global_fetch_feed(feed):
+ url=feed['feed_url']
+ if not global_safe_feed_url(url):raise ValueError('Feed URL must be a public HTTPS address.')
+ class SafeRedirect(urllib.request.HTTPRedirectHandler):
+  def redirect_request(self,req,fp,code,msg,headers,newurl):
+   absolute=urllib.request.urljoin(req.full_url,newurl)
+   if not global_safe_feed_url(absolute):raise urllib.error.HTTPError(absolute,code,'Unsafe redirect blocked',headers,fp)
+   return super().redirect_request(req,fp,code,msg,headers,absolute)
+ opener=urllib.request.build_opener(SafeRedirect())
+ req=urllib.request.Request(url,headers={'User-Agent':'KenyaSchools-GlobalOpportunities/1.0 (+https://kenyanschools.co.ke)','Accept':'application/rss+xml, application/atom+xml, application/xml, text/xml'})
+ with opener.open(req,timeout=15) as response:
+  data=response.read(2_000_000)
+ 
+ if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():raise ValueError('Feed XML with document type or entity declarations is not accepted.')
+ root=ET.fromstring(data); items=[]
+ for node in root.findall('.//item')[:60]:
+  def txt(tag):return (node.findtext(tag) or '').strip()
+  items.append({'title':txt('title'),'link':txt('link'),'guid':txt('guid') or txt('link') or txt('title'),'description':re.sub(r'<[^>]+>',' ',txt('description'))[:1600],'published':txt('pubDate')})
+ # Atom feeds
+ if not items:
+  ns={'a':'http://www.w3.org/2005/Atom'}
+  for node in root.findall('.//a:entry',ns)[:60]:
+   title=node.findtext('a:title',default='',namespaces=ns); summary=node.findtext('a:summary',default='',namespaces=ns) or node.findtext('a:content',default='',namespaces=ns)
+   link_node=node.find('a:link',ns); link=link_node.get('href','') if link_node is not None else ''
+   guid=node.findtext('a:id',default='',namespaces=ns) or link
+   pub=node.findtext('a:published',default='',namespaces=ns) or node.findtext('a:updated',default='',namespaces=ns)
+   items.append({'title':title.strip(),'link':link.strip(),'guid':guid.strip(),'description':re.sub(r'<[^>]+>',' ',summary)[:1600],'published':pub.strip()})
+ return items
+
+def global_run_feed_sources():
+ with conn() as c:feeds=[dict(r) for r in c.execute('SELECT * FROM global_feed_sources WHERE active=1 ORDER BY id').fetchall()]
+ imported=checked=errors=0
+ for feed in feeds:
+  checked+=1; stamp=now(); count=0; err=''
+  try:
+   entries=global_fetch_feed(feed)
+   for item in entries:
+    title=safe(item['title'],180); link=safe_url(item['link']); guid=safe(item['guid'],500)
+    if not title or not link.startswith('https://') or not guid:continue
+    summary=safe(item['description'],1600) or 'Imported from an administrator-configured source. Review the official listing and eligibility before publication.'
+    with conn() as c:
+     exists=c.execute('SELECT 1 FROM global_opportunities WHERE source_feed_id=? AND source_guid=?',(feed['id'],guid)).fetchone()
+     if exists:continue
+     c.execute('''INSERT INTO global_opportunities(source_feed_id,source_guid,source_url,external_published_at,provider_name,title,opportunity_type,country,institution_or_employer,eligibility_summary,official_url,summary,status,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)''',(feed['id'],guid,link,item['published'],feed['source_name'],title,feed['opportunity_type'],feed['country'],feed['source_name'],'Imported feed item — administrator must verify eligibility and details.',link,summary,stamp,stamp))
+     count+=1;imported+=1
+  except Exception as exc:err=safe(str(exc),500);errors+=1;log_error(exc,'global-feed-'+str(feed['id']))
+  with conn() as c:c.execute('UPDATE global_feed_sources SET last_checked_at=?,last_success_at=?,last_error=?,items_imported=items_imported+? WHERE id=?',(stamp,stamp if not err else '',err,count,feed['id']))
+ return checked,imported,errors
+
+def global_run_matching():
+ flags=global_service_flags()
+ if not flags.get('plans_active') and not flags.get('employment_active'):return 0
+ stamp=now(); created=0
+ with conn() as c:
+  applicants=[dict(r) for r in c.execute("SELECT * FROM global_applicant_intakes WHERE monitoring_status='active' AND monitoring_ends_at>? AND (payment_state='confirmed' OR pathway='employment')",(stamp,)).fetchall()]
+  offers=[dict(r) for r in c.execute("SELECT * FROM global_opportunities WHERE status='verified' AND (deadline='' OR deadline IS NULL OR date(deadline)>=date('now'))").fetchall()]
+  for applicant in applicants:
+   if applicant.get('pathway') in ('study','scholarship') and not flags.get('study_active'):continue
+   if applicant.get('pathway')=='employment' and not flags.get('employment_active'):continue
+   for offer in offers:
+    score,reason,budget_fit,net_cost,budget_basis=global_match_score(applicant,offer)
+    if score<60:continue
+    cur=c.execute("INSERT OR IGNORE INTO global_matches(applicant_id,opportunity_id,match_score,match_reason,budget_fit,net_cost_kes,budget_basis,status,created_at) VALUES(?,?,?,?,?,?,?, 'pending_review',?)",(applicant['id'],offer['id'],score,reason,budget_fit,net_cost,budget_basis,stamp))
+    if cur.rowcount:created+=1
+   c.execute('UPDATE global_applicant_intakes SET last_match_check_at=? WHERE id=?',(stamp,applicant['id']))
+ return created
+
+def global_automation_tick(force=False,run_type='scheduled'):
+ with conn() as c:
+  last=c.execute('SELECT started_at FROM global_engine_runs ORDER BY id DESC LIMIT 1').fetchone()
+ if not force and last:
+  try:
+   mins=max(15,int(global_setting('global_engine_interval_minutes','60'))); last_dt=datetime.fromisoformat(last['started_at'])
+   if (datetime.now(timezone.utc)-last_dt).total_seconds()<mins*60:return {'skipped':True}
+  except Exception:pass
+ started=now(); checked=imported=matches=errors=0
+ with conn() as c:cur=c.execute("INSERT INTO global_engine_runs(run_type,status,started_at) VALUES(?,'running',?)",(run_type,started)); run_id=cur.lastrowid
+ try:
+  checked,imported,errors=global_run_feed_sources(); matches=global_run_matching()
+  summary=f'{checked} feeds checked; {imported} new draft items; {matches} potential matches; {errors} feed errors.'
+  with conn() as c:c.execute("UPDATE global_engine_runs SET status='completed',feeds_checked=?,items_imported=?,matches_created=?,errors_count=?,summary=?,finished_at=? WHERE id=?",(checked,imported,matches,errors,summary,now(),run_id))
+  global_audit('automation_engine_run','engine',run_id,summary)
+  return {'run_id':run_id,'feeds_checked':checked,'items_imported':imported,'matches_created':matches,'errors':errors,'summary':summary}
+ except Exception as exc:
+  log_error(exc,'global-engine-run')
+  with conn() as c:c.execute("UPDATE global_engine_runs SET status='failed',errors_count=1,summary=?,finished_at=? WHERE id=?",(safe(str(exc),500),now(),run_id))
+  return {'run_id':run_id,'error':safe(str(exc),500)}
+
+@app.get('/my-opportunities/welcome')
+def global_account_welcome():
+ return page('global-account-welcome',reference=safe(request.args.get('ref'),40),accountId=session.get('global_new_account_id',''),robots='noindex,nofollow',metaTitle='Your Global Opportunities Account')
+
+@app.route('/my-opportunities/login',methods=['GET','POST'])
+@limiter.limit('8 per 15 minutes',methods=['POST'])
+def global_applicant_login():
+ if request.method=='GET':return page('global-account-login',error='',robots='noindex,nofollow',metaTitle='Applicant Sign In')
+ account_id=safe(request.form.get('account_id'),40).upper(); password=request.form.get('password') or ''; applicant=global_account_row(account_id)
+ if not applicant or not applicant.get('password_hash'):
+  return page('global-account-login',error='Account ID or password was not recognised.',robots='noindex,nofollow',metaTitle='Applicant Sign In'),401
+ if applicant.get('login_locked_until') and applicant['login_locked_until']>now():return page('global-account-login',error='Sign-in is temporarily locked. Try again later or use account recovery.',robots='noindex,nofollow',metaTitle='Applicant Sign In'),429
+ if not global_password_check(password,applicant['password_hash']):
+  attempts=int(applicant.get('login_failed_attempts') or 0)+1; lock=(datetime.now(timezone.utc)+timedelta(minutes=20)).isoformat() if attempts>=6 else ''
+  with conn() as c:c.execute('UPDATE global_applicant_intakes SET login_failed_attempts=?,login_locked_until=? WHERE id=?',(attempts,lock,applicant['id']))
+  return page('global-account-login',error='Account ID or password was not recognised.',robots='noindex,nofollow',metaTitle='Applicant Sign In'),401
+ with conn() as c:c.execute('UPDATE global_applicant_intakes SET login_failed_attempts=0,login_locked_until=\'\' WHERE id=?',(applicant['id'],))
+ session.clear();session['global_applicant_id']=applicant['id'];session['globalApplicantCSRF']=secrets.token_urlsafe(32)
+ global_audit('applicant_account_login','applicant',applicant['id'],account_id)
+ return redirect('/my-opportunities/dashboard')
+
+@app.get('/my-opportunities/dashboard')
+def global_applicant_dashboard():
+ applicant=current_global_applicant()
+ if not applicant:return redirect('/my-opportunities/login')
+ try:applicant['countries']=json.loads(applicant.get('preferred_countries_json') or '[]')
+ except Exception:applicant['countries']=[]
+ with conn() as c:
+  matches=[dict(r) for r in c.execute("SELECT m.*,o.title,o.country,o.opportunity_type,o.institution_or_employer,o.programme_or_role,o.eligibility_summary,o.deadline,o.official_url,o.summary,o.estimated_cost_kes,o.cost_basis,o.confirmed_funding_kes,o.funding_status FROM global_matches m JOIN global_opportunities o ON o.id=m.opportunity_id WHERE m.applicant_id=? AND m.status='released' ORDER BY m.match_score DESC,m.created_at DESC",(applicant['id'],)).fetchall()]
+  payments=[dict(r) for r in c.execute('SELECT * FROM global_payment_requests WHERE applicant_id=? ORDER BY id DESC LIMIT 8',(applicant['id'],)).fetchall()]
+  notifications=[dict(r) for r in c.execute('SELECT * FROM global_notifications WHERE applicant_id=? ORDER BY id DESC LIMIT 15',(applicant['id'],)).fetchall()]
+  applications=[dict(r) for r in c.execute('SELECT * FROM global_application_requests WHERE applicant_id=? ORDER BY id DESC',(applicant['id'],)).fetchall()]
+  used_match_ids={r['match_id'] for r in applications}
+  pending=c.execute("SELECT COUNT(*) FROM global_matches WHERE applicant_id=? AND status='pending_review'",(applicant['id'],)).fetchone()[0]
+ return page('global-account-dashboard',applicant=applicant,matches=matches,payments=payments,notifications=notifications,applications=applications,usedMatchIds=used_match_ids,pendingMatches=pending,monitoringExpired=bool(applicant.get('monitoring_ends_at') and applicant.get('monitoring_ends_at')<=now()),plans=global_plan_catalog(),destinations=GLOBAL_DESTINATIONS,flags=global_service_flags(),applicantCSRF=session.get('globalApplicantCSRF',''),robots='noindex,nofollow',metaTitle='My Global Opportunities Dashboard')
+
+@app.post('/my-opportunities/profile/countries')
+def global_applicant_update_countries():
+ applicant=current_global_applicant()
+ if not applicant:return redirect('/my-opportunities/login')
+ if not global_applicant_csrf_ok():return error_page('Session check failed','Reload your dashboard and try again.',403)
+ chosen=[x for x in request.form.getlist('preferred_countries') if x in {d['name'] for d in GLOBAL_DESTINATIONS}]
+ if not chosen:return error_page('Choose at least one country','Keep at least one preferred destination in your profile.',400)
+ if applicant.get('payment_state')=='confirmed' and applicant.get('plan_code') in GLOBAL_PLANS and int(applicant.get('credits_used') or 0)<int(applicant.get('credits_total') or 0) and applicant.get('monitoring_ends_at','')>now() and len(chosen)>GLOBAL_PLANS[applicant['plan_code']]['countries']:
+  return error_page('Your current plan has a country limit','Choose fewer countries or wait until your current credits or monitoring period end before switching to a wider plan.',400)
+ with conn() as c:c.execute('UPDATE global_applicant_intakes SET preferred_countries_json=?,updated_at=? WHERE id=?',(json.dumps(chosen,ensure_ascii=False),now(),applicant['id']))
+ global_audit('applicant_country_preferences_updated','applicant',applicant['id'],', '.join(chosen))
+ return redirect('/my-opportunities/dashboard')
+
+@app.post('/my-opportunities/matches/<int:match_id>/request')
+def global_applicant_request_application(match_id):
+ applicant=current_global_applicant()
+ if not applicant:return redirect('/my-opportunities/login')
+ if not global_applicant_csrf_ok():return error_page('Session check failed','Reload your dashboard and try again.',403)
+ if applicant.get('pathway') not in ('study','scholarship') or applicant.get('payment_state')!='confirmed' or applicant.get('monitoring_status')!='active' or applicant.get('monitoring_ends_at','')<=now():return error_page('Application support unavailable','Application support credits are available only on an active study or scholarship plan.',403)
+ with conn() as c:
+  match=c.execute("SELECT * FROM global_matches WHERE id=? AND applicant_id=? AND status='released'",(match_id,applicant['id'])).fetchone()
+  if not match:return error_page('Match unavailable','This opportunity is no longer available in your account.',404)
+  if int(applicant.get('credits_used') or 0)>=int(applicant.get('credits_total') or 0):return error_page('No application credits remaining','Request a new five-credit package from your dashboard.',403)
+  ref=global_intake_reference('APP')
+  try:c.execute("INSERT INTO global_application_requests(applicant_id,match_id,request_reference,status,created_at,updated_at) VALUES(?,?,?,'received',?,?)",(applicant['id'],match_id,ref,now(),now()))
+  except sqlite3.IntegrityError:return error_page('Already requested','You have already requested assistance for this opportunity.',409)
+  c.execute('UPDATE global_applicant_intakes SET credits_used=credits_used+1 WHERE id=?',(applicant['id'],))
+ global_audit('application_assistance_requested','application_request',None,ref)
+ return redirect('/my-opportunities/dashboard?application='+quote_plus(ref))
+
+@app.post('/my-opportunities/logout')
+def global_applicant_logout():
+ if safe(session.get('globalApplicantCSRF'),120)!=safe(request.form.get('_applicant_csrf'),120):return error_page('Session check failed','Reload your dashboard and try again.',403)
+ session.pop('global_applicant_id',None);session.pop('globalApplicantCSRF',None);return redirect('/my-opportunities/login')
+
+@app.route('/my-opportunities/forgot',methods=['GET','POST'])
+@limiter.limit('5 per hour',methods=['POST'])
+def global_applicant_forgot():
+ if request.method=='GET':return page('global-account-forgot',stage='account',error='',robots='noindex,nofollow',metaTitle='Recover Global Opportunities Account')
+ account_id=safe(request.form.get('account_id'),40).upper(); applicant=global_account_row(account_id)
+ if not applicant:return page('global-account-forgot',stage='account',error='We could not verify those details.',robots='noindex,nofollow',metaTitle='Recover Account'),404
+ if applicant.get('recovery_locked_until') and applicant['recovery_locked_until']>now():return page('global-account-forgot',stage='account',error='Recovery is temporarily locked. Contact the site administrator.',robots='noindex,nofollow',metaTitle='Recover Account'),429
+ session['global_recovery_applicant_id']=applicant['id']
+ return page('global-account-forgot',stage='question',question=applicant.get('security_question',''),error='',robots='noindex,nofollow',metaTitle='Recover Account')
+
+@app.post('/my-opportunities/forgot/verify')
+@limiter.limit('5 per hour')
+def global_applicant_forgot_verify():
+ aid=session.get('global_recovery_applicant_id'); answer=safe(request.form.get('security_answer'),180).casefold()
+ with conn() as c:applicant=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(aid,)).fetchone() if aid else None
+ if not applicant:return redirect('/my-opportunities/forgot')
+ if applicant['recovery_locked_until'] and applicant['recovery_locked_until']>now():return page('global-account-forgot',stage='question',question=applicant['security_question'],error='Recovery is temporarily locked.',robots='noindex,nofollow'),429
+ good=bool(applicant['security_answer_hash']) and global_security_answer_check(answer,applicant['security_answer_hash'])
+ if not good:
+  attempts=int(applicant['recovery_failed_attempts'] or 0)+1;lock=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat() if attempts>=5 else ''
+  with conn() as c:c.execute('UPDATE global_applicant_intakes SET recovery_failed_attempts=?,recovery_locked_until=? WHERE id=?',(attempts,lock,aid))
+  return page('global-account-forgot',stage='question',question=applicant['security_question'],error='The answer did not match. Try again or contact the administrator.',robots='noindex,nofollow'),401
+ with conn() as c:c.execute('UPDATE global_applicant_intakes SET recovery_failed_attempts=0,recovery_locked_until=\'\' WHERE id=?',(aid,))
+ token=global_issue_recovery_token(aid,'security_question',20);session.pop('global_recovery_applicant_id',None)
+ return redirect('/my-opportunities/reset/'+quote_plus(token))
+
+@app.get('/my-opportunities/reset/<token>')
+def global_applicant_reset_form(token):
+ with conn() as c:row=c.execute('SELECT applicant_id FROM global_recovery_tokens WHERE token_hash=? AND purpose IN (\'security_question\',\'admin\') AND used_at=\'\' AND expires_at>?',(global_account_hash(token),now())).fetchone()
+ if not row:return error_page('Recovery link expired','Start account recovery again or request a new administrator recovery code.',400)
+ return page('global-account-reset',token=token,error='',robots='noindex,nofollow',metaTitle='Set a New Password')
+
+@app.post('/my-opportunities/reset/<token>')
+@limiter.limit('6 per hour')
+def global_applicant_reset_password(token):
+ password=request.form.get('password') or '';confirm=request.form.get('password_confirm') or ''
+ if not global_password_valid(password) or password!=confirm:return page('global-account-reset',token=token,error='Use at least 12 characters and enter the same password twice.',robots='noindex,nofollow'),400
+ with conn() as c:row=c.execute('SELECT * FROM global_recovery_tokens WHERE token_hash=? AND used_at=\'\' AND expires_at>?',(global_account_hash(token),now())).fetchone()
+ if not row:return error_page('Recovery link expired','Start account recovery again.',400)
+ with conn() as c:
+  c.execute('UPDATE global_applicant_intakes SET password_hash=?,admin_recovery_hash=\'\',admin_recovery_expires_at=\'\',login_failed_attempts=0,login_locked_until=\'\' WHERE id=?',(global_password_hash(password),row['applicant_id']))
+  c.execute('UPDATE global_recovery_tokens SET used_at=? WHERE id=?',(now(),row['id']))
+ global_audit('applicant_password_reset','applicant',row['applicant_id'],row['purpose'])
+ return redirect('/my-opportunities/login?reset=1')
+
+@app.route('/my-opportunities/admin-recovery',methods=['GET','POST'])
+@limiter.limit('5 per hour',methods=['POST'])
+def global_applicant_admin_recovery():
+ if request.method=='GET':return page('global-account-admin-recovery',error='',robots='noindex,nofollow',metaTitle='Administrator Recovery Code')
+ account_id=safe(request.form.get('account_id'),40).upper();code=safe(request.form.get('recovery_code'),40);password=request.form.get('password') or '';confirm=request.form.get('password_confirm') or ''
+ applicant=global_account_row(account_id)
+ if not applicant or not applicant.get('admin_recovery_hash') or applicant.get('admin_recovery_expires_at','')<now() or not hmac.compare_digest(global_account_hash(code),applicant.get('admin_recovery_hash','')):return page('global-account-admin-recovery',error='The account ID or recovery code is invalid or expired.',robots='noindex,nofollow'),400
+ if not global_password_valid(password) or password!=confirm:return page('global-account-admin-recovery',error='Use at least 12 characters and enter the same password twice.',robots='noindex,nofollow'),400
+ with conn() as c:c.execute("UPDATE global_applicant_intakes SET password_hash=?,admin_recovery_hash='',admin_recovery_expires_at='',login_failed_attempts=0,login_locked_until='' WHERE id=?",(global_password_hash(password),applicant['id']))
+ global_audit('applicant_password_reset','applicant',applicant['id'],'administrator-issued recovery code')
+ return redirect('/my-opportunities/login?reset=1')
+
+@app.post('/my-opportunities/payments/request')
+def global_applicant_payment_request():
+ applicant=current_global_applicant()
+ if not applicant:return redirect('/my-opportunities/login')
+ if not global_applicant_csrf_ok():return error_page('Session check failed','Reload your dashboard and try again.',403)
+ plan=safe(request.form.get('plan_code'),20);flags=global_service_flags()
+ first_activation=applicant.get('monitoring_status')=='awaiting_payment' and bool(applicant.get('admin_approved_at'))
+ renewal=applicant.get('monitoring_status')=='active' and applicant.get('payment_state')=='confirmed' and (int(applicant.get('credits_used') or 0)>=int(applicant.get('credits_total') or 0) or applicant.get('monitoring_ends_at','')<=now())
+ if plan not in GLOBAL_PLANS or not flags.get('plans_active') or not flags.get('study_active') or applicant.get('pathway') not in ('study','scholarship') or not (first_activation or renewal):
+  return error_page('Plan activation unavailable','Your profile must be approved, or your current application credits must be used, before requesting another plan.',403)
+ try:chosen=json.loads(applicant.get('preferred_countries_json') or '[]')
+ except Exception:chosen=[]
+ if len(chosen)>GLOBAL_PLANS[plan]['countries']:return error_page('Country selection exceeds this plan','Update your country preferences or choose a wider plan.',400)
+ amount=int(global_setting('global_plan_'+plan+'_price',str(GLOBAL_PLANS[plan]['price'])))
+ with conn() as c:
+  existing=c.execute("SELECT request_reference FROM global_payment_requests WHERE applicant_id=? AND status IN ('requested','submitted') ORDER BY id DESC LIMIT 1",(applicant['id'],)).fetchone()
+  if existing:return redirect('/my-opportunities/dashboard?payment='+quote_plus(existing['request_reference']))
+ ref=global_intake_reference('PAY')
+ with conn() as c:
+  c.execute("INSERT INTO global_payment_requests(applicant_id,request_reference,plan_code,amount_kes,status,created_at) VALUES(?,?,?,?, 'requested',?)",(applicant['id'],ref,plan,amount,now()))
+  c.execute("UPDATE global_applicant_intakes SET payment_state='requested',plan_code=? WHERE id=?",(plan,applicant['id']))
+ global_audit('global_payment_request_created','payment',None,ref+' · '+str(amount))
+ return redirect('/my-opportunities/dashboard?payment='+quote_plus(ref))
+
+@app.post('/my-opportunities/payments/<int:payment_id>/submit-reference')
+def global_applicant_payment_reference(payment_id):
+ applicant=current_global_applicant()
+ if not applicant:return redirect('/my-opportunities/login')
+ if not global_applicant_csrf_ok():return error_page('Session check failed','Reload your dashboard and try again.',403)
+ ref=safe(request.form.get('submitted_reference'),100);note=safe(request.form.get('applicant_note'),300)
+ if len(ref)<4:return error_page('Enter your payment reference','Enter the transaction reference supplied by your payment provider.',400)
+ with conn() as c:
+  cur=c.execute("UPDATE global_payment_requests SET submitted_reference=?,applicant_note=?,status='submitted',submitted_at=? WHERE id=? AND applicant_id=? AND status IN ('requested','submitted')",(ref,note,now(),payment_id,applicant['id']))
+  if not cur.rowcount:return error_page('Payment request unavailable','This payment request cannot be updated.',404)
+ return redirect('/my-opportunities/dashboard?payment=submitted')
+
+@app.post('/admin/global-opportunities/pricing')
+def admin_global_pricing_save():
+ r=admin_guard()
+ if r:return r
+ values={}
+ for key,field,default in [('global_plan_basic_price','basic_price',600),('global_plan_vip_price','vip_price',1500),('global_plan_vvip_price','vvip_price',2500)]:
+  try:values[key]=str(max(0,min(50000,int(request.form.get(field,default)))))
+  except Exception:return error_page('Invalid plan price','Enter valid whole-number prices in Kenyan shillings.',400)
+ try:values['global_monitoring_days']=str(max(30,min(365,int(request.form.get('monitoring_days','180')))));values['global_engine_interval_minutes']=str(max(15,min(1440,int(request.form.get('engine_interval','60')))))
+ except Exception:return error_page('Invalid schedule','Enter valid monitoring days and engine interval.',400)
+ with conn() as c:
+  for key,value in values.items():c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
+ global_audit('global_pricing_settings_updated','settings',None,json.dumps(values))
+ return redirect('/admin/global-opportunities#compliance')
+
+@app.post('/admin/global-opportunities/applications/<int:request_id>/status')
+def admin_global_application_status(request_id):
+ r=admin_guard()
+ if r:return r
+ status=safe(request.form.get('status'),30);note=safe(request.form.get('admin_note'),500)
+ if status not in ('received','reviewing','contacted','completed','declined'):return error_page('Invalid application request status','Choose a valid status.',400)
+ with conn() as c:
+  existing=c.execute('SELECT applicant_id,status FROM global_application_requests WHERE id=?',(request_id,)).fetchone()
+  if not existing:return error_page('Request not found','This application assistance request does not exist.',404)
+  cur=c.execute('UPDATE global_application_requests SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),request_id))
+  if existing['status']!='declined' and status=='declined':c.execute('UPDATE global_applicant_intakes SET credits_used=MAX(0,credits_used-1) WHERE id=?',(existing['applicant_id'],))
+  elif existing['status']=='declined' and status!='declined':c.execute('UPDATE global_applicant_intakes SET credits_used=credits_used+1 WHERE id=?',(existing['applicant_id'],))
+ global_audit('application_assistance_status_changed','application_request',request_id,status)
+ return redirect('/admin/global-opportunities#applications')
+
 @app.get('/about')
 def about():return page('about')
 @app.get('/help')
@@ -2908,7 +4103,7 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
- fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help']
+ fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
  if international_count>=3:fixed.append('/international-schools-in-kenya')
  for category in ('school','college','university'):
   if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
@@ -2929,6 +4124,9 @@ def sitemap():
   lastmod=(r.get('updated_at') or '')[:10]
   lastmod_xml='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
+ flags=global_service_flags()
+ for offer in public_global_offers():
+  entries.append('<url><loc>'+xml_escape(origin+'/global-opportunity/'+str(offer['id']))+'</loc></url>')
  xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'+''.join(entries)+'</urlset>'
  return app.response_class(xml,mimetype='application/xml')
 @app.get('/robots.txt')
@@ -2942,6 +4140,41 @@ def robots():
  response=app.response_class(rules,status=200,mimetype='text/plain')
  response.headers['Cache-Control']='public, max-age=300'
  return response
+@app.get('/llms.txt')
+def llms_txt():
+ origin=current_site()
+ lines=[
+  '# Kenya Schools',
+  '',
+  '> Kenya-focused directory of schools, colleges, TVET institutions and universities, with a supervised Global Opportunities information service.',
+  '',
+  '## Global Opportunities',
+  '',
+  'The Global Opportunities hub provides public destination guidance, a manually reviewed opportunity board when authorised, and private interest-registration forms for study, scholarship and overseas-work information.',
+  'Provider applications are manually reviewed. Provider-submitted offers remain private drafts until checked. Public listings link to official institution or employer sources.',
+  'No admission, scholarship, employment or visa outcome is guaranteed. Regulated study recruitment and overseas employment services are displayed only when the relevant authorisation controls are enabled by the site owner.',
+  '',
+  '## Main pages',
+  '',
+  f'- [Global Opportunities]({origin}/opportunities-abroad)',
+  f'- [Public verified listings]({origin}/opportunities-abroad/listings)',
+  f'- [Partner verification information]({origin}/opportunities-abroad/partner)',
+  f'- [Privacy notice]({origin}/privacy)',
+  '',
+  '## Destination pages',
+  '',
+ ]
+ for d in GLOBAL_DESTINATIONS:
+  lines.append(f"- [{d['name']}]({origin}/opportunities-abroad/{d['slug']})")
+ lines += ['', '## Current public opportunities', '']
+ for offer in public_global_offers()[:100]:
+  lines.append(f"- [{offer['title']}]({origin}/global-opportunity/{offer['id']}) — {offer['opportunity_type']}, {offer['country']}; official application: {offer['official_url']}")
+ if not public_global_offers():lines.append('- No public verified opportunities are currently listed.')
+ lines += ['', '## Source and accuracy', '', 'Use the individual opportunity page and its official source link as the authority for requirements, fees, deadlines and application procedures. Treat destination guidance as general information, not immigration, legal or admissions advice.', '']
+ response=app.response_class('\n'.join(lines),status=200,mimetype='text/plain')
+ response.headers['Cache-Control']='public, max-age=900'
+ return response
+
 @app.get('/uploads/<path:name>')
 def uploaded(name):return send_from_directory(UPLOAD,name)
 @app.errorhandler(404)

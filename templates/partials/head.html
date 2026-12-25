@@ -33,8 +33,9 @@
   <link rel="stylesheet" href="/css/site.css?v=ks-2026-12-24-release-14-national-discovery-owner-claims">
   {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-workspace.css?v=ks-2026-12-24-release-16">{% endif %}
   {% if request.path.startswith("/admin/inbox") %}<link rel="stylesheet" href="/css/admin-inbox.css?v=ks-2026-12-24-release-16">{% endif %}
-  {% if isScreenRecorder %}<link rel="stylesheet" href="/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor">{% endif %}
+  {% if isScreenRecorder %}<link rel="stylesheet" href="/css/screen-recorder.css?v=ks-2026-12-25-release-20-editor-fix">{% endif %}
   {% if isAdStudio %}<link rel="stylesheet" href="/css/ad-studio.css?v=ks-2026-12-24-release-14-national-discovery-owner-claims">{% endif %}
+  {% if request.path.startswith('/opportunities-abroad') or request.path.startswith('/global-opportunity/') or request.path.startswith('/admin/global-opportunities') or request.path.startswith('/my-opportunities') %}<link rel="stylesheet" href="/css/global-opportunities.css?v=ks-2026-12-26-release-22">{% endif %}
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
 </head>
 <body data-admin-page="{{ activeAdminPage|default('') }}">
