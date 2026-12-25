@@ -31,8 +31,9 @@
   <link rel="preload" as="image" href="https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/University_of_Nairobi_Entrance.jpg/1280px-University_of_Nairobi_Entrance.jpg">
   {% if includeLeaflet %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">{% endif %}
   <link rel="stylesheet" href="/css/site.css?v=ks-2026-12-24-release-14-national-discovery-owner-claims">
-  {% if request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-workspace.css?v=ks-2026-12-24-release-14">{% endif %}
-  {% if request.path.startswith("/admin/inbox") %}<link rel="stylesheet" href="/css/admin-inbox.css?v=ks-2026-12-24-release-14">{% endif %}
+  {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-workspace.css?v=ks-2026-12-24-release-16">{% endif %}
+  {% if request.path.startswith("/admin/inbox") %}<link rel="stylesheet" href="/css/admin-inbox.css?v=ks-2026-12-24-release-16">{% endif %}
+  {% if isScreenRecorder %}<link rel="stylesheet" href="/css/screen-recorder.css?v=ks-2026-12-25-release-17">{% endif %}
   {% if isAdStudio %}<link rel="stylesheet" href="/css/ad-studio.css?v=ks-2026-12-24-release-14-national-discovery-owner-claims">{% endif %}
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
 </head>

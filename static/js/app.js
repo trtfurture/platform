@@ -566,7 +566,7 @@
   }
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-14', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-24-release-16', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
 
   // Admin inbox appearance: themes are local to this browser and do not alter site data.

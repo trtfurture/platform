@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse, quote_plus
 from xml.sax.saxutils import escape as xml_escape
-from flask import Flask, render_template, request, redirect, url_for, session, send_from_directory, send_file, abort, make_response, has_request_context
+from flask import Flask, render_template, request, redirect, url_for, session, send_from_directory, send_file, abort, make_response, has_request_context, jsonify
 from flask_session import Session
 from dotenv import load_dotenv
 from flask_limiter import Limiter
@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-24-release-14-national-discovery-owner-claims'
+APP_RELEASE='ks-2026-12-25-release-17-screen-recorder'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1064,12 +1064,14 @@ def base_context():
  if not path.startswith('/admin') and path!='/':
   with conn() as c: rows=[dict(x) for x in c.execute("SELECT * FROM schools WHERE status='published' AND promotion_tier='vvip' AND promotion_expires_at>? AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY COALESCE(last_featured_at,'') ASC LIMIT 8",(t,t)).fetchall()]
   promos=feature_rotation(rows,3)
- with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address')")}
+ with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address','screen_recorder_enabled')")}
+ screen_recorder_value=str(public_settings.pop('screen_recorder_enabled','0') or '0').strip().lower()
+ screen_recorder_enabled=screen_recorder_value in ('1','true','yes','on','enabled')
  if not public_settings.get('contact_email'):public_settings['contact_email']='tororinnovations@gmail.com'
  site=current_site(); qrurl=site+'/?source=toror-signature-qr'
  qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True); im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
  from base64 import b64encode
- return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@type':'WebSite','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'description':'Find schools in Kenya by name, county and education level. Explore school, college, TVET and university profiles.','publisher':{'@type':'Organization','name':'Kenya Schools','url':site,'logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'}},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}})
+ return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@type':'WebSite','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'description':'Find schools in Kenya by name, county and education level. Explore school, college, TVET and university profiles.','publisher':{'@type':'Organization','name':'Kenya Schools','url':site,'logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'}},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}})
 def page(template,**kwargs):
  ctx=base_context(); ctx.update(kwargs)
  if template=='directory':
@@ -2366,6 +2368,30 @@ def admin_claim_review(claim_id):
  audit('school_profile_claim_'+decision,'school_claim',claim_id,('Linked customer record and marked '+trust) if decision=='approved' else 'Claim request rejected')
  return redirect('/admin/claims')
 
+@app.get('/admin/recording-studio')
+def admin_recording_studio():
+ r=admin_required()
+ if r:return r
+ ctx=base_context()
+ if not ctx.get('screenRecorderEnabled'):
+  return redirect('/admin/settings#screen-recorder')
+ ctx.update(robots='noindex,nofollow',metaTitle='Screen Recording Studio | Kenya Schools',metaDescription='Record the public Kenya Schools website locally on your computer.',canonical=current_site()+'/admin/recording-studio',isScreenRecorder=True)
+ response=make_response(render_template('screen-recorder.html',**ctx))
+ response.headers['Cache-Control']='no-store, no-cache, must-revalidate, max-age=0'
+ response.headers['Pragma']='no-cache'
+ return response
+
+@app.get('/admin/screen-recorder/status')
+def admin_screen_recorder_status():
+ if not session.get('admin'):
+  return jsonify({'enabled':False}),403
+ with conn() as c:
+  row=c.execute("SELECT value FROM site_settings WHERE key='screen_recorder_enabled'").fetchone()
+ value=str(row['value'] if row else '0').strip().lower()
+ response=make_response(jsonify({'enabled':value in ('1','true','yes','on','enabled')}))
+ response.headers['Cache-Control']='no-store, no-cache, must-revalidate, max-age=0'
+ return response
+
 @app.get('/admin')
 @app.get('/admin/<section>')
 def admin_dashboard(section='overview'):
@@ -2604,6 +2630,16 @@ def admin_backup_file_download(filename):
  backup_file=BACKUP/filename
  if not backup_file.is_file():abort(404)
  return send_file(backup_file,as_attachment=True,download_name=filename,mimetype='application/vnd.sqlite3')
+
+@app.post('/admin/screen-recorder')
+def admin_screen_recorder_toggle():
+ r=admin_guard()
+ if r:return r
+ enabled='1' if request.form.get('enabled')=='1' else '0'
+ with conn() as c:
+  c.execute("INSERT INTO site_settings(key,value) VALUES('screen_recorder_enabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(enabled,))
+ audit('screen_recorder_enabled' if enabled=='1' else 'screen_recorder_disabled','settings',None,'Admin changed the screen recorder availability')
+ return redirect('/admin/settings#screen-recorder')
 
 @app.post('/admin/settings')
 def admin_settings_save():

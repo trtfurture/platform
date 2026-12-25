@@ -1,14 +1,10 @@
 {% include 'partials/head.html' %}
-<main class="ks-admin-app" data-admin-inbox data-notification-endpoint="/admin/notifications">
-  <header class="ks-admin-top"><a class="ks-admin-brand" href="/admin/institutions"><span class="ks-brand-mark">KS</span><span><b>KENYA SCHOOLS</b><small>ADMIN WORKSPACE</small></span></a><div class="ks-admin-top-actions"><a href="/" target="_blank" rel="noopener">View website</a><button type="button" class="ks-notify-enable" data-enable-notifications>Enable app alerts</button><span class="ks-notify-count" data-notification-count hidden>0</span><form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="ks-logout-link" type="submit">Sign out</button></form></div></header>
-  <div class="ks-admin-frame">
-    <aside class="ks-admin-rail"><div class="ks-rail-caption">BUSINESS</div>
-      <a href="/admin/institutions"><span>▦</span> Institutions</a><a href="/admin/marketplace"><span>⌂</span> Campus living</a><a href="/admin/claims"><span>✓</span> Profile claims</a><a href="/admin/portal-pricing"><span>▤</span> School portals</a><a href="/admin/featured"><span>☆</span> Featured order</a>
-      <div class="ks-rail-caption">COMMUNITY</div><a class="is-active" href="/admin/inbox"><span>▣</span> Inbox <i data-notification-count hidden>0</i></a><a href="/admin/reviews"><span>★</span> Reviews</a><a href="/admin/archive"><span>⌑</span> Archive</a>
-      <div class="ks-rail-caption">GROWTH</div><a href="/admin/ad-studio"><span>▧</span> Ad Studio</a><a href="/admin/visitors"><span>⌁</span> Traffic</a><a href="/admin/payments"><span>◈</span> Payments</a><a href="/admin/referrals"><span>↗</span> Referrals</a>
-      <div class="ks-rail-caption">CONTROL</div><a href="/admin/settings"><span>⚙</span> Settings</a><a href="/admin/system"><span>⌘</span> System &amp; backups</a>
-    </aside>
-    <section class="ks-inbox-shell">
+<main class="admin-shell ks-admin-app" data-admin-inbox data-admin-site data-notification-endpoint="/admin/notifications">
+  {% include 'partials/admin-topbar.html' %}
+  <div class="admin-layout">
+    {% include 'partials/admin-nav.html' %}
+    <div class="admin-content admin-inbox-content">
+      <section id="inbox" class="ks-inbox-shell">
       <div class="ks-inbox-heading"><div><small>COMMUNICATIONS</small><h1>Inbox</h1><p>Keep every school enquiry and customer conversation in one place.</p></div><div class="ks-inbox-summary"><strong>{{ inboxThreads|length }}</strong><span>conversations</span><b>{{ inboxUnreadCount }}</b><span>unread</span></div></div>
       <div class="ks-chat-layout">
         <aside class="ks-chat-list"><div class="ks-chat-list-head"><strong>Messages</strong><span>{{ inboxThreads|length }}</span></div><label class="ks-chat-search"><span>⌕</span><input type="search" placeholder="Search conversations" data-chat-search></label>
@@ -23,7 +19,9 @@
         {% else %}<div class="ks-chat-welcome"><div class="ks-chat-welcome-icon">✉</div><h2>Your conversations</h2><p>Select a conversation on the left to read and reply. New website messages will appear here.</p></div>{% endif %}</section>
       </div>
     </section>
-  </div><div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-14"></script>
+<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-16"></script>
 </body></html>

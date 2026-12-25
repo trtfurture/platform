@@ -7,7 +7,7 @@
   <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='ad-studio' else '' }}" href="/admin/ad-studio"><span class="admin-nav-icon nav-violet">✦</span><span>Advertising studio</span></a>
   <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='marketplace' else '' }}" href="/admin/marketplace"><span class="admin-nav-icon nav-orange">⌂</span><span>Accommodation</span></a>
   <div class="admin-nav-caption admin-nav-caption-spaced">CUSTOMERS & TRUST</div>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='inbox' else '' }}" href="/admin/inbox"><span class="admin-nav-icon nav-blue">✉</span><span>Website inbox</span><b class="admin-nav-count" data-inbox-nav-count hidden>0</b></a>
+  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='inbox' else '' }}" href="/admin/inbox"><span class="admin-nav-icon nav-blue">✉</span><span>Website inbox</span><b class="admin-nav-count" data-notification-count hidden>0</b></a>
   <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['claims','reviews','archive','portal-pricing'] else '' }}>
     <summary><span>More customer tools</span><span class="admin-nav-chevron">⌄</span></summary>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='claims' else '' }}" href="/admin/claims">Profile claims</a>

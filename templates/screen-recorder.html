@@ -1,0 +1,73 @@
+{% include 'partials/head.html' %}
+<main class="ks-recorder-page">
+  <header class="ks-recorder-topbar">
+    <a class="ks-recorder-brand" href="/" target="_blank" rel="noopener">
+      <img src="/images/kenya-schools-profile.jpg" alt="" width="38" height="38">
+      <span><strong>KENYA SCHOOLS</strong><small>CREATOR STUDIO</small></span>
+    </a>
+    <nav aria-label="Studio navigation">
+      <a href="/" target="_blank" rel="noopener">Open public website <span aria-hidden="true">↗</span></a>
+      <a href="/admin/settings#screen-recorder">Admin settings</a>
+    </nav>
+  </header>
+
+  <section class="ks-recorder-hero">
+    <div class="ks-recorder-hero-copy">
+      <span class="ks-recorder-eyebrow">KENYA SCHOOLS · CREATOR TOOLS</span>
+      <h1>Make the website<br><em>look as good as it feels.</em></h1>
+      <p>Capture a smooth walkthrough of the real visitor experience. Keep this Studio in one tab, open Kenya Schools in another, then record the public-site tab while you browse normally.</p>
+      <div class="ks-recorder-trust"><span><i></i> Local recording</span><span><i></i> No upload to the server</span><span><i></i> You control when it starts and stops</span></div>
+    </div>
+    <div class="ks-recorder-mark" aria-hidden="true"><div class="ks-recorder-mark-screen"><span></span><span></span><span></span><div class="ks-recorder-mark-content"><b>KS</b><small>YOUR STORY</small></div></div><div class="ks-recorder-mark-base"></div></div>
+  </section>
+
+  <section class="ks-recorder-workspace">
+    <article class="ks-recorder-console">
+      <div class="ks-recorder-console-head"><div><span class="ks-recorder-eyebrow">RECORDING CONSOLE</span><h2>Capture your site</h2></div><span class="ks-recorder-live-state" id="ks-recorder-state"><i></i><b id="ks-recorder-state-text">Ready</b></span></div>
+
+      <div class="ks-recorder-step"><span>01</span><div><strong>Open the visitor side</strong><p>Open Kenya Schools in a new tab. Navigate to the homepage or the page you want to feature. Return here to start recording.</p><a class="ks-recorder-open-site" href="/" target="_blank" rel="noopener">Open Kenya Schools in a new tab <span aria-hidden="true">↗</span></a></div></div>
+      <div class="ks-recorder-step"><span>02</span><div><strong>Choose what to capture</strong><p>When the browser asks, select the Kenya Schools browser tab for a clean website-only video. You may also select a window or your full screen.</p></div></div>
+
+      <div class="ks-recorder-options">
+        <label class="ks-recorder-quality">Video quality
+          <select id="ks-recorder-quality">
+            <option value="16000000">1080p · High quality</option>
+            <option value="24000000">1440p · Very high quality</option>
+            <option value="35000000">4K source · Ultra bitrate</option>
+          </select>
+          <small>The selected screen or tab determines the actual capture resolution. This setting controls video bitrate, not upscaling.</small>
+        </label>
+        <label class="ks-recorder-audio"><input id="ks-recorder-audio" type="checkbox"><span><strong>Include shared audio</strong><small>Enable this for tab or system audio when your browser offers it in the sharing picker.</small></span></label>
+      </div>
+
+      <div class="ks-recorder-controls">
+        <button class="ks-recorder-start" id="ks-recorder-start" type="button"><span aria-hidden="true">●</span> Choose screen &amp; start</button>
+        <button class="ks-recorder-stop" id="ks-recorder-stop" type="button" disabled>Stop recording</button>
+        <span class="ks-recorder-clock" id="ks-recorder-clock">00:00</span>
+      </div>
+      <div class="ks-recorder-status" id="ks-recorder-status" role="status" aria-live="polite">Ready. Open the public website in another tab, then choose it when the sharing picker appears.</div>
+      <div class="ks-recorder-download" id="ks-recorder-download" hidden>
+        <div><strong>Your recording is ready</strong><small id="ks-recorder-file-info">Saved as a WebM video.</small></div>
+        <button class="ks-recorder-download-button" id="ks-recorder-download-button" type="button">Save video to PC</button>
+      </div>
+      <p class="ks-recorder-footnote">Your recording is processed in this browser and downloaded directly to your computer. Nothing is sent to the Kenya Schools server. For smoother editing, record short promotional scenes and use the highest-resolution screen available.</p>
+    </article>
+
+    <aside class="ks-recorder-guide">
+      <span class="ks-recorder-eyebrow">A CLEAN RECORDING</span>
+      <h2>Keep the Studio out of the video.</h2>
+      <ol>
+        <li><b>Leave this tab open.</b><span>The Studio is your remote control.</span></li>
+        <li><b>Open the public site in another tab.</b><span>Browse the homepage, directory, school profiles, map and other public pages.</span></li>
+        <li><b>Start here, select the public tab.</b><span>Do not select the Recording Studio tab. That keeps the controls out of your final video.</span></li>
+        <li><b>Return here to stop and save.</b><span>The video is downloaded to your PC, ready for editing and social sharing.</span></li>
+      </ol>
+      <div class="ks-recorder-privacy"><span aria-hidden="true">✓</span><div><strong>Private by design</strong><p>Only an authenticated administrator can open this Studio. The recording is not uploaded, stored in the database or visible to site visitors.</p></div></div>
+      <a class="ks-recorder-back" href="/admin/settings#screen-recorder">Back to recorder controls <span aria-hidden="true">↗</span></a>
+    </aside>
+  </section>
+  <footer class="ks-recorder-footer">KENYA SCHOOLS · CREATOR STUDIO <span>Use responsibly and only record content you have permission to share.</span></footer>
+</main>
+<script src="/js/screen-recorder.js?v=ks-2026-12-25-release-17" defer></script>
+</body>
+</html>

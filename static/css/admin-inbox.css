@@ -4,3 +4,7 @@
 @media(max-width:620px){.ks-admin-top{padding:0 12px}.ks-admin-top-actions{gap:8px}.ks-admin-top-actions>a:first-child{display:none}.ks-admin-frame{padding:8px}.ks-admin-rail{gap:2px}.ks-admin-rail>a{font-size:10px}.ks-inbox-heading{align-items:flex-start}.ks-inbox-heading p{max-width:220px}.ks-inbox-summary{display:none}.ks-chat-layout{display:block;height:calc(100dvh - 245px);min-height:420px}.ks-chat-list{height:100%;border-right:0}.ks-chat-main{display:none;height:100%}.ks-chat-layout.chat-open .ks-chat-list{display:none}.ks-chat-layout.chat-open .ks-chat-main{display:flex}.ks-chat-main-head:before{content:'‹';font-size:24px;color:#277d72;cursor:pointer}.ks-chat-main-head{gap:8px}.ks-thread-scroll{padding:13px}.ks-original-message,.ks-message-bubble{max-width:90%}.ks-compose-bottom>div{flex-wrap:wrap}.ks-chat-compose{padding:9px}.ks-chat-compose textarea{min-height:42px}}
 
 .ks-chat-back{display:none;border:0;background:transparent;color:#237b71;font-size:25px;line-height:1;cursor:pointer}@media(max-width:620px){.ks-chat-back{display:block}.ks-chat-main-head:before{display:none}}
+
+/* Release 16: fit the common workspace header and rail. */
+body[data-admin-page="inbox"] .ks-chat-layout{height:calc(100vh - 220px);min-height:430px}
+@media(max-width:620px){body[data-admin-page="inbox"] .ks-chat-layout{height:calc(100dvh - 250px);min-height:390px}}
