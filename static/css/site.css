@@ -1464,3 +1464,16 @@ textarea { resize: vertical; }
 
 /* Release 26: transparent seeded-profile notes and institution suggestion links. */
 .profile-source-disclosure{margin:18px 0;padding:13px 16px;border:1px solid #dce6ef;border-left:3px solid #4f91ba;border-radius:9px;background:#f7fafc;color:#43596b}.profile-source-disclosure strong{display:block;margin-bottom:4px;color:#24435c;font-size:.8rem}.profile-source-disclosure p{margin:0;color:#647887;font-size:.75rem;line-height:1.6}.institution-suggestion-prompt{margin:0 0 18px;padding:12px 15px;border:1px solid #e2e9ef;border-radius:10px;background:#f8fafc;color:#526779;font-size:.8rem}.institution-suggestion-prompt a{font-weight:700;color:#1769c2}.directory-results .results-top .text-link{font-size:.76rem;font-weight:700;color:#1769c2;text-decoration:none}.directory-results .results-top .text-link:hover{text-decoration:underline}
+
+/* Keep institution context visible in the continuous homepage showcase, including SPU's accurate text-first card. */
+.photo-first-grid .school-card-text-only { min-height: 205px; border: 1px solid #dce5ed; background: #f8fafc; box-shadow: 0 3px 14px rgba(19,43,66,.055); }
+.photo-first-grid .school-card-text-only .school-description { display: block; color: #536577; line-height: 1.55; }
+.photo-first-grid .school-card-text-only .school-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 720px) {
+  .photo-first-grid .school-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: .72rem; line-height: 1.42; }
+  .photo-first-grid .school-card-text-only .school-description { display: -webkit-box; }
+}
+@media (max-width: 390px) {
+  .photo-first-grid .school-description { display: -webkit-box; -webkit-line-clamp: 3; }
+  .photo-first-grid .school-card-text-only { min-height: 0; }
+}

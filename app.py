@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-26-discovery-institutions-navigation'
+APP_RELEASE='ks-2026-12-26-release-26-photo-restoration'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1071,7 +1071,7 @@ COUNTY_MAP_REFERENCES={
  'West Pokot':('Kapenguria',1.2389,35.1110)
 }
 
-# Real photographs with confirmed Creative Commons Attribution-ShareAlike licences.
+# Institution-specific photographs with source and reuse metadata.
 # Only records with the matching institution slug are eligible; no institution is added or recategorised.
 CC_BY_SA='https://creativecommons.org/licenses/by-sa/4.0/'
 def commons_file(filename):
@@ -1079,16 +1079,18 @@ def commons_file(filename):
  return 'https://commons.wikimedia.org/wiki/Special:FilePath/'+quote(filename,safe='')+'?width=1280'
 PHOTO_ASSETS={
  'alliance-high-school':[
-  {'url':'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/New_Complex_at_Alliance_High_School.jpg/1280px-New_Complex_at_Alliance_High_School.jpg','title':'New Complex at Alliance High School','author':'Hansie453','source':'https://commons.wikimedia.org/wiki/File:New_Complex_at_Alliance_High_School.jpg'},
-  {'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Alliance_High_School_Administration_Block_-_Back_View.jpg/1280px-Alliance_High_School_Administration_Block_-_Back_View.jpg','title':'Alliance High School Administration Block, rear view','author':'NevilleOmangi','source':'https://commons.wikimedia.org/wiki/File:Alliance_High_School_Administration_Block_-_Back_View.jpg'}
+  {'url':'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/New_Complex_at_Alliance_High_School.jpg/1280px-New_Complex_at_Alliance_High_School.jpg','title':'New Complex at Alliance High School','author':'Hansie453','source':'https://commons.wikimedia.org/wiki/File:New_Complex_at_Alliance_High_School.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA},
+  {'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Alliance_High_School_Administration_Block_-_Back_View.jpg/1280px-Alliance_High_School_Administration_Block_-_Back_View.jpg','title':'Alliance High School Administration Block, rear view','author':'NevilleOmangi','source':'https://commons.wikimedia.org/wiki/File:Alliance_High_School_Administration_Block_-_Back_View.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
  ],
  'university-of-nairobi':[
+  {'url':commons_file('University of Nairobi, 2025 (01).jpg'),'title':'University of Nairobi: Gandhi Wing and University Towers','author':'Bahnfrend','source':'https://commons.wikimedia.org/wiki/File:University_of_Nairobi,_2025_(01).jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA},
   {'url':'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/University_of_Nairobi_Entrance.jpg/1280px-University_of_Nairobi_Entrance.jpg','title':'University of Nairobi Entrance','author':'EstherWikipedian','source':'https://commons.wikimedia.org/wiki/File:University_of_Nairobi_Entrance.jpg'},
   {'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/University_of_Nairobi_Tower.jpg/1280px-University_of_Nairobi_Tower.jpg','title':'University of Nairobi Tower','author':'EstherWikipedian','source':'https://commons.wikimedia.org/wiki/File:University_of_Nairobi_Tower.jpg'},
   {'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/University_of_Nairobi_Mahatma_Gandhi_Memorial_Library.jpg/1280px-University_of_Nairobi_Mahatma_Gandhi_Memorial_Library.jpg','title':'University of Nairobi Mahatma Gandhi Memorial Library','author':'EstherWikipedian','source':'https://commons.wikimedia.org/wiki/File:University_of_Nairobi_Mahatma_Gandhi_Memorial_Library.jpg'},
   {'url':commons_file('University of Nairobi, Kenya.jpg'),'title':'University of Nairobi, outside view','author':'EstherWikipedian','source':'https://commons.wikimedia.org/wiki/File:University_of_Nairobi,_Kenya.jpg'}
  ],
  'kenyatta-university':[
+  {'url':commons_file('Kenyatta University Library View from the Central Adminstration Complex.jpg'),'title':'Kenyatta University Library and Central Administration Complex','author':'Endesia94','source':'https://commons.wikimedia.org/wiki/File:Kenyatta_University_Library_View_from_the_Central_Adminstration_Complex.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA},
   {'url':'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Kenyatta_University_Entrance.jpg/1280px-Kenyatta_University_Entrance.jpg','title':'Kenyatta University Entrance','author':'Thorkild Tylleskar','source':'https://commons.wikimedia.org/wiki/File:Kenyatta_University_Entrance.jpg'},
   {'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/KenyattaUnivAdmin.jpg/960px-KenyattaUnivAdmin.jpg','title':'Kenyatta University Central Administration Complex','author':'Thorkild Tylleskar','source':'https://commons.wikimedia.org/wiki/File:KenyattaUnivAdmin.jpg'},
   {'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2b/KenyattaUnivLibrary.jpg/960px-KenyattaUnivLibrary.jpg','title':'Kenyatta University Library','author':'Thorkild Tylleskar','source':'https://commons.wikimedia.org/wiki/File:KenyattaUnivLibrary.jpg'},
@@ -1096,14 +1098,13 @@ PHOTO_ASSETS={
   {'url':commons_file('KenyattaUnivComputerCentre.jpg'),'title':'Kenyatta University Computer Centre','author':'Thorkild Tylleskar','source':'https://commons.wikimedia.org/wiki/File:KenyattaUnivComputerCentre.jpg'}
  ],
  'strathmore-university':[
-  {'url':commons_file('Strathmore-University-Management-science-building.jpg'),'title':'Strathmore University Management Science Building','author':'Strathmore University Kenya','source':'https://commons.wikimedia.org/wiki/File:Strathmore-University-Management-science-building.jpg'},
+  {'url':commons_file('Strathmore-University-Management-science-building.jpg'),'title':'Strathmore University Management Science Building','author':'Strathmore University Kenya','source':'https://commons.wikimedia.org/wiki/File:Strathmore-University-Management-science-building.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA},
   {'url':commons_file('Strathmore University Student Centre.jpg'),'title':'Strathmore University Student Centre','author':'Strathmore University Kenya','source':'https://commons.wikimedia.org/wiki/File:Strathmore_University_Student_Centre.jpg'},
   {'url':commons_file('Strathmore University Library by night.jpg'),'title':'Strathmore University Library','author':'Strathmore University Kenya','source':'https://commons.wikimedia.org/wiki/File:Strathmore_University_Library_by_night.jpg'},
   {'url':commons_file('Strathmore-University.jpg'),'title':'Strathmore University students walking to class','author':'Strathmore University Kenya','source':'https://commons.wikimedia.org/wiki/File:Strathmore-University.jpg'}
  ],
  'mangu-high-school':[
-  {'url':'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Mang%27u_High_School.png/500px-Mang%27u_High_School.png','title':"Mang'u High School administration block",'author':'Anthony Mudhoka','source':"https://commons.wikimedia.org/wiki/File:Mang%27u_High_School.png"},
-  {'url':'https://upload.wikimedia.org/wikipedia/commons/1/17/Mang%27uhigh.jpg','title':"Mang'u High School",'author':'Andygroove','source':"https://commons.wikimedia.org/wiki/File:Mang%27uhigh.jpg",'license':'Public domain','license_url':'https://commons.wikimedia.org/wiki/File:Mang%27uhigh.jpg'}
+  {'url':commons_file("Mang'u High School.png"),'title':"Mang'u High School administration block",'author':'Anthony Mudhoka','source':"https://commons.wikimedia.org/wiki/File:Mang%27u_High_School.png",'license':'CC BY-SA 4.0','license_url':'https://creativecommons.org/licenses/by-sa/4.0/'}
  ],
  'kenya-high-school':[
   {'url':'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/The_Kenya_High_School_Main_Gate.jpg/1280px-The_Kenya_High_School_Main_Gate.jpg','title':'The Kenya High School Main Gate','author':'Lilly Stein','source':'https://commons.wikimedia.org/wiki/File:The_Kenya_High_School_Main_Gate.jpg'}
@@ -1112,6 +1113,7 @@ PHOTO_ASSETS={
   {'url':commons_file('Kenya Medical Training College Karen Campus entrance.jpg'),'title':'Kenya Medical Training College Karen Campus entrance','author':'Sdkb','source':'https://commons.wikimedia.org/wiki/File:Kenya_Medical_Training_College_Karen_Campus_entrance.jpg'}
  ],
  'jomo-kenyatta-university-of-agriculture-and-technology':[
+  {'url':commons_file('New Science Complex Building JKUAT.JPG'),'title':'JKUAT Main Campus — New Science Complex','author':'Stephenwanjau','source':'https://commons.wikimedia.org/wiki/File:New_Science_Complex_Building_JKUAT.JPG','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'},
   {'url':commons_file('JKUAT-Main-Campus-Gate-A.jpg'),'title':'JKUAT Main Campus Gate A','author':'Onsomu','source':'https://commons.wikimedia.org/wiki/File:JKUAT-Main-Campus-Gate-A.jpg'}
  ],
  'alupe-university':[
@@ -1129,8 +1131,12 @@ PHOTO_ASSETS={
  'brookhouse-school':[
   {'url':commons_file('Brook House School.jpg'),'title':'Brookhouse School entrance, Nairobi','author':'safaritravelplus','source':'https://commons.wikimedia.org/wiki/File:Brook_House_School.jpg','license':'CC0 1.0','license_url':'https://creativecommons.org/publicdomain/zero/1.0/'}
  ],
- 'st-pauls-university':[
-  {'url':commons_file('Church house.jpg'),'title':"St. Paul's University Nairobi Campus at Church House",'author':'Stephen Wanjau','source':'https://commons.wikimedia.org/wiki/File:Church_house.jpg','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'}
+ # No image is assigned to SPU Limuru yet: the accessible official-campus photograph
+ # found during this release has no stated reuse licence. Do not substitute its
+ # Nairobi Church House campus or an unrelated Limuru building.
+ 'st-pauls-university':[],
+ 'kenya-utalii-college':[
+  {'url':commons_file('Utalii Hotel.jpg'),'title':'Utalii Hotel — Kenya Utalii College training hotel','author':'Stephen wanjau','source':'https://commons.wikimedia.org/wiki/File:Utalii_Hotel.jpg','license':'CC BY-SA 3.0','license_url':'https://creativecommons.org/licenses/by-sa/3.0/'}
  ],
  'machakos-university':[
   {'url':commons_file('Machakos University gate.jpg'),'title':'Machakos University main gate','author':'Giovanni Cerretani','source':'https://commons.wikimedia.org/wiki/File:Machakos_University_gate.jpg','license':'CC BY-SA 4.0','license_url':CC_BY_SA}
@@ -1147,15 +1153,24 @@ PHOTO_ASSETS={
 }
 HERO_PHOTO=PHOTO_ASSETS['university-of-nairobi'][0]
 PHOTO_CREDITS={item['url']:item for group in PHOTO_ASSETS.values() for item in group}
-# Only these two URLs were default photographs assigned by Release 14 and are being
-# corrected in this release. The migration never replaces a custom/user-supplied cover.
+# Migrate only exact URLs previously assigned by this app as default images.
+# User-uploaded and owner-selected media is never replaced by these rules.
 RELEASE14_DEFAULT_PHOTO_REPLACEMENTS = {
  commons_file('Mount Kenya University, Nakuru.jpg'): commons_file('CT MKU.png'),
  commons_file('Pwani University grounds.jpg'): commons_file('Pwani University Gate signage.jpg'),
+ 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/University_of_Nairobi_Entrance.jpg/1280px-University_of_Nairobi_Entrance.jpg': commons_file('University of Nairobi, 2025 (01).jpg'),
+ 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e7/Kenyatta_University_Entrance.jpg/1280px-Kenyatta_University_Entrance.jpg': commons_file('Kenyatta University Library View from the Central Adminstration Complex.jpg'),
+ 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Mang%27u_High_School.png/500px-Mang%27u_High_School.png': commons_file("Mang'u High School.png"),
+ 'https://upload.wikimedia.org/wikipedia/commons/1/17/Mang%27uhigh.jpg': commons_file("Mang'u High School.png"),
+ commons_file("Mang'uhigh.jpg"): commons_file("Mang'u High School.png"),
+ commons_file('JKUAT-Main-Campus-Gate-A.jpg'): commons_file('New Science Complex Building JKUAT.JPG'),
+ # This former default showed SPU's Nairobi Church House site, not the Limuru main campus.
+ # Retire that incorrect default instead of implying it is the Limuru campus.
+ commons_file('Church house.jpg'): '',
 }
 def apply_real_photo_defaults():
- # Remove the retired generic hero, preserve all user media, and correct only the
- # two precisely known Release 14 default URLs listed above.
+ # Remove the retired generic hero, preserve owner media, and migrate only exact
+ # historical default URLs listed above. Empty mapping values retire a wrong default.
  with conn() as c:
   rows=c.execute('SELECT id,slug,cover_path,photos_json FROM schools').fetchall()
   for row in rows:
@@ -1175,6 +1190,8 @@ def apply_real_photo_defaults():
     if item=='/images/school-hero.webp' or item.endswith('/school-hero.webp'):
      continue
     item=RELEASE14_DEFAULT_PHOTO_REPLACEMENTS.get(item,item)
+    if not item:
+     continue
     if item not in cleaned_gallery:
      cleaned_gallery.append(item)
    cover_is_placeholder=(not cover or cover=='/images/school-hero.webp' or cover.endswith('/school-hero.webp'))
@@ -1212,6 +1229,10 @@ with conn() as c:
 # Additional institution records for the national showcase. Existing records are
 # never overwritten; institution confirmation remains separate from listing status.
 FEATURED_INSTITUTIONS = [
+ ('Mang’u High School','mangu-high-school','school','Public','Secondary','Kiambu','Thika','Boarding','Boys','Secondary education','https://www.manguhigh.sc.ke/','A national boys’ boarding school in Thika, Kiambu County. Explore the institution profile and contact the school directly for current admissions and reporting information.'),
+ ('Alliance High School','alliance-high-school','school','Public','Secondary','Kiambu','Kikuyu','Boarding','Boys','Secondary education','https://www.alliancehighschool.ac.ke/','A long-established national boys’ boarding school in Kikuyu, Kiambu County. Confirm current admissions and reporting information directly with the school.'),
+ ('Kenyatta University','kenyatta-university','university','Public','University','Nairobi','Kahawa','','Mixed','Degree and postgraduate programmes','https://www.ku.ac.ke/','A public university with its main campus in Kahawa, Nairobi County. Confirm current programmes and admissions directly with the university.'),
+ ('University of Nairobi','university-of-nairobi','university','Public','University','Nairobi','Nairobi','','Mixed','Degree and postgraduate programmes','https://www.uonbi.ac.ke/','A public university based in Nairobi with multiple campuses and academic programmes. Confirm current programmes and admissions directly with the university.'),
  ('Strathmore University','strathmore-university','university','Private','University','Nairobi','Madaraka','','Mixed','Degree and postgraduate programmes','https://strathmore.edu/','A private university in Nairobi. Explore its official website for current programmes, admissions and campus information.'),
  ('Kenya Medical Training College – Karen Campus','kenya-medical-training-college-karen','college','Public','College / TVET','Nairobi','Karen','','Mixed','Medical and health training','https://kmtc.ac.ke/','A Kenya Medical Training College campus in Karen, Nairobi. Confirm current courses and admissions directly with KMTC.'),
  ('Jomo Kenyatta University of Agriculture and Technology','jomo-kenyatta-university-of-agriculture-and-technology','university','Public','University','Kiambu','Juja','','Mixed','Agriculture, engineering, technology and applied sciences','https://www.jkuat.ac.ke/','A public university based in Juja, Kiambu County. Visit the official university website for programmes and admissions.'),
@@ -1569,33 +1590,34 @@ def home():
   counts={k:c.execute('SELECT COUNT(*) FROM schools WHERE status="published"'+(f' AND category="{cat}"' if cat else '')).fetchone()[0] for k,cat in [('allCount',''),('schoolCount','school'),('collegeCount','college'),('universityCount','university')]}
   county_rows=c.execute("SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county ORDER BY county COLLATE NOCASE",(now(),)).fetchall()
  countyDirectory=[{'name':r['county'],'count':r['count'],'slug':slugify(r['county'])} for r in county_rows]
- # Preserve the pre-existing image run. Release 14's additive national-showcase
- # profiles are intentionally kept out of that first selection and shown just below it.
+ # The established institutions lead the same continuous card run; no separate image gallery.
  manual_featured=active_schools('AND manual_featured_rank>0')[:8]
- campus_slugs=[
-  'strathmore-university',
-  'kenya-medical-training-college-karen',
-  'jomo-kenyatta-university-of-agriculture-and-technology',
-  'alupe-university',
-  'mount-kenya-university',
-  'pwani-university',
-  'brookhouse-school',
-  'machakos-university',
-  'kca-university',
-  'aga-khan-academy-mombasa',
+ campus_priority=[
+  'mangu-high-school',
+  'alliance-high-school',
+  'kenyatta-university',
+  'university-of-nairobi',
   'st-pauls-university',
-  'technical-university-of-kenya'
+  'kenya-utalii-college',
+  'strathmore-university',
+  'jomo-kenyatta-university-of-agriculture-and-technology',
+  'mount-kenya-university'
  ]
- campus_placeholders=','.join(['?']*len(campus_slugs))
- photo_featured=active_schools(
-  "AND manual_featured_rank=0 AND cover_path IS NOT NULL AND TRIM(cover_path)<>'' "
-  "AND (slug NOT IN ("+campus_placeholders+") OR COALESCE(source_note,'') NOT LIKE 'Introductory directory profile based on the institution website.%')"
- ,campus_slugs)[:6]
- campus_rows=active_schools('AND slug IN ('+campus_placeholders+')',campus_slugs)
+ photo_slugs=[x for x in campus_priority if x!='st-pauls-university']
+ campus_placeholders=','.join(['?']*len(photo_slugs))
+ campus_rows=active_schools(
+  "AND manual_featured_rank=0 AND slug IN ("+campus_placeholders+") AND cover_path IS NOT NULL AND TRIM(cover_path)<>''",
+  photo_slugs)
  campus_by_slug={x['slug']:x for x in campus_rows}
- original_photo_slugs={p['slug'] for p in photo_featured}
- photo_more=[campus_by_slug[x] for x in campus_slugs if x in campus_by_slug and x not in original_photo_slugs]
- text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='') AND slug NOT IN ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda')")[:12]
+ photo_featured=[campus_by_slug[x] for x in campus_priority[:4] if x in campus_by_slug]
+ photo_more=[]
+ # The Limuru listing appears in the same card sequence. Its photo remains blank until
+ # SPU or the user supplies an image with reuse permission; no Nairobi campus is substituted.
+ spu_text=active_schools("AND slug='st-pauls-university'")
+ if spu_text:
+  photo_more.append(spu_text[0])
+ photo_more.extend([campus_by_slug[x] for x in campus_priority[5:] if x in campus_by_slug])
+ text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='') AND slug NOT IN ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda','mangu-high-school')")[:12]
  showcase_text=[]
  with conn() as c:
   for slug in ('kenya-utalii-college','potterhouse-school','sabis-international-school-runda'):
