@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-29-guided-discovery-and-search-identity'
+APP_RELEASE='ks-2026-12-26-release-30-institution-discovery-engine'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -653,6 +653,10 @@ def migrate_schema(c):
   FOREIGN KEY(match_id) REFERENCES global_matches(id) ON DELETE SET NULL
  );
  CREATE INDEX IF NOT EXISTS idx_global_notifications_status ON global_notifications(status,created_at);
+ CREATE TABLE IF NOT EXISTS institution_discovery_sources (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL DEFAULT 'official_register', status TEXT NOT NULL DEFAULT 'active', last_checked TEXT DEFAULT '', last_success TEXT DEFAULT '', last_error TEXT DEFAULT '', created_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS institution_discovery_candidates (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, slug TEXT DEFAULT '', category TEXT NOT NULL DEFAULT 'school', county TEXT DEFAULT '', town TEXT DEFAULT '', website TEXT DEFAULT '', source_url TEXT DEFAULT '', source_name TEXT DEFAULT '', confidence INTEGER NOT NULL DEFAULT 30, status TEXT NOT NULL DEFAULT 'new', discovered_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, review_note TEXT DEFAULT '', published_school_id INTEGER, UNIQUE(name,source_url));
+ CREATE INDEX IF NOT EXISTS idx_institution_candidates_status ON institution_discovery_candidates(status,discovered_at);
+ CREATE TABLE IF NOT EXISTS institution_discovery_searches (query TEXT PRIMARY KEY, last_started_at TEXT NOT NULL, last_finished_at TEXT DEFAULT '', found_count INTEGER NOT NULL DEFAULT 0, error_count INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS global_engine_runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_type TEXT NOT NULL DEFAULT 'scheduled', status TEXT NOT NULL DEFAULT 'running',
   feeds_checked INTEGER NOT NULL DEFAULT 0, items_imported INTEGER NOT NULL DEFAULT 0, matches_created INTEGER NOT NULL DEFAULT 0,
@@ -682,6 +686,8 @@ def migrate_schema(c):
  );
  CREATE INDEX IF NOT EXISTS idx_institution_suggestions_status ON institution_suggestions(status,created_at);
  """)
+ c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('TVETA official accredited institutions register','https://tveta.go.ke/accredited-institutions','official_register','active',migration_timestamp))
+ c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('Commission for University Education — university status register','https://www.cue.or.ke/index.php?Itemid=189&id=21&option=com_content&view=article','official_register','active',migration_timestamp))
  _global_additions={
   'global_applicant_intakes': {
    'account_id': "TEXT DEFAULT ''", 'password_hash': "BLOB", 'security_question': "TEXT DEFAULT ''",
@@ -1926,6 +1932,30 @@ def home():
    if row: showcase_text.append(dict(row))
  vvip=feature_rotation(active_schools("AND promotion_tier='vvip' AND promotion_expires_at>?",[now()]),3)
  return page('home',manual_featured=manual_featured,photo_featured=photo_featured,photo_more=photo_more,showcase_text=showcase_text,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory,sideAds=active_side_ads())
+_DISCOVERY_ACTIVE=set()
+_DISCOVERY_ACTIVE_LOCK=threading.Lock()
+def _queue_background_discovery(query):
+ key=re.sub(r'\s+',' ',query.casefold()).strip()[:120]
+ if len(key)<3:return
+ with _DISCOVERY_ACTIVE_LOCK:
+  if key in _DISCOVERY_ACTIVE:return
+  with conn() as c:
+   previous=c.execute('SELECT last_started_at FROM institution_discovery_searches WHERE query=?',(key,)).fetchone()
+   if previous:
+    try:
+     age=(datetime.now(timezone.utc)-datetime.fromisoformat(previous['last_started_at'])).total_seconds()
+     if age<1800:return
+    except Exception:pass
+   c.execute('INSERT INTO institution_discovery_searches(query,last_started_at) VALUES(?,?) ON CONFLICT(query) DO UPDATE SET last_started_at=excluded.last_started_at',(key,datetime.now(timezone.utc).isoformat()))
+  _DISCOVERY_ACTIVE.add(key)
+ def worker():
+  found=errors=0
+  try:found,errors=_discover_from_approved_sources(query=query,max_sources=3)
+  finally:
+   with conn() as c:c.execute('UPDATE institution_discovery_searches SET last_finished_at=?,found_count=?,error_count=? WHERE query=?',(datetime.now(timezone.utc).isoformat(),found,errors,key))
+   with _DISCOVERY_ACTIVE_LOCK:_DISCOVERY_ACTIVE.discard(key)
+ threading.Thread(target=worker,name='institution-discovery',daemon=True).start()
+
 @app.get('/schools')
 def schools():
  fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100),('cluster',4)]}
@@ -1939,6 +1969,10 @@ def schools():
   cond.append('senior_school_cluster=?'); vals.append(fields['cluster'])
  results=active_schools(('AND '+' AND '.join(cond)) if cond else '',vals)
  ctx={'schools':results,'filters':fields,'title':'Explore institutions','intro':'Search schools, colleges and universities across Kenya.','counties':COUNTIES}
+ if q and not results: _queue_background_discovery(q)
+ with conn() as discovery_conn:
+  discovery_matches=[dict(x) for x in discovery_conn.execute("SELECT * FROM institution_discovery_candidates WHERE status IN ('new','reviewing','approved') AND name LIKE ? ORDER BY confidence DESC LIMIT 5",(f'%{q}%',)).fetchall()] if q and not results else []
+ ctx['discovery_matches']=discovery_matches
  out=page('directory',**ctx); return out
 
 @app.get('/find-school')
@@ -1992,6 +2026,213 @@ def guided_school_finder():
   metaTitle='Guided School Finder Kenya | Match Schools to Your Priorities | Kenya Schools',
   metaDescription='Find Kenyan schools using your priorities for county, education level, ownership, boarding, gender and curriculum. Compare published institution details transparently.',
   canonical=current_site()+'/find-school',robots='noindex,follow' if request.args else 'index,follow')
+
+class _InstitutionPageParser(HTMLParser):
+ def __init__(self):
+  super().__init__(); self.title=False; self.heading=0; self.title_text=[]; self.heading_text=[]; self.links=[]; self.current_link=None; self.row_depth=0; self.cell_depth=0; self.row_cells=[]; self.cell_text=[]; self.table_rows=[]
+ def handle_starttag(self,tag,attrs):
+  a=dict(attrs)
+  if tag=='title': self.title=True
+  if tag in ('h1','h2','h3'): self.heading+=1
+  if tag=='a' and a.get('href'): self.current_link={'href':a['href'],'text':[]}
+  if tag=='tr': self.row_depth=1; self.row_cells=[]
+  if self.row_depth and tag in ('td','th'): self.cell_depth=1; self.cell_text=[]
+ def handle_endtag(self,tag):
+  if tag=='title': self.title=False
+  if tag in ('h1','h2','h3') and self.heading: self.heading-=1
+  if tag=='a' and self.current_link:
+   self.current_link['text']=' '.join(self.current_link['text']).strip()
+   if self.current_link['text']: self.links.append(self.current_link)
+   self.current_link=None
+  if self.row_depth and tag in ('td','th') and self.cell_depth:
+   self.row_cells.append(' '.join(self.cell_text).strip()); self.cell_depth=0
+  if tag=='tr' and self.row_depth:
+   if self.row_cells:self.table_rows.append(self.row_cells)
+   self.row_depth=0
+ def handle_data(self,data):
+  value=' '.join((data or '').split())
+  if not value:return
+  if self.title:self.title_text.append(value)
+  if self.heading:self.heading_text.append(value)
+  if self.current_link is not None:self.current_link['text'].append(value)
+  if self.cell_depth:self.cell_text.append(value)
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+ def redirect_request(self, req, fp, code, msg, headers, newurl):
+  return None
+
+def _discovery_public_url(url):
+ try:
+  parsed=urlparse(url)
+  if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password:return False
+  infos=socket.getaddrinfo(parsed.hostname,443,type=socket.SOCK_STREAM)
+  for info in infos:
+   ip=ipaddress.ip_address(info[4][0])
+   if not ip.is_global:return False
+  return True
+ except Exception:return False
+
+def _discovery_allowed(url, ua='KenyaSchoolsDirectoryBot'):
+ # Respect robots.txt; failure to retrieve robots means do not crawl.
+ try:
+  parsed=urlparse(url); robots=f'{parsed.scheme}://{parsed.netloc}/robots.txt'
+  req=urllib.request.Request(robots,headers={'User-Agent':ua})
+  with urllib.request.build_opener(_NoRedirectHandler()).open(req,timeout=4) as response: body=response.read(100000).decode('utf-8','ignore')
+  path=parsed.path or '/'; active=False
+  for raw in body.splitlines():
+   line=raw.split('#',1)[0].strip()
+   if not line or ':' not in line:continue
+   key,val=[x.strip() for x in line.split(':',1)]
+   if key.lower()=='user-agent': active=(val=='*' or val.lower()==ua.lower())
+   elif active and key.lower()=='disallow' and val and (path.startswith(val) or url.startswith(val)):return False
+  return True
+ except urllib.error.HTTPError as exc:
+  return exc.code==404
+ except Exception:return False
+
+def _discover_from_approved_sources(query='', max_sources=5):
+ """Fetch only administrator-approved HTTPS sources, respecting robots and low limits."""
+ import time as _time
+ found=0; errors=0
+ with conn() as c:
+  sources=[dict(x) for x in c.execute("SELECT * FROM institution_discovery_sources WHERE status='active' ORDER BY COALESCE(last_checked,'') ASC LIMIT ?",(max_sources,)).fetchall()]
+ for source in sources:
+  url=source['url']
+  try:
+   if not _discovery_public_url(url) or not _discovery_allowed(url):raise ValueError('Blocked by URL safety or robots.txt')
+   req=urllib.request.Request(url,headers={'User-Agent':'KenyaSchoolsDirectoryBot/1.0 (+https://kenyanschools.co.ke/help)','Accept':'text/html,application/rss+xml,application/xml;q=0.9'})
+   with urllib.request.build_opener(_NoRedirectHandler()).open(req,timeout=6) as response:
+    content_type=response.headers.get('Content-Type','').lower(); data=response.read(1_500_000); final_url=response.geturl()
+   if not _discovery_public_url(final_url):raise ValueError('Redirect destination not allowed')
+   now_text=datetime.now(timezone.utc).isoformat(); rows=[]
+   if 'xml' in content_type or data.lstrip().startswith(b'<?xml'):
+    root=ET.fromstring(data)
+    for item in root.findall('.//item')+root.findall('.//{*}entry'):
+     title=(item.findtext('title') or item.findtext('{*}title') or '').strip()
+     link=item.findtext('link') or ''
+     if not link:
+      node=item.find('{*}link'); link=node.attrib.get('href','') if node is not None else ''
+     rows.append((title,urljoin(final_url,link)))
+   else:
+    parser=_InstitutionPageParser(); parser.feed(data.decode('utf-8','ignore'))
+    for link in parser.links:
+     label=link['text']; href=urljoin(final_url,link['href'])
+     if re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',label,re.I):rows.append((label,href))
+    for heading in parser.heading_text:
+     if re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',heading,re.I):rows.append((heading,final_url))
+    for cells in parser.table_rows:
+     label=next((cell.strip() for cell in cells if re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',cell,re.I)), '')
+     if re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',label,re.I):rows.append((label,final_url))
+   for name,source_link in rows:
+    name=safe(re.sub(r'\s+',' ',unescape(name)),180)
+    if len(name)<5 or (query and query.casefold() not in name.casefold() and name.casefold() not in query.casefold()):continue
+    if not re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',name,re.I):continue
+    category='university' if re.search(r'university',name,re.I) else ('college' if re.search(r'college|polytechnic|institute|tv(et)?',name,re.I) else 'school')
+    with conn() as c:
+     c.execute("INSERT INTO institution_discovery_candidates(name,category,source_url,source_name,confidence,status,discovered_at,last_seen_at) VALUES(?,?,?,?,?,'new',?,?) ON CONFLICT(name,source_url) DO UPDATE SET last_seen_at=excluded.last_seen_at,source_name=excluded.source_name",(name,category,source_link,source['name'],55,now_text,now_text))
+    found+=1
+   with conn() as c:c.execute("UPDATE institution_discovery_sources SET last_checked=?,last_success=?,last_error='' WHERE id=?",(now_text,now_text,source['id']))
+   _time.sleep(0.8)
+  except Exception as exc:
+   errors+=1
+   with conn() as c:c.execute("UPDATE institution_discovery_sources SET last_checked=?,last_error=? WHERE id=?",(datetime.now(timezone.utc).isoformat(),safe(str(exc),300),source['id']))
+ return found,errors
+
+@app.get('/discover-institutions')
+@limiter.limit('3 per minute')
+def discover_institutions():
+ query=safe(request.args.get('q'),120)
+ if query:
+  found,errors=_discover_from_approved_sources(query=query,max_sources=5)
+  with conn() as c:
+   candidates=[dict(x) for x in c.execute("SELECT * FROM institution_discovery_candidates WHERE status IN ('new','reviewing','approved') AND (name LIKE ? OR source_name LIKE ?) ORDER BY confidence DESC,last_seen_at DESC LIMIT 8",(f'%{query}%',f'%{query}%')).fetchall()]
+  return page('institution-discovery-results',query=query,candidates=candidates,found=found,errors=errors,robots='noindex,follow',metaTitle='Institution discovery | Kenya Schools',metaDescription='Search approved institution information sources.')
+ return redirect('/suggest-institution')
+
+@app.get('/admin/institution-discovery')
+def admin_institution_discovery():
+ r=admin_required()
+ if r:return r
+ query=safe(request.args.get('q'),120); status=safe(request.args.get('status'),20)
+ where=[]; vals=[]
+ if query:where.append('(name LIKE ? OR county LIKE ? OR source_name LIKE ?)');vals += [f'%{query}%']*3
+ if status:where.append('status=?');vals.append(status)
+ clause=(' WHERE '+' AND '.join(where)) if where else ''
+ with conn() as c:
+  sources=[dict(x) for x in c.execute('SELECT * FROM institution_discovery_sources ORDER BY name').fetchall()]
+  candidates=[dict(x) for x in c.execute('SELECT * FROM institution_discovery_candidates'+clause+' ORDER BY CASE status WHEN \'new\' THEN 0 ELSE 1 END,discovered_at DESC LIMIT 500',vals).fetchall()]
+ return render_template('admin-institution-discovery.html',**base_context(),sources=sources,candidates=candidates,query=query,status=status,robots='noindex,nofollow')
+
+@app.post('/admin/institution-discovery/sources')
+def admin_add_discovery_source():
+ r=admin_guard()
+ if r:return r
+ url=safe_url(request.form.get('source_url')); name=safe(request.form.get('source_name'),160); kind=safe(request.form.get('source_type'),40)
+ if not name or not url or not _discovery_public_url(url):return error_page('Source not accepted','Use a public HTTPS source URL and a clear source name. Private network addresses and non-HTTPS sources are blocked.')
+ with conn() as c:c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,'active',?)",(name,url,kind or 'official_register',datetime.now(timezone.utc).isoformat()))
+ return redirect('/admin/institution-discovery?source_added=1')
+
+@app.post('/admin/institution-discovery/sources/<int:source_id>/toggle')
+def admin_toggle_discovery_source(source_id):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  row=c.execute('SELECT status FROM institution_discovery_sources WHERE id=?',(source_id,)).fetchone()
+  if not row:return error_page('Source not found','This approved source no longer exists.')
+  new_status='paused' if row['status']=='active' else 'active'
+  c.execute('UPDATE institution_discovery_sources SET status=? WHERE id=?',(new_status,source_id))
+ return redirect('/admin/institution-discovery')
+
+@app.post('/admin/institution-discovery/run')
+def admin_run_discovery():
+ r=admin_guard()
+ if r:return r
+ found,errors=_discover_from_approved_sources(max_sources=12)
+ return redirect(f'/admin/institution-discovery?run_found={found}&run_errors={errors}')
+
+@app.post('/admin/institution-discovery/<int:candidate_id>/review')
+def admin_review_discovery_candidate(candidate_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20); county=safe(request.form.get('county'),80); town=safe(request.form.get('town'),100)
+ with conn() as c:
+  row=c.execute('SELECT * FROM institution_discovery_candidates WHERE id=?',(candidate_id,)).fetchone()
+  if not row:return error_page('Candidate not found','This discovery record no longer exists.')
+  if decision=='reject':c.execute("UPDATE institution_discovery_candidates SET status='rejected',review_note='Rejected by administrator' WHERE id=?",(candidate_id,))
+  elif decision=='approve':
+   exists=c.execute('SELECT id FROM schools WHERE lower(name)=lower(?) OR (source_note<>\'\' AND source_note=?)',(row['name'],row['source_url'])).fetchone()
+   if exists:
+    c.execute("UPDATE institution_discovery_candidates SET status='duplicate',published_school_id=?,review_note='Matching institution already exists; existing profile preserved' WHERE id=?",(exists['id'],candidate_id))
+   else:
+    slug=re.sub(r'[^a-z0-9]+','-',row['name'].lower()).strip('-')[:90] or f'institution-{candidate_id}'
+    base=slug; n=2
+    while c.execute('SELECT 1 FROM schools WHERE slug=?',(slug,)).fetchone():slug=f'{base}-{n}';n+=1
+    stamp=datetime.now(timezone.utc).isoformat()
+    c.execute("INSERT INTO schools(name,slug,category,county,town,website,trust_status,status,source_note,is_seeded,created_at,updated_at) VALUES(?,?,?,?,?,?,'unverified','pending',?,0,?,?)",(row['name'],slug,row['category'],county or row['county'],town or row['town'],row['website'],row['source_url'],stamp,stamp))
+    school_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
+    c.execute("UPDATE institution_discovery_candidates SET status='approved',county=?,town=?,published_school_id=?,review_note='Added as pending profile; administrator must verify before publishing' WHERE id=?",(county or row['county'],town or row['town'],school_id,candidate_id))
+  else:return error_page('Choose an action','Select approve or reject.')
+ return redirect('/admin/institution-discovery')
+
+@app.get('/admin/institution-discovery/export.csv')
+def admin_export_discovery_csv():
+ r=admin_required()
+ if r:return r
+ import io
+ output=io.StringIO(); writer=csv.writer(output); writer.writerow(['name','category','county','town','website','source_url','source_name','status','confidence','discovered_at'])
+ with conn() as c:
+  for row in c.execute("SELECT name,category,county,town,website,source_url,source_name,status,confidence,discovered_at FROM institution_discovery_candidates WHERE status='approved' ORDER BY name"):
+   writer.writerow(list(row))
+ response=make_response('\ufeff'+output.getvalue());response.headers['Content-Type']='text/csv; charset=utf-8';response.headers['Content-Disposition']='attachment; filename=kenyanschools-approved-institutions.csv';return response
+
+@app.get('/admin/institution-discovery/export.py')
+def admin_export_discovery_seed():
+ r=admin_required()
+ if r:return r
+ with conn() as c: rows=[dict(x) for x in c.execute("SELECT name,category,county,town,website,source_url FROM institution_discovery_candidates WHERE status='approved' ORDER BY name").fetchall()]
+ payload=json.dumps(rows,ensure_ascii=False,indent=2)
+ code="""\"\"\"Generated Kenya Schools institution seed data. Review before committing.\nOnly insert candidates after checking for duplicates and confirming sources.\n\"\"\"\nINSTITUTION_CANDIDATES = """+payload+'\n'
+ response=make_response(code);response.headers['Content-Type']='text/x-python; charset=utf-8';response.headers['Content-Disposition']='attachment; filename=kenyanschools_institution_candidates.py';return response
 
 @app.get('/saved-schools')
 def saved_schools_page():
