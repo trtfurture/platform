@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-27-spu-directory-editor'
+APP_RELEASE='ks-2026-12-26-release-28-selective-content-restore'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1525,6 +1525,266 @@ def create_backup():
   target=sqlite3.connect(dest); c.backup(target); target.close()
  for old in sorted(BACKUP.glob('*.sqlite'),reverse=True)[14:]:old.unlink(missing_ok=True)
  return dest
+
+# Selective content restore is intentionally allow-listed. These are customer
+# conversations, advertisement creative/history and basic public business details.
+# Directory, accounts, payments, orders, pricing, global controls and UI settings
+# are never imported by this feature.
+SELECTIVE_RESTORE_SETTINGS_KEYS = {
+ 'business_name','contact_email','contact_phone','whatsapp','mpesa_paybill',
+ 'mpesa_till','mpesa_account','payment_instructions','public_address'
+}
+SELECTIVE_RESTORE_MESSAGE_TABLES = (
+ 'enquiries','portal_enquiries','contact_messages',
+ 'message_replies','message_thread_replies','message_access'
+)
+SELECTIVE_RESTORE_AD_TABLES = (
+ 'site_ads','site_ad_scenes','site_ad_versions','site_ad_clicks','site_ad_impressions'
+)
+SELECTIVE_RESTORE_MAX_BYTES = 120 * 1024 * 1024
+
+
+def selective_restore_table_exists(database, table):
+ return database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone() is not None
+
+
+def selective_restore_table_columns(database, table):
+ return {row['name'] for row in database.execute(f'PRAGMA table_info("{table}")').fetchall()}
+
+
+def selective_restore_source_summary(source):
+ summary={'messages':{},'ads':{},'settings':0,'missing_media':[]}
+ for table in SELECTIVE_RESTORE_MESSAGE_TABLES:
+  if selective_restore_table_exists(source,table):
+   summary['messages'][table]=source.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+  else: summary['messages'][table]=0
+ for table in SELECTIVE_RESTORE_AD_TABLES:
+  if selective_restore_table_exists(source,table):
+   summary['ads'][table]=source.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+  else: summary['ads'][table]=0
+ if selective_restore_table_exists(source,'site_settings'):
+  placeholders=','.join('?' for _ in SELECTIVE_RESTORE_SETTINGS_KEYS)
+  summary['settings']=source.execute(f'SELECT COUNT(*) FROM site_settings WHERE key IN ({placeholders})',tuple(SELECTIVE_RESTORE_SETTINGS_KEYS)).fetchone()[0]
+ # An SQLite-only backup contains paths, not uploaded image/video bytes.
+ paths=set()
+ for table in ('site_ads','site_ad_scenes'):
+  if not selective_restore_table_exists(source,table): continue
+  cols=selective_restore_table_columns(source,table)
+  for field in ('image_path','video_path'):
+   if field in cols:
+    for row in source.execute(f'SELECT DISTINCT "{field}" FROM "{table}" WHERE COALESCE("{field}",\'\') LIKE \'/uploads/%\''):
+     value=row[0]
+     if value: paths.add(value)
+ summary['missing_media']=sorted(path for path in paths if not (UPLOAD / Path(path).name).is_file())
+ summary['message_total']=sum(summary['messages'].values())
+ summary['ad_total']=summary['ads'].get('site_ads',0)
+ summary['scene_total']=summary['ads'].get('site_ad_scenes',0)
+ return summary
+
+
+def _selective_restore_find_match(target, table, data, signature_columns):
+ cols=selective_restore_table_columns(target,table)
+ signature=[col for col in signature_columns if col in cols and col in data]
+ if not signature: return None
+ where=' AND '.join(f'"{col}" IS ?' for col in signature)
+ values=[data.get(col) for col in signature]
+ return target.execute(f'SELECT id FROM "{table}" WHERE {where} ORDER BY id LIMIT 1',values).fetchone()
+
+
+def _selective_restore_insert(target, table, source_row, signature_columns, overrides=None):
+ if not selective_restore_table_exists(target,table): return None,False
+ data=dict(source_row)
+ data.pop('id',None)
+ if overrides: data.update(overrides)
+ cols=selective_restore_table_columns(target,table)
+ data={key:value for key,value in data.items() if key in cols and key!='id'}
+ match=_selective_restore_find_match(target,table,data,signature_columns)
+ if match: return match['id'],False
+ if not data: return None,False
+ names=list(data)
+ sql=f'INSERT INTO "{table}" ({",".join(chr(34)+name+chr(34) for name in names)}) VALUES ({",".join("?" for _ in names)})'
+ cur=target.execute(sql,[data[name] for name in names])
+ return cur.lastrowid,True
+
+
+def _selective_restore_message_rows(source,target):
+ added={table:0 for table in SELECTIVE_RESTORE_MESSAGE_TABLES}
+ message_maps={}
+ # Map source school IDs to current live school IDs by slug; never import a school.
+ current_school_ids={}
+ if selective_restore_table_exists(target,'schools') and 'slug' in selective_restore_table_columns(target,'schools'):
+  current_school_ids={row['slug']:row['id'] for row in target.execute('SELECT id,slug FROM schools').fetchall()}
+ source_school_slugs={}
+ if selective_restore_table_exists(source,'schools'):
+  source_cols=selective_restore_table_columns(source,'schools')
+  if {'id','slug'}.issubset(source_cols):
+   source_school_slugs={row['id']:row['slug'] for row in source.execute('SELECT id,slug FROM schools').fetchall()}
+ elif selective_restore_table_exists(source,'ks_source_school_map'):
+  source_school_slugs={row['id']:row['slug'] for row in source.execute('SELECT id,slug FROM ks_source_school_map').fetchall()}
+ parent_specs={
+  'enquiries':['school_id','name','email','phone','message','created_at'],
+  'portal_enquiries':['contact_name','institution','phone','email','message','created_at'],
+  'contact_messages':['name','email','phone','subject','message','created_at']
+ }
+ for table,signature in parent_specs.items():
+  if not selective_restore_table_exists(source,table): continue
+  for row in source.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall():
+   overrides={}
+   if table=='enquiries':
+    slug=source_school_slugs.get(row['school_id'])
+    overrides['school_id']=current_school_ids.get(slug) if slug else None
+   new_id,was_added=_selective_restore_insert(target,table,row,signature,overrides)
+   if new_id is not None:
+    message_maps.setdefault(table,{})[row['id']]=new_id
+    added[table]+=int(was_added)
+ # Replies are restored only when their parent conversation was mapped.
+ for table in ('message_replies','message_thread_replies','message_access'):
+  if not selective_restore_table_exists(source,table): continue
+  for row in source.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall():
+   kind=row['message_type'] if 'message_type' in row.keys() else ''
+   old_parent=row['message_id'] if 'message_id' in row.keys() else None
+   new_parent=message_maps.get(kind+'s' if kind=='enquiry' else ('portal_enquiries' if kind=='portal' else 'contact_messages'),{}).get(old_parent)
+   # message_type maps to table names with irregular pluralisation.
+   if new_parent is None:
+    table_key={'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}.get(kind)
+    new_parent=message_maps.get(table_key,{}).get(old_parent) if table_key else None
+   if new_parent is None: continue
+   overrides={'message_id':new_parent}
+   if table=='message_replies': signature=['message_type','message_id','channel','recipient','reply_text','created_at']
+   elif table=='message_thread_replies': signature=['message_type','message_id','sender_type','reply_text','created_at']
+   else: signature=['message_type','message_id']
+   _new_id,was_added=_selective_restore_insert(target,table,row,signature,overrides)
+   added[table]+=int(was_added)
+ return added
+
+
+def _selective_restore_ad_rows(source,target):
+ added={table:0 for table in SELECTIVE_RESTORE_AD_TABLES}
+ ad_map={}
+ if selective_restore_table_exists(source,'site_ads') and selective_restore_table_exists(target,'site_ads'):
+  signature=['title','subtitle','image_path','video_path','target_url','slot','placement','sort_order','active','starts_at','ends_at','created_at','updated_at']
+  for row in source.execute('SELECT * FROM site_ads ORDER BY id').fetchall():
+   new_id,was_added=_selective_restore_insert(target,'site_ads',row,signature)
+   if new_id is not None:
+    ad_map[row['id']]=new_id
+    added['site_ads']+=int(was_added)
+ # Child creative scenes and audit/analytics rows are remapped to the new ad IDs.
+ child_specs={
+  'site_ad_scenes':['title','subtitle','image_path','video_path','target_url','duration_seconds','sort_order','transition','created_at','updated_at','font_family','text_animation','layout_style','text_position','text_color','title_size','subtitle_size','background_color','text_delay','title_x','title_y','subtitle_x','subtitle_y','qr_url','qr_x','qr_y','media_fit','media_x','media_y','text_alignment','cta_text'],
+  'site_ad_versions':['action','before_json','after_json','changed_by','created_at'],
+  'site_ad_clicks':['created_at'],
+  'site_ad_impressions':['slot','created_at']
+ }
+ for table,signature in child_specs.items():
+  if not selective_restore_table_exists(source,table) or not selective_restore_table_exists(target,table): continue
+  for row in source.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall():
+   mapped=ad_map.get(row['ad_id'])
+   if mapped is None: continue
+   _new_id,was_added=_selective_restore_insert(target,table,row,signature,{'ad_id':mapped})
+   added[table]+=int(was_added)
+ return added
+
+
+def _selective_restore_settings(source,target,mode):
+ added=0
+ if not selective_restore_table_exists(source,'site_settings') or not selective_restore_table_exists(target,'site_settings'): return 0
+ placeholders=','.join('?' for _ in SELECTIVE_RESTORE_SETTINGS_KEYS)
+ rows=source.execute(f'SELECT key,value FROM site_settings WHERE key IN ({placeholders})',tuple(SELECTIVE_RESTORE_SETTINGS_KEYS)).fetchall()
+ for row in rows:
+  key=row['key']; value=safe(row['value'],1500)
+  if not value: continue
+  current=target.execute('SELECT value FROM site_settings WHERE key=?',(key,)).fetchone()
+  if current is None:
+   target.execute('INSERT INTO site_settings(key,value) VALUES(?,?)',(key,value)); added+=1
+  elif mode=='replace' and current['value']!=value:
+   target.execute('UPDATE site_settings SET value=? WHERE key=?',(value,key)); added+=1
+  # Default mode fills blanks only and never overwrites a non-empty live value.
+  elif mode=='fill_missing' and not safe(current['value']):
+   target.execute('UPDATE site_settings SET value=? WHERE key=?',(value,key)); added+=1
+ return added
+
+
+def selective_restore_page(preview=None, error=''):
+ ctx=base_context()
+ ctx.update(robots='noindex,nofollow',metaTitle='Selective Content Restore | Kenya Schools',activeAdminPage='selective-restore',selectivePreview=preview,selectiveError=error)
+ return render_template('admin-selective-restore.html',**ctx)
+
+@app.get('/admin/selective-restore')
+def admin_selective_restore():
+ r=admin_required()
+ if r:return r
+ return selective_restore_page()
+
+@app.post('/admin/selective-restore/preview')
+def admin_selective_restore_preview():
+ r=admin_guard()
+ if r:return r
+ uploaded=request.files.get('backup_file')
+ if not uploaded or not uploaded.filename: return selective_restore_page(error='Choose your SQLite backup file first.')
+ filename=safe(uploaded.filename,180)
+ if Path(filename).suffix.lower() not in ('.sqlite','.db'): return selective_restore_page(error='Upload a SQLite .sqlite or .db backup. Do not use the full JSON restore file here.')
+ raw=uploaded.read(SELECTIVE_RESTORE_MAX_BYTES+1)
+ if len(raw)>SELECTIVE_RESTORE_MAX_BYTES: return selective_restore_page(error='The uploaded SQLite file is larger than the 120 MB limit.')
+ if not raw.startswith(b'SQLite format 3\x00'): return selective_restore_page(error='This file is not a valid SQLite database.')
+ token=secrets.token_hex(20)
+ staged=BACKUP/f'selective-restore-{token}.sqlite'
+ try:
+  staged.write_bytes(raw)
+  source=sqlite3.connect(f'file:{staged}?mode=ro',uri=True,timeout=30); source.row_factory=sqlite3.Row
+  try:
+   integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
+   if integrity!='ok': raise ValueError('The uploaded database failed SQLite integrity validation.')
+   accepted=any(selective_restore_table_exists(source,table) for table in (*SELECTIVE_RESTORE_MESSAGE_TABLES,*SELECTIVE_RESTORE_AD_TABLES,'site_settings'))
+   if not accepted: raise ValueError('This database does not contain any supported messages, advertisements or business settings.')
+   summary=selective_restore_source_summary(source)
+  finally: source.close()
+  for old in BACKUP.glob('selective-restore-*.sqlite'):
+   if old!=staged and time.time()-old.stat().st_mtime>6*60*60: old.unlink(missing_ok=True)
+  previous=session.get('selective_restore_token')
+  if previous and re.fullmatch(r'[a-f0-9]{40}',str(previous)):
+   (BACKUP/f'selective-restore-{previous}.sqlite').unlink(missing_ok=True)
+  session['selective_restore_token']=token
+  session['selective_restore_filename']=filename
+  preview={'summary':summary,'filename':filename}
+  return selective_restore_page(preview=preview)
+ except Exception as exc:
+  staged.unlink(missing_ok=True)
+  return selective_restore_page(error=safe(str(exc),500))
+
+@app.post('/admin/selective-restore/apply')
+def admin_selective_restore_apply():
+ r=admin_guard()
+ if r:return r
+ token=str(session.get('selective_restore_token') or '')
+ if not re.fullmatch(r'[a-f0-9]{40}',token): return selective_restore_page(error='Your preview has expired. Upload the backup again.')
+ staged=BACKUP/f'selective-restore-{token}.sqlite'
+ if not staged.is_file(): return selective_restore_page(error='The staged backup is no longer available. Upload it again.')
+ selected={key for key in ('messages','ads','settings') if request.form.get(key)=='1'}
+ if not selected:return selective_restore_page(error='Select at least one category to restore.')
+ settings_mode=request.form.get('settings_mode') if request.form.get('settings_mode') in ('fill_missing','replace') else 'fill_missing'
+ rollback=None
+ try:
+  source=sqlite3.connect(f'file:{staged}?mode=ro',uri=True,timeout=30); source.row_factory=sqlite3.Row
+  try:
+   if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('The staged backup failed integrity validation.')
+   rollback=create_backup()
+   results={'messages':{},'ads':{},'settings':0,'safety_backup':rollback.name}
+   with DB_LOCK:
+    with conn() as target:
+     target.execute('BEGIN IMMEDIATE')
+     if 'messages' in selected: results['messages']=_selective_restore_message_rows(source,target)
+     if 'ads' in selected: results['ads']=_selective_restore_ad_rows(source,target)
+     if 'settings' in selected: results['settings']=_selective_restore_settings(source,target,settings_mode)
+     target.execute('INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',('selective_content_restore','database',None,'Imported only '+', '.join(sorted(selected))+' from '+safe(session.get('selective_restore_filename'),180),now()))
+  finally: source.close()
+  staged.unlink(missing_ok=True)
+  session.pop('selective_restore_token',None); session.pop('selective_restore_filename',None)
+  # Count imported items for the administrator's confirmation screen.
+  flat={'messages':sum(results['messages'].values()),'campaigns':results['ads'].get('site_ads',0),'scenes':results['ads'].get('site_ad_scenes',0),'ad_edits':results['ads'].get('site_ad_versions',0),'ad_clicks':results['ads'].get('site_ad_clicks',0),'ad_impressions':results['ads'].get('site_ad_impressions',0),'settings':results['settings'],'safety_backup':results['safety_backup'],'selected':sorted(selected)}
+  return selective_restore_page(preview={'result':flat})
+ except Exception as exc:
+  log_error(exc,'/admin/selective-restore/apply')
+  return selective_restore_page(error='Nothing was intentionally deleted or replaced. Restore did not finish. '+safe(str(exc),350))
 
 def maintenance_loop():
  import time

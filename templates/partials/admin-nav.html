@@ -23,10 +23,11 @@
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='referrals' else '' }}" href="/admin/referrals">Invite & earn</a>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='visitors' else '' }}" href="/admin/visitors">Visitors & traffic</a>
   </details>
-  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['settings','system'] else '' }}>
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['settings','system','selective-restore'] else '' }}>
     <summary><span>Settings & system</span><span class="admin-nav-chevron">⌄</span></summary>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='settings' else '' }}" href="/admin/settings">Business settings</a>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='system' else '' }}" href="/admin/system">Backups & system health</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='selective-restore' else '' }}" href="/admin/selective-restore">Selective content restore</a>
   </details>
   <div class="admin-sidebar-bottom"><span class="admin-online-dot"></span><span>Kenya Schools workspace</span></div>
 </aside>

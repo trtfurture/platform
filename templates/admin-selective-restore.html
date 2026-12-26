@@ -1,0 +1,116 @@
+{% include 'partials/head.html' %}
+<main class="admin-shell" data-admin-site>
+  {% include 'partials/admin-topbar.html' %}
+  <div class="admin-layout">
+    {% include 'partials/admin-nav.html' %}
+    <div class="admin-content">
+      <section class="admin-welcome">
+        <div>
+          <div class="eyebrow">SAFE DATA RECOVERY</div>
+          <h1>Selective content restore</h1>
+          <p>Bring back messages, advertisement work and basic business details without replacing your live website data.</p>
+        </div>
+        <a class="button button-outline" href="/admin/system">Back to backups & system</a>
+      </section>
+
+      {% if selectiveError %}
+      <div role="alert" style="margin:16px 0;padding:14px 16px;border:1px solid #e7b8b8;border-radius:12px;background:#fff7f7;color:#8a2929">{{ selectiveError }}</div>
+      {% endif %}
+
+      {% if selectivePreview and selectivePreview.get('result') %}
+        {% set result = selectivePreview.get('result') %}
+        <section class="admin-panel" style="border-color:#b8d6ca;background:#f5fbf7">
+          <div class="eyebrow">RESTORE COMPLETED</div>
+          <h2>Your selected content has been imported</h2>
+          <div class="admin-stats" style="margin-top:16px">
+            <div><small>Message & reply records added</small><strong>{{ result.messages }}</strong></div>
+            <div><small>Ad campaigns added</small><strong>{{ result.campaigns }}</strong></div>
+            <div><small>Ad scenes added</small><strong>{{ result.scenes }}</strong></div>
+            <div><small>Basic settings added/updated</small><strong>{{ result.settings }}</strong></div>
+          </div>
+          <p>Additional ad history added: {{ result.ad_edits }} edit records · {{ result.ad_clicks }} clicks · {{ result.ad_impressions }} impressions.</p>
+          <p>Safety copy created before import: <strong>{{ result.safety_backup }}</strong></p>
+          <p>The import added missing content and kept existing records. It did not replace the directory, orders, accounts or website design.</p>
+          <a class="button button-dark" href="/admin/ad-studio">Review advertising studio</a>
+          <a class="button button-outline" href="/admin/inbox">Review website inbox</a>
+        </section>
+      {% elif selectivePreview and selectivePreview.get('summary') %}
+        {% set summary = selectivePreview.get('summary') %}
+        <section class="admin-panel">
+          <div class="admin-panel-heading">
+            <div>
+              <div class="eyebrow">STEP 2 · REVIEW CONTENT</div>
+              <h2>Backup ready to import</h2>
+              <p class="admin-muted">Source file: {{ selectivePreview.filename }}</p>
+            </div>
+            <span class="status-pill approved">SQLite validated</span>
+          </div>
+          <div class="admin-stats">
+            <div><small>Messages, enquiries & replies</small><strong>{{ summary.message_total }}</strong></div>
+            <div><small>Ad campaigns</small><strong>{{ summary.ad_total }}</strong></div>
+            <div><small>Ad scenes</small><strong>{{ summary.scene_total }}</strong></div>
+            <div><small>Basic business details</small><strong>{{ summary.settings }}</strong></div>
+          </div>
+          <form method="post" action="/admin/selective-restore/apply">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <h3 style="margin-top:22px">Choose what to restore</h3>
+            <div class="restore-panel">
+              <label style="display:flex;align-items:flex-start;gap:10px;margin:8px 0"><input type="checkbox" name="messages" value="1" checked style="width:auto;margin-top:4px"><span><strong>People's messages and conversations</strong><br><small>School enquiries, portal enquiries, contact messages, website replies and conversation history.</small></span></label>
+              <label style="display:flex;align-items:flex-start;gap:10px;margin:8px 0"><input type="checkbox" name="ads" value="1" checked style="width:auto;margin-top:4px"><span><strong>Advertisements and creative work</strong><br><small>Campaigns, scenes, text, transitions, layout and animation settings, edit history and performance records.</small></span></label>
+              <label style="display:flex;align-items:flex-start;gap:10px;margin:8px 0"><input type="checkbox" name="settings" value="1" checked style="width:auto;margin-top:4px"><span><strong>Basic business details</strong><br><small>Business name, contact details, WhatsApp, M-PESA instructions and public address only.</small></span></label>
+            </div>
+            <div class="restore-panel">
+              <h3>How should basic details be handled?</h3>
+              <label style="display:flex;gap:9px;align-items:flex-start;margin:10px 0"><input type="radio" name="settings_mode" value="fill_missing" checked style="width:auto;margin-top:4px"><span><strong>Fill missing details only (recommended)</strong><br><small>Keep every non-empty value already on the live website.</small></span></label>
+              <label style="display:flex;gap:9px;align-items:flex-start;margin:10px 0"><input type="radio" name="settings_mode" value="replace" style="width:auto;margin-top:4px"><span><strong>Replace matching basic details with this backup</strong><br><small>Only the nine named business-detail settings above can be replaced. Other system settings remain untouched.</small></span></label>
+            </div>
+            {% if summary.missing_media %}
+            <div class="restore-panel" style="border-color:#e7d1a2;background:#fffaf0">
+              <h3>Advertisement media needs attention</h3>
+              <p>The SQLite file contains paths to {{ summary.missing_media|length }} uploaded image/video file(s) that are not currently present in this server's uploads folder. SQLite backups store the paths, not the actual media bytes. The campaign text and scene settings can be restored now, but the missing media files must also be recovered from an uploads backup.</p>
+              <details><summary>Show missing media paths</summary><ul>{% for media_path in summary.missing_media %}<li><code>{{ media_path }}</code></li>{% endfor %}</ul></details>
+            </div>
+            {% else %}
+            <p class="admin-muted">No missing uploaded media paths were detected on this server for the source backup.</p>
+            {% endif %}
+            <div class="restore-panel" style="border-color:#c5d4e5;background:#f5f8fc">
+              <h3>Protected data — never imported by this tool</h3>
+              <p>Schools, universities, colleges, campuses, institution photographs, directory records, products, services, accommodation listings, orders, payment records, customer accounts, administrator settings, opportunity records, pricing, homepage layout, navigation, code and design.</p>
+            </div>
+            <button class="button button-dark" type="submit" onclick="return confirm('Import only the selected messages, advertisements and/or basic business details? Existing records will not be replaced. A safety backup will be created first.')">Restore selected content safely</button>
+            <a class="button button-outline" href="/admin/selective-restore">Cancel and upload another backup</a>
+          </form>
+        </section>
+      {% else %}
+        <section class="admin-panel">
+          <div class="admin-panel-heading">
+            <div>
+              <div class="eyebrow">STEP 1 · UPLOAD BACKUP</div>
+              <h2>Choose the SQLite backup to recover from</h2>
+              <p class="admin-muted">Upload the backup file you want to recover messages, advertising and basic business information from.</p>
+            </div>
+          </div>
+          <div class="restore-panel" style="border-color:#b8d6ca;background:#f4fbf7">
+            <h3>Safe by design</h3>
+            <p>This screen reads only selected content tables. Even when you upload a full SQLite backup, this tool ignores the schools table and does not import directory, order, payment, account or website configuration records.</p>
+          </div>
+          <form method="post" action="/admin/selective-restore/preview" enctype="multipart/form-data" class="restore-panel">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <label for="selective-backup-file"><strong>SQLite backup file</strong></label>
+            <input id="selective-backup-file" type="file" name="backup_file" accept=".sqlite,.db,application/vnd.sqlite3" required>
+            <small class="admin-field-help">Accepted formats: .sqlite and .db · Maximum file size: 120 MB. Your uploaded file is staged privately for this administrator session.</small>
+            <button class="button button-dark" type="submit">Upload & preview recoverable content</button>
+          </form>
+        </section>
+        <section class="admin-panel">
+          <h2>Where to find your backup</h2>
+          <p>Use the SQLite file you downloaded from Admin → Backups & system health, or another earlier copy of your Kenya Schools database. The file you uploaded for this recovery is the December 26 backup named <code>schools-20261226T113952Z.sqlite</code>.</p>
+          <p><strong>Important:</strong> do not choose the old “Full database replacement” option for ordinary message or advertisement recovery. This new selective restore screen is the one to use.</p>
+        </section>
+      {% endif %}
+    </div>
+  </div>
+  <div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
+</main>
+<script src="/js/admin-workspace.js?v=ks-selective-restore" defer></script>
+</body></html>
