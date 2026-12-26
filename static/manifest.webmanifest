@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Kenya Schools – Education Directory",
+  "name": "Kenya Schools – Education Discovery Platform",
   "short_name": "Kenya Schools",
-  "description": "Discover schools, colleges and universities across Kenya. Save school profiles and revisit public pages offline.",
+  "description": "Discover, filter, save and compare schools, colleges, TVET institutions and universities across Kenya. Explore campus profiles, maps and global opportunities.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
