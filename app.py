@@ -2,7 +2,9 @@ import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, c
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse, quote_plus
+from urllib.parse import urlparse, quote_plus, urljoin
+from html.parser import HTMLParser
+from html import unescape
 from xml.sax.saxutils import escape as xml_escape
 from flask import Flask, render_template, request, redirect, url_for, session, send_from_directory, send_file, abort, make_response, has_request_context, jsonify
 from flask_session import Session
@@ -17,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-25-abroad-admin-traffic-partners'
+APP_RELEASE='ks-2026-12-26-release-26-discovery-institutions-navigation'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -29,8 +31,8 @@ PROMOTION_PRICES = {
 PROMOTION_DURATIONS = (30, 60, 90)
 
 # Global Opportunities is initially a supervised discovery and interest service.
-# Active student recruitment and overseas employment matching are controlled by
-# separate, explicit authorisation settings and remain off until verified.
+# Pathways are opened or paused by the administrator using simple operating switches.
+# Opportunity-source verification and applicant-facing review remain separate controls.
 GLOBAL_DESTINATIONS = [
  {'name':'United Kingdom','slug':'united-kingdom','group':'English-speaking','hint':'Universities, colleges and scholarship routes.'},
  {'name':'United States','slug':'united-states','group':'English-speaking','hint':'Universities, colleges and funded programmes.'},
@@ -43,6 +45,7 @@ GLOBAL_DESTINATIONS = [
  {'name':'France','slug':'france','group':'Additional destinations','hint':'Check programme language and admission requirements.'},
  {'name':'Italy','slug':'italy','group':'Additional destinations','hint':'Review course language, costs and entry criteria.'},
  {'name':'Türkiye','slug':'turkiye','group':'Additional destinations','hint':'Compare programmes and the language of instruction.'},
+ {'name':'Global / multiple destinations','slug':'global-multiple-destinations','group':'International opportunities','hint':'Opportunities available across more than one country. Check each listing for its eligible locations.'},
 ]
 GLOBAL_DESTINATION_BY_SLUG = {item['slug']: item for item in GLOBAL_DESTINATIONS}
 GLOBAL_PLANS = {
@@ -670,6 +673,14 @@ def migrate_schema(c):
   FOREIGN KEY(match_id) REFERENCES global_matches(id) ON DELETE CASCADE
  );
  CREATE INDEX IF NOT EXISTS idx_global_application_requests_status ON global_application_requests(status,created_at);
+ CREATE TABLE IF NOT EXISTS institution_suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, institution_name TEXT NOT NULL, category TEXT NOT NULL,
+  ownership TEXT DEFAULT 'Unconfirmed', county TEXT NOT NULL, town TEXT DEFAULT '',
+  website TEXT DEFAULT '', source_url TEXT DEFAULT '', details TEXT DEFAULT '',
+  submitter_name TEXT DEFAULT '', submitter_email TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+  admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, reviewed_at TEXT DEFAULT '', published_school_id INTEGER
+ );
+ CREATE INDEX IF NOT EXISTS idx_institution_suggestions_status ON institution_suggestions(status,created_at);
  """)
  _global_additions={
   'global_applicant_intakes': {
@@ -691,6 +702,11 @@ def migrate_schema(c):
   },
   'global_matches': {
    'budget_fit': "TEXT NOT NULL DEFAULT 'unknown'", 'net_cost_kes': "INTEGER NOT NULL DEFAULT 0", 'budget_basis': "TEXT NOT NULL DEFAULT 'unknown'"
+  },
+  'global_feed_sources': {
+   'source_category': "TEXT NOT NULL DEFAULT 'other'", 'source_kind': "TEXT NOT NULL DEFAULT 'auto'",
+   'failure_streak': "INTEGER NOT NULL DEFAULT 0", 'last_error_at': "TEXT DEFAULT ''",
+   'last_item_seen_at': "TEXT DEFAULT ''", 'last_http_status': "INTEGER NOT NULL DEFAULT 0"
   }
  }
  for _table,_cols in _global_additions.items():
@@ -699,14 +715,41 @@ def migrate_schema(c):
    if _col not in _existing:c.execute(f'ALTER TABLE {_table} ADD COLUMN {_col} {_definition}')
  c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_global_applicant_account_id ON global_applicant_intakes(account_id) WHERE account_id IS NOT NULL AND account_id<>''")
  c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_global_feed_item_unique ON global_opportunities(source_feed_id,source_guid) WHERE source_feed_id IS NOT NULL AND source_guid<>''")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_global_feed_health ON global_feed_sources(active,last_checked_at,failure_streak)")
  for _key,_value in [
-  ('global_study_authorized','0'),('global_study_authorization_reference',''),
-  ('global_employment_authorized','0'),('global_employment_authorization_reference',''),
-  ('global_plans_active','0'),('global_plan_basic_price','600'),('global_plan_vip_price','1500'),
+  ('global_study_authorized','1'),
+  ('global_employment_authorized','1'),
+  ('global_plans_active','1'),('global_plan_basic_price','600'),('global_plan_vip_price','1500'),
   ('global_plan_vvip_price','2500'),('global_monitoring_days','180'),('global_engine_interval_minutes','60'),
   ('global_partner_institution_fee','30000'),('global_partner_sponsor_fee','25000'),
   ('global_partner_employer_fee','35000'),('global_partner_licensed_agency_fee','50000')]:
   c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(_key,_value))
+ c.execute("DELETE FROM site_settings WHERE key IN ('global_study_authorization_reference','global_employment_authorization_reference')")
+ controls_migrated=c.execute("SELECT value FROM site_settings WHERE key='global_operating_controls_v1'").fetchone()
+ if not controls_migrated:
+  # These controls previously defaulted to off unless licence references were entered.
+  # Enable them once so the administrator can test immediately; future manual off/on choices persist.
+  for _control in ('global_study_authorized','global_employment_authorized','global_plans_active'):
+   c.execute("UPDATE site_settings SET value='1' WHERE key=? AND value='0'",(_control,))
+  c.execute("INSERT INTO site_settings(key,value) VALUES('global_operating_controls_v1','done')")
+ # Start with a few official scholarship, study and employer portals. Each discovered
+ # link is inserted as a private draft; it is never published without admin review.
+ starter_sources=(
+  ('DAAD Scholarships','https://www.daad.de/en/studying-in-germany/scholarships/','Germany','scholarship','scholarship_organisation'),
+  ('Chevening Kenya','https://www.chevening.org/scholarship/kenya/','United Kingdom','scholarship','scholarship_organisation'),
+  ('Commonwealth Scholarship Commission','https://cscuk.fcdo.gov.uk/about-us/scholarships','United Kingdom','scholarship','scholarship_organisation'),
+  ('Erasmus Mundus Joint Masters','https://erasmus-plus.ec.europa.eu/opportunities/individuals/students/erasmus-mundus-joint-masters','Global / multiple destinations','scholarship','scholarship_organisation'),
+  ('United Nations Careers','https://careers.un.org/jobsearch?language=en','Global / multiple destinations','employment','employer'),
+  ('WHO Careers','https://www.who.int/careers/apply-for-a-position','Global / multiple destinations','employment','employer'),
+  ('EURAXESS Jobs & Opportunities','https://euraxess.ec.europa.eu/jobs','Global / multiple destinations','employment','approved_recruiter'),
+  ('Australia Awards Scholarships','https://www.dfat.gov.au/people-to-people/australia-awards/australia-awards-scholarships','Australia','scholarship','government_portal'),
+  ('Manaaki New Zealand Scholarships','https://www.nzscholarships.govt.nz/','New Zealand','scholarship','government_portal'),
+  ('Oxford Graduate Scholarships','https://www.ox.ac.uk/admissions/graduate/fees-and-funding/funding/scholarships','United Kingdom','scholarship','official_university'),
+  ('Cambridge Postgraduate Funding','https://www.postgraduate.study.cam.ac.uk/funding','United Kingdom','scholarship','official_university'),
+ )
+ for _source in starter_sources:
+  if not c.execute('SELECT 1 FROM global_feed_sources WHERE lower(feed_url)=lower(?)',(_source[1],)).fetchone():
+   c.execute("INSERT INTO global_feed_sources(source_name,feed_url,country,opportunity_type,source_category,source_kind,active,created_at) VALUES(?,?,?,?,?,'auto',1,?)",(*_source, migration_timestamp))
  school_cols=[r['name'] for r in c.execute('PRAGMA table_info(schools)')]
  if 'senior_school_cluster' not in school_cols:
   c.execute("ALTER TABLE schools ADD COLUMN senior_school_cluster TEXT DEFAULT ''")
@@ -1186,6 +1229,74 @@ FEATURED_INSTITUTIONS = [
  ('Chuka University','chuka-university','university','Public','University','Tharaka-Nithi','Chuka','','Mixed','University programmes','https://www.chuka.ac.ke/','A public university based in Chuka, Tharaka-Nithi County.'),
  ('Technical University of Kenya','technical-university-of-kenya','university','Public','University','Nairobi','Nairobi CBD','','Mixed','Technical and applied university programmes','https://tukenya.ac.ke/','A public technical university in Nairobi’s central business district.')
 ]
+# Expanded public university and TVET directory seed. Names and primary locations are
+# drawn from the Universities Fund / CUE and Ministry of Education / TVET directories.
+# These are directory entries, not a promise that every course or current intake is licensed.
+FEATURED_INSTITUTIONS.extend([
+ ('University of Nairobi','university-of-nairobi-main','university','Public','University','Nairobi','Nairobi','','Mixed','Degree and postgraduate programmes','https://www.uonbi.ac.ke/','Public chartered university. Confirm current programmes and admissions with the university.'),
+ ('Moi University','moi-university','university','Public','University','Uasin Gishu','Eldoret','','Mixed','Degree and postgraduate programmes','https://www.mu.ac.ke/','Public chartered university. Confirm current programmes, campus and admissions details directly.'),
+ ('Kenyatta University','kenyatta-university-main','university','Public','University','Nairobi','Kahawa','','Mixed','Degree and postgraduate programmes','https://www.ku.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Egerton University','egerton-university','university','Public','University','Nakuru','Njoro','','Mixed','Degree and postgraduate programmes','https://www.egerton.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Maseno University','maseno-university','university','Public','University','Kisumu','Maseno','','Mixed','Degree and postgraduate programmes','https://www.maseno.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Masinde Muliro University of Science and Technology','masinde-muliro-university','university','Public','University','Kakamega','Kakamega','','Mixed','Science, technology and other university programmes','https://www.mmust.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Dedan Kimathi University of Technology','dedan-kimathi-university','university','Public','University','Nyeri','Nyeri','','Mixed','Technology, engineering and applied programmes','https://www.dkut.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Kisii University','kisii-university','university','Public','University','Kisii','Kisii','','Mixed','Degree and postgraduate programmes','https://www.kisiiuniversity.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('University of Eldoret','university-of-eldoret','university','Public','University','Uasin Gishu','Eldoret','','Mixed','Degree and postgraduate programmes','https://www.uoeld.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Maasai Mara University','maasai-mara-university','university','Public','University','Narok','Narok','','Mixed','Degree and postgraduate programmes','https://www.mmarau.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Jaramogi Oginga Odinga University of Science and Technology','jooust','university','Public','University','Siaya','Bondo','','Mixed','Science, technology and applied programmes','https://www.jooust.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Laikipia University','laikipia-university','university','Public','University','Laikipia','Nyahururu','','Mixed','Degree and postgraduate programmes','https://www.laikipia.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Garissa University','garissa-university','university','Public','University','Garissa','Garissa','','Mixed','Degree and postgraduate programmes','https://www.gau.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Karatina University','karatina-university','university','Public','University','Nyeri','Karatina','','Mixed','Degree and postgraduate programmes','https://www.karu.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Kibabii University','kibabii-university','university','Public','University','Bungoma','Bungoma','','Mixed','Degree and postgraduate programmes','https://www.kibu.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Kirinyaga University','kirinyaga-university','university','Public','University','Kirinyaga','Kutus','','Mixed','Degree and postgraduate programmes','https://www.kyu.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Meru University of Science and Technology','meru-university-science-technology','university','Public','University','Meru','Meru','','Mixed','Science, technology and applied programmes','https://www.must.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Multimedia University of Kenya','multimedia-university','university','Public','University','Nairobi','Ongata Rongai','','Mixed','Media, technology and university programmes','https://www.mmu.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ("Murang’a University of Technology",'muranga-university-technology','university','Public','University','Murang’a','Murang’a','','Mixed','Technology and applied university programmes','https://www.mut.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Rongo University','rongo-university','university','Public','University','Migori','Rongo','','Mixed','Degree and postgraduate programmes','https://www.rongovarsity.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('South Eastern Kenya University','south-eastern-kenya-university','university','Public','University','Kitui','Kitui','','Mixed','Degree and postgraduate programmes','https://www.seku.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Taita Taveta University','taita-taveta-university','university','Public','University','Taita-Taveta','Voi','','Mixed','Science, engineering and university programmes','https://www.ttu.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Technical University of Mombasa','technical-university-mombasa','university','Public','University','Mombasa','Mombasa Island','','Mixed','Technical and applied university programmes','https://www.tum.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('University of Embu','university-of-embu','university','Public','University','Embu','Embu','','Mixed','Degree and postgraduate programmes','https://www.embuni.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('University of Kabianga','university-of-kabianga','university','Public','University','Kericho','Kabianga','','Mixed','Degree and postgraduate programmes','https://www.kabianga.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Co-operative University of Kenya','co-operative-university-kenya','university','Public','University','Nairobi','Karen','','Mixed','Co-operative, business and university programmes','https://www.cuk.ac.ke/','Public chartered university. Confirm current programmes and admissions directly.'),
+ ('Kaimosi Friends University','kaimosi-friends-university','university','Public','University','Vihiga','Kaimosi','','Mixed','Degree and postgraduate programmes','https://www.kafu.ac.ke/','Public university. Confirm current programmes and admissions directly.'),
+ ('Open University of Kenya','open-university-of-kenya','university','Public','University','Nairobi','Konza / online','','Mixed','Open and distance learning programmes','https://ouk.ac.ke/','Public specialised degree-awarding institution. Confirm current programmes and admissions directly.'),
+ ('Bomet University College','bomet-university-college','university','Public','University College','Bomet','Bomet','','Mixed','University programmes','https://www.buc.ac.ke/','Public university college listed by the Universities Fund. Confirm current programme approvals and admissions.'),
+ ('Alupe University College','alupe-university-college','university','Public','University College','Busia','Busia','','Mixed','University programmes','https://www.auc.ac.ke/','Public university college listed by the Universities Fund. Confirm current programme approvals and admissions.'),
+ ('Tom Mboya University','tom-mboya-university','university','Public','University','Homa Bay','Homa Bay','','Mixed','University programmes','https://www.tmu.ac.ke/','Public university institution. Confirm current programme approvals and admissions.'),
+ ('Tharaka University','tharaka-university','university','Public','University','Tharaka-Nithi','Marimanti','','Mixed','University programmes','https://tharaka.ac.ke/','University institution listed by the Universities Fund. Confirm current programme approvals and admissions.'),
+ ('Kisumu National Polytechnic','kisumu-national-polytechnic','college','Public','College / TVET','Kisumu','Kisumu','','Mixed','Technical and vocational training','https://kisumupoly.ac.ke/','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kabete National Polytechnic','kabete-national-polytechnic','college','Public','College / TVET','Nairobi','Kabete','','Mixed','Technical and vocational training','https://kabetepoly.ac.ke/','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('The Nairobi National Polytechnic','nairobi-national-polytechnic','college','Public','College / TVET','Nairobi','Nairobi CBD','','Mixed','Technical and vocational training','https://nairobipoly.ac.ke/','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('The Eldoret National Polytechnic','eldoret-national-polytechnic','college','Public','College / TVET','Uasin Gishu','Eldoret','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('The Kenya Coast National Polytechnic','kenya-coast-national-polytechnic','college','Public','College / TVET','Mombasa','Mombasa','','Mixed','Technical and vocational training','https://kenyacoastpoly.ac.ke/','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kisii National Polytechnic','kisii-national-polytechnic','college','Public','College / TVET','Kisii','Kisii','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kitale National Polytechnic','kitale-national-polytechnic','college','Public','College / TVET','Trans Nzoia','Kitale','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Meru National Polytechnic','meru-national-polytechnic','college','Public','College / TVET','Meru','Meru','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('North Eastern National Polytechnic','north-eastern-national-polytechnic','college','Public','College / TVET','Garissa','Garissa','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Nyeri National Polytechnic','nyeri-national-polytechnic','college','Public','College / TVET','Nyeri','Nyeri','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Sigalagala National Polytechnic','sigalagala-national-polytechnic','college','Public','College / TVET','Kakamega','Sigalagala','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Nyandarua National Polytechnic','nyandarua-national-polytechnic','college','Public','College / TVET','Nyandarua','Ol Kalau','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Tseikuru National Polytechnic','tseikuru-national-polytechnic','college','Public','College / TVET','Kitui','Tseikuru','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kajiado National Polytechnic','kajiado-national-polytechnic','college','Public','College / TVET','Kajiado','Kajiado','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kaiboi National Polytechnic','kaiboi-national-polytechnic','college','Public','College / TVET','Nandi','Kaiboi','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Jeremiah Nyagah National Polytechnic','jeremiah-nyagah-national-polytechnic','college','Public','College / TVET','Embu','Embu','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Bungoma National Polytechnic','bungoma-national-polytechnic','college','Public','College / TVET','Bungoma','Bungoma','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Shamberere National Polytechnic','shamberere-national-polytechnic','college','Public','College / TVET','Kakamega','Shamberere','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kericho National Polytechnic','kericho-national-polytechnic','college','Public','College / TVET','Kericho','Kericho','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Baringo National Polytechnic','baringo-national-polytechnic','college','Public','College / TVET','Baringo','Kabarnet','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Rift Valley National Polytechnic','rift-valley-national-polytechnic','college','Public','College / TVET','Nakuru','Nakuru','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Kiambu National Polytechnic','kiambu-national-polytechnic','college','Public','College / TVET','Kiambu','Kiambu','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Taita Taveta National Polytechnic','taita-taveta-national-polytechnic','college','Public','College / TVET','Taita-Taveta','Voi','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Michuki National Polytechnic','michuki-national-polytechnic','college','Public','College / TVET','Murang’a','Kangema','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Mawego National Polytechnic','mawego-national-polytechnic','college','Public','College / TVET','Homa Bay','Mawego','','Mixed','Technical and vocational training','','National Polytechnic listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Bondo Technical Training Institute','bondo-technical-training-institute','college','Public','College / TVET','Siaya','Bondo','','Mixed','Technical and vocational training','','Technical training institute listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Njoro Technical Training Institute','njoro-technical-training-institute','college','Public','College / TVET','Nakuru','Njoro','','Mixed','Technical and vocational training','','Technical training institute listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Aldai Technical Training Institute','aldai-technical-training-institute','college','Public','College / TVET','Nandi','Aldai','','Mixed','Technical and vocational training','','Technical training institute listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Nkabune Technical Training Institute','nkabune-technical-training-institute','college','Public','College / TVET','Meru','Meru','','Mixed','Technical and vocational training','','Technical training institute listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+ ('Musakasa Technical Training Institute','musakasa-technical-training-institute','college','Public','College / TVET','Bungoma','Musakasa','','Mixed','Technical and vocational training','','Technical training institute listed by the Ministry of Education / TVET. Check the current TVETA register and course approval before enrolling.'),
+])
+
 def import_featured_institutions():
  timestamp=now(); added=0
  with conn() as c:
@@ -1200,6 +1311,13 @@ def import_featured_institutions():
    added+=1
  if added: app.logger.info('Added %s researched institution profiles without changing existing records.',added)
 import_featured_institutions()
+# Clarify source provenance for legacy seeded profiles from this public-directory import.
+with conn() as _institution_conn:
+ _institution_conn.execute("""UPDATE schools SET source_note=CASE
+  WHEN category='university' THEN 'Listed in a public higher-education directory (Universities Fund / CUE). This is a directory listing, not an institution-claimed profile. Confirm current programme approval and admissions directly with the institution.'
+  WHEN category='college' THEN 'Listed in Ministry of Education / TVET public institution sources. This is a directory listing, not an institution-claimed profile. Confirm current TVETA registration and course approval directly before enrolling.'
+  ELSE source_note END
+  WHERE is_seeded=1 AND COALESCE(source_note,'') LIKE 'Introductory directory profile based on the institution website.%'""")
 
 
 # Additive Phase 1 national public senior-school directory import.
@@ -1321,7 +1439,7 @@ def page(template,**kwargs):
   destination_items=[{'@type':'ListItem','position':i+1,'name':d['name'],'url':hub_url+'/'+d['slug']} for i,d in enumerate(GLOBAL_DESTINATIONS)]
   faq_items=[
    {'@type':'Question','name':'Can Kenya Schools guarantee admission, a scholarship, a job or a visa?','acceptedAnswer':{'@type':'Answer','text':'No. Kenya Schools provides destination information and a supervised interest and opportunity discovery service. Admissions, funding, employment and visa decisions are made by the relevant institutions, employers and authorities.'}},
-   {'@type':'Question','name':'Are all overseas study and work opportunities already verified and available?','acceptedAnswer':{'@type':'Answer','text':'No. Public opportunity listings appear only after the relevant service authorisation checks and manual review. If no verified listing is available, you can register your interest for review.'}},
+   {'@type':'Question','name':'Are all overseas study and work opportunities already verified and available?','acceptedAnswer':{'@type':'Answer','text':'No. Public opportunity listings appear after an administrator has checked the original source and verified the listing details. If no verified listing is available, you can register your interest for review.'}},
    {'@type':'Question','name':'Where should I confirm course requirements, costs and application deadlines?','acceptedAnswer':{'@type':'Answer','text':'Confirm current requirements, tuition and living costs, deadlines and application procedures directly with the official university, scholarship provider, employer or government authority.'}},
    {'@type':'Question','name':'Can Kenyan applicants register interest in study abroad or overseas work information?','acceptedAnswer':{'@type':'Answer','text':'Yes. Applicants can privately submit their study, scholarship or overseas-work interests for review. Submitting an interest profile is not an admission, job or visa application.'}}
   ]
@@ -1378,7 +1496,7 @@ def maintenance_loop():
   if time.monotonic()-last_backup >= 86400:
    try: create_backup(); last_backup=time.monotonic()
    except Exception as exc: log_error(exc, 'scheduled-backup')
-  time.sleep(3600)
+  time.sleep(60)
 threading.Thread(target=maintenance_loop,daemon=True,name='schools-maintenance').start()
 
 @app.before_request
@@ -1515,6 +1633,61 @@ def compare_schools_page():
   records=[by_slug[slug] for slug in slugs if slug in by_slug]
  return page('compare-schools',compareSchools=records,metaTitle='Compare Schools | Kenya Schools',metaDescription='Compare published school and institution profile information side by side.',robots='noindex,follow')
 
+@app.route('/suggest-institution',methods=['GET','POST'])
+@limiter.limit('5 per hour',methods=['POST'])
+def suggest_institution():
+ if request.method=='GET':
+  return page('suggest-institution',sent=request.args.get('sent')=='1',counties=COUNTIES,robots='noindex,follow',metaTitle='Suggest an Institution | Kenya Schools',metaDescription='Suggest a school, college, TVET or university for review by Kenya Schools.')
+ if safe(request.form.get('website_confirm'),180):return redirect('/suggest-institution?sent=1')
+ name=safe(request.form.get('institution_name'),180)
+ category=safe(request.form.get('category'),30)
+ county=safe(request.form.get('county'),80)
+ ownership=safe(request.form.get('ownership'),40) or 'Unconfirmed'
+ town=safe(request.form.get('town'),100)
+ website=safe_url(request.form.get('website'))
+ source_url=safe_url(request.form.get('source_url'))
+ details=safe(request.form.get('details'),1200)
+ submitter=safe(request.form.get('submitter_name'),120)
+ email=safe(request.form.get('submitter_email'),160)
+ if not name or category not in ('school','college','university') or county not in COUNTIES or not details:
+  return error_page('Complete the institution details','Enter the institution name, type, county and a short explanation so our team can check the listing.')
+ if website and not website.startswith('https://'):return error_page('Use a secure website address','Institution website links must begin with https://.')
+ if source_url and not source_url.startswith('https://'):return error_page('Use a secure source link','Evidence links must begin with https://.')
+ with conn() as c:
+  duplicate=c.execute("SELECT id FROM schools WHERE lower(name)=lower(?) AND lower(county)=lower(?) UNION SELECT id FROM institution_suggestions WHERE lower(institution_name)=lower(?) AND lower(county)=lower(?) AND status IN ('pending','approved') LIMIT 1",(name,county,name,county)).fetchone()
+  if duplicate:return error_page('This institution may already be listed','Search the directory first. If the current profile is incomplete, use the profile feedback or contact route instead.')
+  c.execute('INSERT INTO institution_suggestions(institution_name,category,ownership,county,town,website,source_url,details,submitter_name,submitter_email,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(name,category,ownership,county,town,website,source_url,details,submitter,email,'pending',now()))
+ audit('institution_suggestion_received','institution_suggestion',None,name+' · '+county)
+ return redirect('/suggest-institution?sent=1')
+
+@app.post('/admin/institution-suggestions/<int:suggestion_id>/review')
+def admin_institution_suggestion_review(suggestion_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),30)
+ note=safe(request.form.get('admin_note'),1000)
+ if decision not in ('approve','reject','needs_info'):return error_page('Choose a review decision','Select approve, reject or request more information.',400)
+ with conn() as c:
+  row=c.execute('SELECT * FROM institution_suggestions WHERE id=?',(suggestion_id,)).fetchone()
+  if not row:abort(404)
+  school_id=None
+  if decision=='approve':
+   existing=c.execute('SELECT id FROM schools WHERE lower(name)=lower(?) AND lower(county)=lower(?)',(row['institution_name'],row['county'])).fetchone()
+   if existing:school_id=existing['id']
+   else:
+    base=slugify(row['institution_name']); slug=base; suffix=2
+    while c.execute('SELECT 1 FROM schools WHERE slug=?',(slug,)).fetchone():slug=f'{base}-{suffix}';suffix+=1
+    timestamp=now()
+    source_note='Community-submitted institution profile, reviewed by Kenya Schools before publication. Profile has not been independently confirmed by the institution.'
+    if row['source_url']:source_note+=' Submitted evidence: '+row['source_url']
+    c.execute("""INSERT INTO schools(name,slug,category,ownership,levels,county,town,website,description,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'unverified','none','published',?,0,?,?,?)""",(row['institution_name'],slug,row['category'],row['ownership'],('School' if row['category']=='school' else ('College / TVET' if row['category']=='college' else 'University')),row['county'],row['town'],row['website'],row['details'],source_note,timestamp,timestamp,timestamp))
+    school_id=c.execute('SELECT id FROM schools WHERE slug=?',(slug,)).fetchone()['id']
+   status='approved'
+  else:status='rejected' if decision=='reject' else 'needs_info'
+  c.execute('UPDATE institution_suggestions SET status=?,admin_note=?,reviewed_at=?,published_school_id=? WHERE id=?',(status,note,now(),school_id,suggestion_id))
+ global_audit('institution_suggestion_reviewed','institution_suggestion',suggestion_id,decision)
+ return redirect('/admin/institutions#institution-suggestions')
+
 @app.get('/directory/<category>')
 def directory(category):
  category=category if category in ('school','college','university') else 'school'; label={'school':'Schools','college':'Colleges & TVET institutions','university':'Universities'}[category]
@@ -1587,7 +1760,7 @@ def school_map():
    county_href='/schools-in-'+county_slug
   else:
    county_href='/schools?county='+quote_plus(row['county'])
-  county_points.append({'id':'county-'+county_slug,'kind':'county','name':row['county'],'slug':county_slug,'town':town,'count':row['count'],'href':county_href,'lat':lat,'lon':lon})
+  county_points.append({'id':'county-'+county_slug,'kind':'county','name':row['county'],'slug':county_slug,'town':town,'href':county_href,'lat':lat,'lon':lon})
  points=county_points+exact_points
  profiles=exact_points[:18]
  robots='noindex,follow' if request.args else 'index,follow'
@@ -1598,7 +1771,7 @@ def school_map():
  for item in profiles[:100]:
   schema_items.append({'@type':'ListItem','position':len(schema_items)+1,'name':item['name'],'url':current_site()+'/school/'+item['slug']})
  schema={'@context':'https://schema.org','@type':'CollectionPage','name':'Map of Schools in Kenya','url':map_url,'description':'Explore Kenyan school and institution profiles by county, with exact campus pins shown separately from county reference locations.','mainEntity':{'@type':'ItemList','itemListElement':schema_items}}
- return page('map',includeLeaflet=True,mapSchools=points,mapSchoolProfiles=profiles,totalPinned=total,totalCountyAreas=len(county_points),filters={'county':county,'category':category,'q':query},counties=COUNTIES,metaTitle='Map of Schools in Kenya | School Locations by County',metaDescription='Explore schools across Kenya on an interactive map. See county-level school coverage and separately identified campus locations where exact coordinates have been submitted.',canonical=map_url,robots=robots,structured_data=schema)
+ return page('map',includeLeaflet=True,mapSchools=points,mapSchoolProfiles=profiles,filters={'county':county,'category':category,'q':query},counties=COUNTIES,metaTitle='Map of Schools in Kenya | School Locations by County',metaDescription='Explore schools across Kenya on an interactive map. See county-level school coverage and separately identified campus locations where exact coordinates have been submitted.',canonical=map_url,robots=robots,structured_data=schema)
 
 @app.get('/school/<slug>/claim')
 def school_claim_page(slug):
@@ -2090,25 +2263,20 @@ def global_setting(key, default=''):
 def global_service_flags():
  with conn() as c:
   values={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'global_%'")}
- study_ref=safe(values.get('global_study_authorization_reference'),180)
- work_ref=safe(values.get('global_employment_authorization_reference'),180)
- # A service is considered active only when the owner has explicitly entered
- # the corresponding licence or licensed-partner reference and enabled it.
- study_on=values.get('global_study_authorized','0')=='1' and bool(study_ref)
- work_on=values.get('global_employment_authorized','0')=='1' and bool(work_ref)
- plans_on=values.get('global_plans_active','0')=='1' and study_on
- return {'study_active':study_on,'employment_active':work_on,'plans_active':plans_on,
-         'study_reference':study_ref,'employment_reference':work_ref}
+ study_on=values.get('global_study_authorized','1')=='1'
+ work_on=values.get('global_employment_authorized','1')=='1'
+ plans_on=values.get('global_plans_active','1')=='1'
+ return {'study_active':study_on,'employment_active':work_on,'plans_active':plans_on}
 
 def public_global_offers(country='', offer_type=''):
  flags=global_service_flags()
  conditions=["status='verified'"]
  params=[]
  if country:
-  conditions.append('lower(country)=lower(?)'); params.append(country)
+  conditions.append("(lower(country)=lower(?) OR lower(country)='global / multiple destinations')"); params.append(country)
  if offer_type:
   conditions.append('opportunity_type=?'); params.append(offer_type)
- # Public listings remain hidden unless the matching regulated service is active.
+ # Public listings respect only the administrator's pathway on/off controls.
  with conn() as c:
   rows=[dict(r) for r in c.execute('SELECT * FROM global_opportunities WHERE '+' AND '.join(conditions)+" AND (deadline='' OR date(deadline)>=date('now')) ORDER BY CASE WHEN deadline<>'' THEN deadline ELSE '9999-12-31' END,created_at DESC LIMIT 120",params).fetchall()]
  filtered=[]
@@ -2414,18 +2582,36 @@ def admin_global_opportunities():
   globalMatches=[dict(x) for x in c.execute("SELECT m.*,a.full_name,a.account_id,a.email,a.phone,o.title,o.country,o.opportunity_type,o.estimated_cost_kes,o.cost_basis,o.confirmed_funding_kes,o.funding_status FROM global_matches m JOIN global_applicant_intakes a ON a.id=m.applicant_id JOIN global_opportunities o ON o.id=m.opportunity_id ORDER BY CASE m.status WHEN 'pending_review' THEN 0 ELSE 1 END,m.match_score DESC LIMIT 150").fetchall()]
   globalPayments=[dict(x) for x in c.execute("SELECT p.*,a.full_name,a.account_id,a.email,a.phone FROM global_payment_requests p JOIN global_applicant_intakes a ON a.id=p.applicant_id ORDER BY CASE p.status WHEN 'submitted' THEN 0 WHEN 'requested' THEN 1 ELSE 2 END,p.id DESC LIMIT 100").fetchall()]
   globalFeeds=[dict(x) for x in c.execute('SELECT * FROM global_feed_sources ORDER BY id DESC').fetchall()]
+  deadlineAlerts=[dict(x) for x in c.execute("SELECT id,title,country,opportunity_type,provider_name,deadline FROM global_opportunities WHERE status='verified' AND deadline<>'' AND date(deadline)>=date('now') AND date(deadline)<=date('now','+14 days') ORDER BY date(deadline),id DESC LIMIT 100").fetchall()]
+  expiredOpportunityCount=c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='expired'").fetchone()[0]
+  feedFailureCount=c.execute("SELECT COUNT(*) FROM global_feed_sources WHERE active=1 AND failure_streak>0").fetchone()[0]
+  feedNeverCheckedCount=c.execute("SELECT COUNT(*) FROM global_feed_sources WHERE active=1 AND COALESCE(last_checked_at,'')=''").fetchone()[0]
   globalAccounts=[dict(x) for x in c.execute("SELECT id,reference,account_id,full_name,email,phone,pathway,status,monitoring_status,payment_state,created_at FROM global_applicant_intakes ORDER BY id DESC LIMIT 150").fetchall()]
   globalRuns=[dict(x) for x in c.execute('SELECT * FROM global_engine_runs ORDER BY id DESC LIMIT 10').fetchall()]
   globalApplications=[dict(x) for x in c.execute("SELECT ar.*,a.full_name,a.account_id,a.email,a.phone,o.title,o.country FROM global_application_requests ar JOIN global_applicant_intakes a ON a.id=ar.applicant_id JOIN global_matches m ON m.id=ar.match_id JOIN global_opportunities o ON o.id=m.opportunity_id ORDER BY ar.id DESC LIMIT 150").fetchall()]
  for item in applicants:
   item['whatsapp_digits']=normalise_whatsapp(item.get('phone',''))
  flags=global_service_flags()
+ # Compute source health in Python so timestamps from older database versions remain safe.
+ interval=max(15,int(global_setting('global_engine_interval_minutes','60')))
+ now_utc=datetime.now(timezone.utc)
+ for feed in globalFeeds:
+  if not feed.get('active'):feed['health_status']='paused'
+  elif not feed.get('last_checked_at'):feed['health_status']='never checked'
+  elif int(feed.get('failure_streak') or 0)>0 or feed.get('last_error'):feed['health_status']='failing'
+  else:
+   try:
+    checked_at=datetime.fromisoformat(feed['last_checked_at'].replace('Z','+00:00'))
+    if checked_at.tzinfo is None:checked_at=checked_at.replace(tzinfo=timezone.utc)
+    feed['health_status']='overdue' if (now_utc-checked_at).total_seconds()>max(interval*2,interval+15)*60 else 'healthy'
+   except Exception:feed['health_status']='check timestamp'
+ healthSummary={'failures':feedFailureCount,'never_checked':feedNeverCheckedCount,'overdue':sum(1 for f in globalFeeds if f.get('health_status')=='overdue'),'upcoming_deadlines':len(deadlineAlerts),'expired':expiredOpportunityCount}
  traffic=global_traffic_summary()
  ctx=base_context()
  ctx.update(robots='noindex,nofollow',metaTitle='Global Opportunities Admin | Kenya Schools',activeAdminPage='global-opportunities',
             applicants=applicants,providers=providers,globalOffers=opportunities,globalStats=stats,globalFlags=flags,globalSettings=settings,
             plans=global_plan_catalog(),partnerFees=global_partner_fee_catalog(),traffic=traffic,destinations=GLOBAL_DESTINATIONS,globalMatches=globalMatches,globalPayments=globalPayments,
-            globalFeeds=globalFeeds,globalAccounts=globalAccounts,globalRuns=globalRuns,globalApplications=globalApplications,engineFlash=session.pop('global_engine_flash',''),
+            globalFeeds=globalFeeds,globalAccounts=globalAccounts,globalRuns=globalRuns,globalApplications=globalApplications,deadlineAlerts=deadlineAlerts,expiredOpportunityCount=expiredOpportunityCount,globalHealth=healthSummary,engineFlash=session.pop('global_engine_flash',''),
             recoveryCodeFlash=session.pop('global_recovery_code_flash',None))
  return render_template('admin-global-opportunities.html',**ctx)
 
@@ -2521,16 +2707,15 @@ def admin_global_offer_status(offer_id):
  status=safe(request.form.get('status'),30)
  if status not in ('draft','verified','expired','rejected'):
   return error_page('Invalid opportunity status','Choose a valid opportunity status.',400)
- # Publishing is split by pathway; no offer becomes public unless the matching
- # compliance control is active. This prevents a stray click bypassing the gate.
+ # Administrator review is the publication control; pathway switches only pause or resume visibility.
  flags=global_service_flags()
  with conn() as c:
   row=c.execute('SELECT * FROM global_opportunities WHERE id=?',(offer_id,)).fetchone()
   if not row:abort(404)
   if status=='verified' and row['opportunity_type'] in ('study','scholarship') and not flags['study_active']:
-   return error_page('Study publishing is locked','Enter and verify the CUE licence or licensed-partner reference before publishing study or scholarship offers.',403)
+   return error_page('Study pathway is disabled','Enable the study pathway in Settings & systems before publishing study opportunities.',400)
   if status=='verified' and row['opportunity_type']=='employment' and not flags['employment_active']:
-   return error_page('Employment publishing is locked','Enter and verify the NEA registration reference before publishing overseas employment offers.',403)
+   return error_page('Employment pathway is disabled','Enable the employment pathway in Settings & systems before publishing employment opportunities.',400)
   c.execute('UPDATE global_opportunities SET status=?,verified_by=?,verified_at=?,updated_at=? WHERE id=?',
             (status,safe(session.get('adminUsername') or 'admin',100) if status=='verified' else '',now() if status=='verified' else '',now(),offer_id))
  global_audit('opportunity_status_changed','opportunity',offer_id,status)
@@ -2541,24 +2726,14 @@ def admin_global_compliance_save():
  r=admin_guard()
  if r:return r
  study_enabled='1' if request.form.get('study_enabled')=='1' else '0'
- work_enabled='1' if request.form.get('work_enabled')=='1' else '0'
+ work_enabled='1' if request.form.get('employment_enabled')=='1' else '0'
  plans_enabled='1' if request.form.get('plans_enabled')=='1' else '0'
- study_ref=safe(request.form.get('study_reference'),180)
- work_ref=safe(request.form.get('employment_reference'),180)
- # A tick alone is never enough: a written licence or named licensed partner
- # reference is required to open each regulated pathway.
- if study_enabled=='1' and not study_ref:
-  return error_page('Study service remains locked','Enter the CUE licence number or the name and licence reference of your licensed partner.',400)
- if work_enabled=='1' and not work_ref:
-  return error_page('Employment service remains locked','Enter the NEA agency registration reference before enabling overseas employment.',400)
- if plans_enabled=='1' and study_enabled!='1':
-  return error_page('Plans remain locked','Study plans cannot be activated before study-service authorisation is recorded.',400)
  with conn() as c:
-  for key,value in [('global_study_authorized',study_enabled),('global_study_authorization_reference',study_ref),
-                    ('global_employment_authorized',work_enabled),('global_employment_authorization_reference',work_ref),
+  for key,value in [('global_study_authorized',study_enabled),
+                    ('global_employment_authorized',work_enabled),
                     ('global_plans_active',plans_enabled)]:
    c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
- global_audit('global_compliance_controls_updated','settings',None,'study='+study_enabled+'; employment='+work_enabled+'; plans='+plans_enabled)
+ global_audit('global_operating_controls_updated','settings',None,'study='+study_enabled+'; employment='+work_enabled+'; plans='+plans_enabled)
  return redirect('/admin/global-opportunities#settings')
 
 
@@ -2583,8 +2758,12 @@ def admin_global_feed_add():
  r=admin_guard()
  if r:return r
  name=safe(request.form.get('source_name'),160);url=safe(request.form.get('feed_url'),500);country=safe(request.form.get('country'),80);typ=safe(request.form.get('opportunity_type'),30)
- if not name or country not in {d['name'] for d in GLOBAL_DESTINATIONS} or typ not in ('study','scholarship','employment') or not global_safe_feed_url(url):return error_page('Check the feed details','Use a public HTTPS RSS or Atom feed, a supported country and a valid opportunity type.',400)
- with conn() as c:c.execute('INSERT INTO global_feed_sources(source_name,feed_url,country,opportunity_type,created_at) VALUES(?,?,?,?,?)',(name,url,country,typ,now()))
+ category=safe(request.form.get('source_category'),40) or 'other'
+ categories={'official_university','scholarship_organisation','government_portal','employer','approved_recruiter','other'}
+ if not name or country not in {d['name'] for d in GLOBAL_DESTINATIONS} or typ not in ('study','scholarship','employment') or category not in categories or not global_safe_feed_url(url):return error_page('Check the source details','Use a public HTTPS RSS / Atom feed or official webpage, a supported destination, a source category and a valid opportunity type.',400)
+ with conn() as c:
+  if c.execute('SELECT 1 FROM global_feed_sources WHERE lower(feed_url)=lower(?)',(url,)).fetchone():return error_page('Source already added','This source URL is already monitored. Open the existing source and activate it if it is paused.',400)
+  c.execute('INSERT INTO global_feed_sources(source_name,feed_url,country,opportunity_type,source_category,source_kind,created_at) VALUES(?,?,?,?,?,?,?)',(name,url,country,typ,category,'auto',now()))
  global_audit('global_feed_source_added','feed',None,name+' · '+url)
  return redirect('/admin/global-opportunities#sources')
 
@@ -2605,10 +2784,10 @@ def admin_global_match_release(match_id):
   if not row:return error_page('Match not found','This match no longer exists.',404)
   if row['budget_fit']=='over_budget' and request.form.get('confirm_over_budget')!='1':return error_page('Budget confirmation required','This opportunity exceeds the applicant maximum budget. Contact the applicant and explicitly confirm they wish to consider it before release.',400)
   flags=global_service_flags()
-  if row['pathway'] in ('study','scholarship') and not flags.get('study_active'):return error_page('Study pathway is locked','Study authorisation is no longer active.',403)
-  if row['pathway']=='employment' and not flags.get('employment_active'):return error_page('Employment pathway is locked','NEA authorisation is no longer active.',403)
+  if row['pathway'] in ('study','scholarship') and (not flags.get('study_active') or not flags.get('plans_active')):return error_page('Study matching is paused','Switch the study pathway and applicant plans back on in Settings & systems to release this match.',400)
+  if row['pathway']=='employment' and not flags.get('employment_active'):return error_page('Employment pathway is paused','Switch the employment pathway back on in Settings & systems to release this match.',400)
   c.execute("UPDATE global_matches SET status='released',reviewed_at=?,notified_at=? WHERE id=?",(now(),now(),match_id))
-  c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','queued',?,?,?,?)",(row['applicant_id'],match_id,row['email'],'A potential opportunity match is ready',row['title'],now()))
+  c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','available',?,?,?,?)",(row['applicant_id'],match_id,row['email'],'A potential opportunity match is ready',row['title'],now()))
  global_audit('global_match_released','match',match_id,row['title'])
  return redirect('/admin/global-opportunities#matches')
 
@@ -2625,9 +2804,8 @@ def admin_global_payment_review(payment_id):
    if not safe(payment['submitted_reference'],100):return error_page('Payment reference required','Ask the applicant to submit the transaction reference before confirming payment.',400)
    days=max(30,min(365,int(global_setting('global_monitoring_days','180'))));start=datetime.now(timezone.utc);end=start+timedelta(days=days)
    applicant_state=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(payment['applicant_id'],)).fetchone()
-   flags=global_service_flags()
-   if not applicant_state or applicant_state['pathway'] not in ('study','scholarship') or not flags.get('study_active') or not flags.get('plans_active'):
-    return error_page('Study plan authorisation is not active','Do not confirm this payment until the required study-service authorisation is active.',403)
+   if not applicant_state or applicant_state['pathway'] not in ('study','scholarship'):
+    return error_page('Applicant pathway mismatch','This payment request is not linked to a study applicant.',400)
    if applicant_state['monitoring_status']=='active' and applicant_state['monitoring_ends_at']:
     try:end=max(end,datetime.fromisoformat(applicant_state['monitoring_ends_at'])+timedelta(days=days))
     except Exception:pass
@@ -2659,11 +2837,8 @@ def admin_global_applicant_reset_code(applicant_id):
 def admin_global_applicant_approve(applicant_id):
  r=admin_guard()
  if r:return r
- flags=global_service_flags()
  with conn() as c:row=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(applicant_id,)).fetchone()
  if not row:return error_page('Applicant not found','This applicant account no longer exists.',404)
- if row['pathway'] in ('study','scholarship') and not flags.get('study_active'):return error_page('Study pathway locked','Complete the applicable CUE authorisation before approving paid matching.',403)
- if row['pathway']=='employment' and not flags.get('employment_active'):return error_page('Employment pathway locked','Complete NEA registration before approving employment matching.',403)
  if row['pathway']=='employment':
   days=max(30,min(365,int(global_setting('global_monitoring_days','180'))));start=datetime.now(timezone.utc);end=start+timedelta(days=days)
   with conn() as c:c.execute("UPDATE global_applicant_intakes SET monitoring_status='active',monitoring_starts_at=?,monitoring_ends_at=?,credits_total=0,admin_approved_at=?,status='approved',updated_at=? WHERE id=?",(start.isoformat(),end.isoformat(),now(),now(),applicant_id))
@@ -2754,8 +2929,8 @@ def global_match_score(applicant,offer):
  else:return 0,'','unknown',0,'unknown'
  try:countries=json.loads(applicant.get('preferred_countries_json') or '[]')
  except Exception:countries=[]
- if offer.get('country') not in countries:return 0,'','unknown',0,'unknown'
- score+=25;reasons.append('selected country')
+ if offer.get('country') not in countries and offer.get('country')!='Global / multiple destinations':return 0,'','unknown',0,'unknown'
+ score+=25;reasons.append('selected country' if offer.get('country') in countries else 'global destination')
  field=(applicant.get('qualification_subject') or '')+' '+(applicant.get('target_course_or_role') or '')
  target=' '.join([offer.get('field_or_sector') or '',offer.get('programme_or_role') or '',offer.get('summary') or '',offer.get('eligibility_summary') or ''])
  stop={'with','from','course','role','study','work','your','that','this','and','the','for','level','degree'}
@@ -2806,34 +2981,77 @@ def global_safe_feed_url(url):
  except Exception:return False
  return True
 
+class _DiscoveryLinkParser(HTMLParser):
+ def __init__(self):
+  super().__init__(); self.items=[]; self._href=''; self._parts=[]; self._inside=False
+ def handle_starttag(self,tag,attrs):
+  if tag.lower()=='a':
+   attrs=dict(attrs); self._href=attrs.get('href',''); self._parts=[]; self._inside=True
+ def handle_data(self,data):
+  if self._inside:self._parts.append(data)
+ def handle_endtag(self,tag):
+  if tag.lower()=='a' and self._inside:
+   label=' '.join(' '.join(self._parts).split())
+   if self._href:self.items.append((self._href,label))
+   self._href='';self._parts=[];self._inside=False
+
+def global_extract_deadline(value):
+ text=unescape(re.sub(r'<[^>]+>', ' ', str(value or '')))
+ text=' '.join(text.split())
+ date_pattern=r'(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s*,?\s*\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})'
+ pattern=re.compile(r'(?:deadline|closing date|application deadline|apply by|applications close|closes on|closing on|last date to apply)\s*[:\-]?\s*('+date_pattern+')',re.I)
+ formats=('%Y-%m-%d','%d/%m/%Y','%d-%m-%Y','%d %B %Y','%d %b %Y','%B %d, %Y','%b %d, %Y','%B %d %Y','%b %d %Y')
+ for match in pattern.finditer(text):
+  candidate=match.group(1).strip().replace(',', '')
+  for fmt in formats:
+   try:return datetime.strptime(candidate,fmt).date().isoformat()
+   except ValueError:continue
+ return ''
+
 def global_fetch_feed(feed):
  url=feed['feed_url']
- if not global_safe_feed_url(url):raise ValueError('Feed URL must be a public HTTPS address.')
+ if not global_safe_feed_url(url):raise ValueError('Source URL must be a public HTTPS address.')
  class SafeRedirect(urllib.request.HTTPRedirectHandler):
   def redirect_request(self,req,fp,code,msg,headers,newurl):
-   absolute=urllib.request.urljoin(req.full_url,newurl)
+   absolute=urljoin(req.full_url,newurl)
    if not global_safe_feed_url(absolute):raise urllib.error.HTTPError(absolute,code,'Unsafe redirect blocked',headers,fp)
    return super().redirect_request(req,fp,code,msg,headers,absolute)
  opener=urllib.request.build_opener(SafeRedirect())
- req=urllib.request.Request(url,headers={'User-Agent':'KenyaSchools-GlobalOpportunities/1.0 (+https://kenyanschools.co.ke)','Accept':'application/rss+xml, application/atom+xml, application/xml, text/xml'})
- with opener.open(req,timeout=15) as response:
+ req=urllib.request.Request(url,headers={'User-Agent':'KenyaSchools-GlobalOpportunities/2.0 (+https://kenyanschools.co.ke)','Accept':'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9,*/*;q=0.5'})
+ with opener.open(req,timeout=18) as response:
   data=response.read(2_000_000)
- 
- if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():raise ValueError('Feed XML with document type or entity declarations is not accepted.')
- root=ET.fromstring(data); items=[]
- for node in root.findall('.//item')[:60]:
-  def txt(tag):return (node.findtext(tag) or '').strip()
-  items.append({'title':txt('title'),'link':txt('link'),'guid':txt('guid') or txt('link') or txt('title'),'description':re.sub(r'<[^>]+>',' ',txt('description'))[:1600],'published':txt('pubDate')})
- # Atom feeds
- if not items:
-  ns={'a':'http://www.w3.org/2005/Atom'}
-  for node in root.findall('.//a:entry',ns)[:60]:
-   title=node.findtext('a:title',default='',namespaces=ns); summary=node.findtext('a:summary',default='',namespaces=ns) or node.findtext('a:content',default='',namespaces=ns)
-   link_node=node.find('a:link',ns); link=link_node.get('href','') if link_node is not None else ''
-   guid=node.findtext('a:id',default='',namespaces=ns) or link
-   pub=node.findtext('a:published',default='',namespaces=ns) or node.findtext('a:updated',default='',namespaces=ns)
-   items.append({'title':title.strip(),'link':link.strip(),'guid':guid.strip(),'description':re.sub(r'<[^>]+>',' ',summary)[:1600],'published':pub.strip()})
- return items
+  http_status=getattr(response,'status',200)
+ if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
+  # HTML pages often begin with a doctype; XML entities are rejected below.
+  is_html=b'<html' in data[:1200].lower() or b'<!doctype html' in data[:1200].lower()
+  if not is_html:raise ValueError('XML document types and entities are not accepted.')
+ items=[]
+ try:
+  root=ET.fromstring(data)
+  for node in root.findall('.//item')[:60]:
+   def txt(tag):return (node.findtext(tag) or '').strip()
+   items.append({'title':txt('title'),'link':urljoin(url,txt('link')),'guid':txt('guid') or txt('link') or txt('title'),'description':re.sub(r'<[^>]+>',' ',txt('description'))[:1600],'published':txt('pubDate')})
+  if not items:
+   ns={'a':'http://www.w3.org/2005/Atom'}
+   for node in root.findall('.//a:entry',ns)[:60]:
+    title=node.findtext('a:title',default='',namespaces=ns); summary=node.findtext('a:summary',default='',namespaces=ns) or node.findtext('a:content',default='',namespaces=ns)
+    link_node=node.find('a:link',ns); link=link_node.get('href','') if link_node is not None else ''
+    guid=node.findtext('a:id',default='',namespaces=ns) or link
+    pub=node.findtext('a:published',default='',namespaces=ns) or node.findtext('a:updated',default='',namespaces=ns)
+    items.append({'title':title.strip(),'link':urljoin(url,link.strip()),'guid':guid.strip() or link.strip(),'description':re.sub(r'<[^>]+>',' ',summary)[:1600],'published':pub.strip()})
+ except ET.ParseError:
+  pass
+ if items:return items[:60],http_status
+ # Some official universities, government portals and employers publish notices as web pages, not feeds.
+ parser=_DiscoveryLinkParser(); parser.feed(data.decode('utf-8','replace'))
+ signals=re.compile(r'(scholarship|scholarships|fellowship|grant|funding|admission|apply|application|vacanc|career|job|recruit|graduate|programme|program|intake|internship|studentship)',re.I)
+ for href,label in parser.items:
+  absolute=urljoin(url,href)
+  if not label or not signals.search(label+' '+absolute):continue
+  if not absolute.startswith('https://') or absolute.rstrip('/')==url.rstrip('/'):continue
+  items.append({'title':label[:180],'link':absolute,'guid':absolute,'description':'Discovered on an administrator-configured official source page. Open the source and verify the full requirements, eligibility and deadline before publication.','published':''})
+  if len(items)>=60:break
+ return items,http_status
 
 def global_run_feed_sources():
  with conn() as c:feeds=[dict(r) for r in c.execute('SELECT * FROM global_feed_sources WHERE active=1 ORDER BY id').fetchall()]
@@ -2841,19 +3059,27 @@ def global_run_feed_sources():
  for feed in feeds:
   checked+=1; stamp=now(); count=0; err=''
   try:
-   entries=global_fetch_feed(feed)
+   entries,http_status=global_fetch_feed(feed)
    for item in entries:
     title=safe(item['title'],180); link=safe_url(item['link']); guid=safe(item['guid'],500)
     if not title or not link.startswith('https://') or not guid:continue
     summary=safe(item['description'],1600) or 'Imported from an administrator-configured source. Review the official listing and eligibility before publication.'
+    deadline=global_extract_deadline(title+' '+summary)
     with conn() as c:
-     exists=c.execute('SELECT 1 FROM global_opportunities WHERE source_feed_id=? AND source_guid=?',(feed['id'],guid)).fetchone()
+     exists=c.execute("""SELECT 1 FROM global_opportunities
+      WHERE (source_feed_id=? AND source_guid=?)
+         OR (COALESCE(official_url,'')<>'' AND lower(official_url)=lower(?))
+         OR (lower(title)=lower(?) AND lower(country)=lower(?) AND lower(provider_name)=lower(?))
+      LIMIT 1""",(feed['id'],guid,link,title,feed['country'],feed['source_name'])).fetchone()
      if exists:continue
-     c.execute('''INSERT INTO global_opportunities(source_feed_id,source_guid,source_url,external_published_at,provider_name,title,opportunity_type,country,institution_or_employer,eligibility_summary,official_url,summary,status,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)''',(feed['id'],guid,link,item['published'],feed['source_name'],title,feed['opportunity_type'],feed['country'],feed['source_name'],'Imported feed item — administrator must verify eligibility and details.',link,summary,stamp,stamp))
+     c.execute('''INSERT INTO global_opportunities(source_feed_id,source_guid,source_url,external_published_at,provider_name,title,opportunity_type,country,institution_or_employer,eligibility_summary,deadline,official_url,summary,status,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)''',(feed['id'],guid,link,item['published'],feed['source_name'],title,feed['opportunity_type'],feed['country'],feed['source_name'],'Imported feed item — administrator must verify eligibility and details.',deadline,link,summary,stamp,stamp))
      count+=1;imported+=1
-  except Exception as exc:err=safe(str(exc),500);errors+=1;log_error(exc,'global-feed-'+str(feed['id']))
-  with conn() as c:c.execute('UPDATE global_feed_sources SET last_checked_at=?,last_success_at=?,last_error=?,items_imported=items_imported+? WHERE id=?',(stamp,stamp if not err else '',err,count,feed['id']))
+  except Exception as exc:
+   err=safe(str(exc),500);errors+=1;log_error(exc,'global-feed-'+str(feed['id']))
+   http_status=getattr(exc,'code',0) or 0
+  with conn() as c:
+   c.execute("UPDATE global_feed_sources SET last_checked_at=?,last_success_at=CASE WHEN ?='' THEN ? ELSE last_success_at END,last_error=?,items_imported=items_imported+?,failure_streak=CASE WHEN ?='' THEN 0 ELSE failure_streak+1 END,last_error_at=CASE WHEN ?='' THEN last_error_at ELSE ? END,last_item_seen_at=CASE WHEN ?>0 THEN ? ELSE last_item_seen_at END,last_http_status=? WHERE id=?",(stamp,err,stamp,err,count,err,err,stamp,count,stamp,int(http_status or 0),feed['id']))
  return checked,imported,errors
 
 def global_run_matching():
@@ -2864,15 +3090,28 @@ def global_run_matching():
   applicants=[dict(r) for r in c.execute("SELECT * FROM global_applicant_intakes WHERE monitoring_status='active' AND monitoring_ends_at>? AND (payment_state='confirmed' OR pathway='employment')",(stamp,)).fetchall()]
   offers=[dict(r) for r in c.execute("SELECT * FROM global_opportunities WHERE status='verified' AND (deadline='' OR deadline IS NULL OR date(deadline)>=date('now'))").fetchall()]
   for applicant in applicants:
-   if applicant.get('pathway') in ('study','scholarship') and not flags.get('study_active'):continue
+   if applicant.get('pathway') in ('study','scholarship') and (not flags.get('study_active') or not flags.get('plans_active')):continue
    if applicant.get('pathway')=='employment' and not flags.get('employment_active'):continue
    for offer in offers:
     score,reason,budget_fit,net_cost,budget_basis=global_match_score(applicant,offer)
     if score<60:continue
-    cur=c.execute("INSERT OR IGNORE INTO global_matches(applicant_id,opportunity_id,match_score,match_reason,budget_fit,net_cost_kes,budget_basis,status,created_at) VALUES(?,?,?,?,?,?,?, 'pending_review',?)",(applicant['id'],offer['id'],score,reason,budget_fit,net_cost,budget_basis,stamp))
+    cur=c.execute("INSERT OR IGNORE INTO global_matches(applicant_id,opportunity_id,match_score,match_reason,budget_fit,net_cost_kes,budget_basis,status,created_at,reviewed_at,notified_at) VALUES(?,?,?,?,?,?,?, 'released',?,?,?)",(applicant['id'],offer['id'],score,reason,budget_fit,net_cost,budget_basis,stamp,stamp,stamp))
+    match_id=cur.lastrowid if cur.rowcount else None
     if cur.rowcount:created+=1
+    else:
+     existing=c.execute('SELECT id,status FROM global_matches WHERE applicant_id=? AND opportunity_id=?',(applicant['id'],offer['id'])).fetchone()
+     if existing and existing['status']=='pending_review':
+      match_id=existing['id']
+      c.execute("UPDATE global_matches SET status='released',reviewed_at=?,notified_at=? WHERE id=?",(stamp,stamp,match_id))
+    if match_id and not c.execute("SELECT 1 FROM global_notifications WHERE applicant_id=? AND match_id=? AND channel='dashboard' LIMIT 1",(applicant['id'],match_id)).fetchone():
+     c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','available',?,?,?,?)",(applicant['id'],match_id,applicant.get('email',''),'A potential opportunity match is ready',offer['title'],stamp))
    c.execute('UPDATE global_applicant_intakes SET last_match_check_at=? WHERE id=?',(stamp,applicant['id']))
  return created
+
+def global_expire_opportunities():
+ with conn() as c:
+  cur=c.execute("UPDATE global_opportunities SET status='expired',updated_at=? WHERE status='verified' AND COALESCE(deadline,'')<>'' AND date(deadline)<date('now')",(now(),))
+  return cur.rowcount
 
 def global_automation_tick(force=False,run_type='scheduled'):
  with conn() as c:
@@ -2882,14 +3121,14 @@ def global_automation_tick(force=False,run_type='scheduled'):
    mins=max(15,int(global_setting('global_engine_interval_minutes','60'))); last_dt=datetime.fromisoformat(last['started_at'])
    if (datetime.now(timezone.utc)-last_dt).total_seconds()<mins*60:return {'skipped':True}
   except Exception:pass
- started=now(); checked=imported=matches=errors=0
+ started=now(); checked=imported=matches=errors=expired=0
  with conn() as c:cur=c.execute("INSERT INTO global_engine_runs(run_type,status,started_at) VALUES(?,'running',?)",(run_type,started)); run_id=cur.lastrowid
  try:
-  checked,imported,errors=global_run_feed_sources(); matches=global_run_matching()
-  summary=f'{checked} feeds checked; {imported} new draft items; {matches} potential matches; {errors} feed errors.'
+  checked,imported,errors=global_run_feed_sources(); expired=global_expire_opportunities(); matches=global_run_matching()
+  summary=f'{checked} sources checked; {imported} new draft items; {matches} potential matches; {expired} expired offers marked; {errors} source errors.'
   with conn() as c:c.execute("UPDATE global_engine_runs SET status='completed',feeds_checked=?,items_imported=?,matches_created=?,errors_count=?,summary=?,finished_at=? WHERE id=?",(checked,imported,matches,errors,summary,now(),run_id))
   global_audit('automation_engine_run','engine',run_id,summary)
-  return {'run_id':run_id,'feeds_checked':checked,'items_imported':imported,'matches_created':matches,'errors':errors,'summary':summary}
+  return {'run_id':run_id,'feeds_checked':checked,'items_imported':imported,'matches_created':matches,'expired':expired,'errors':errors,'summary':summary}
  except Exception as exc:
   log_error(exc,'global-engine-run')
   with conn() as c:c.execute("UPDATE global_engine_runs SET status='failed',errors_count=1,summary=?,finished_at=? WHERE id=?",(safe(str(exc),500),now(),run_id))
@@ -3665,6 +3904,7 @@ def admin_dashboard(section='overview'):
  if r:return r
  with conn() as c:
   schools=[dict(x) for x in c.execute("SELECT * FROM schools ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'expired' THEN 1 ELSE 2 END,created_at DESC LIMIT 100").fetchall()]
+  institution_suggestions=[dict(x) for x in c.execute("SELECT * FROM institution_suggestions ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'needs_info' THEN 1 ELSE 2 END,id DESC LIMIT 150").fetchall()]
   props=[dict(x) for x in c.execute("SELECT * FROM properties ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 30").fetchall()]
   errors=[dict(x) for x in c.execute('SELECT * FROM admin_errors ORDER BY id DESC LIMIT 12').fetchall()]
   enquiries=[dict(x) for x in c.execute("SELECT e.*,s.name AS school_name FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id WHERE COALESCE(e.deleted_at,'')='' ORDER BY e.id DESC").fetchall()]
@@ -3701,7 +3941,7 @@ def admin_dashboard(section='overview'):
   school_intakes=[dict(x) for x in c.execute("SELECT i.*,s.name AS school_name,o.phone,o.email FROM school_intake_notices i JOIN schools s ON s.id=i.school_id JOIN school_owner_accounts o ON o.id=i.owner_id ORDER BY CASE i.status WHEN 'pending' THEN 0 ELSE 1 END,i.id DESC LIMIT 100").fetchall()]
   school_owners=[dict(x) for x in c.execute("SELECT o.*,s.name AS school_name FROM school_owner_accounts o JOIN schools s ON s.id=o.school_id ORDER BY o.id DESC LIMIT 100").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
-  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
+  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
   if not settings.get('contact_email'):settings['contact_email']='tororinnovations@gmail.com'
   visitor_paths=[dict(x) for x in c.execute("SELECT path,COUNT(*) AS hits,COUNT(DISTINCT visitor_key) AS visitors FROM visitor_events WHERE created_at>=? GROUP BY path ORDER BY hits DESC LIMIT 12",((datetime.now(timezone.utc)-timedelta(days=7)).isoformat(),)).fetchall()]
@@ -3726,7 +3966,7 @@ def admin_dashboard(section='overview'):
    database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
   except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
  if section=='inbox':
   try: selected_id=int(request.args.get('id','0') or 0)
   except (TypeError,ValueError): selected_id=0

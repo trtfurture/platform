@@ -1,0 +1,19 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="suggest-institution-page">
+  <section class="page-hero"><div class="container"><div class="eyebrow">HELP GROW THE DIRECTORY</div><h1>Suggest an institution</h1><p>Share a school, college, TVET or university that should be included in Kenya Schools.</p></div></section>
+  <section class="container suggestion-wrap">
+    {% if sent %}<div class="suggestion-success"><h2>Thank you. Your suggestion has been received.</h2><p>It will be checked by the Kenya Schools team before any public listing is created. A suggestion does not automatically publish or confirm an institution.</p><a class="button button-dark" href="/schools">Return to directory</a></div>{% else %}
+    <form class="suggestion-form" method="post" action="/suggest-institution">
+      <label>Institution name<input name="institution_name" required maxlength="180" placeholder="Full official name"></label>
+      <div class="suggestion-form-grid"><label>Institution type<select name="category" required><option value="">Choose type</option><option value="school">School</option><option value="college">College / TVET</option><option value="university">University / university college</option></select></label><label>Ownership<select name="ownership"><option>Unconfirmed</option><option>Public</option><option>Private</option><option>Faith-based</option><option>Other</option></select></label><label>County<select name="county" required><option value="">Choose county</option>{% for county in counties %}<option value="{{ county }}">{{ county }}</option>{% endfor %}</select></label><label>Town / area<input name="town" maxlength="100" placeholder="Campus town or area"></label></div>
+      <label>Official website<input name="website" type="url" placeholder="https://..."></label>
+      <label>Evidence / source page<input name="source_url" type="url" placeholder="Official government or institution page, if available"></label>
+      <label>What should we check?<textarea name="details" rows="4" required maxlength="1200" placeholder="Briefly describe the institution and how its details can be verified."></textarea></label>
+      <div class="suggestion-form-grid"><label>Your name (optional)<input name="submitter_name" maxlength="120"></label><label>Your email (optional)<input name="submitter_email" type="email" maxlength="160"></label></div>
+      <label class="suggestion-honeypot" aria-hidden="true">Leave this field empty<input name="website_confirm" tabindex="-1" autocomplete="off"></label>
+      <button class="button button-dark" type="submit">Send for review</button><p class="suggestion-note">All submissions are reviewed before publication. We may reject duplicates, incorrect information or unverifiable entries. Published suggestions remain marked unverified until the institution itself confirms its profile.</p>
+    </form>{% endif %}
+  </section>
+</main>
+{% include 'partials/footer.html' %}

@@ -1412,3 +1412,55 @@ textarea { resize: vertical; }
 .home-ad-screens-secondary .home-ad-screen-screen3{margin-top:0;margin-bottom:0}.owner-change-row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #e7edf1}.owner-change-row span{text-transform:capitalize;color:#71808b}.owner-change-row strong{max-width:70%;text-align:right;overflow-wrap:anywhere;color:#344b5c}
 
 .home-ad-screens-secondary .home-ad-screen-screen3{max-width:none!important;width:100%;margin:0!important}
+
+
+/* Release 26: clearer compact navigation and institution suggestion workflow. */
+.nav-toggle{display:none;border:0;border-radius:9px;background:#1877f2;color:#fff;font-size:.92rem;font-weight:800;letter-spacing:.01em;padding:11px 16px;min-height:42px;box-shadow:0 5px 14px rgba(24,119,242,.24);cursor:pointer}
+.nav-toggle:hover,.nav-toggle:focus-visible{background:#0866d6;color:#fff;outline:3px solid rgba(24,119,242,.22);outline-offset:2px}
+.main-nav .nav-list-institution{background:#1877f2;color:#fff;padding:10px 13px;border-radius:8px;font-weight:800}
+.main-nav .nav-list-institution:hover{background:#0866d6;color:#fff}
+.nav-service-menu{position:relative;white-space:nowrap}
+.nav-service-menu>summary{cursor:pointer;list-style:none;font-size:.83rem;font-weight:700;color:#526272;padding:9px 0}
+.nav-service-menu>summary::-webkit-details-marker{display:none}
+.nav-service-menu>summary::after{content:'⌄';margin-left:6px;color:#1877f2;font-weight:900}
+.nav-service-menu-panel{position:absolute;z-index:80;top:calc(100% + 8px);right:0;min-width:190px;padding:9px;background:#fff;border:1px solid #e5eaf0;border-radius:12px;box-shadow:0 15px 35px rgba(13,34,54,.16);display:grid;gap:4px}
+.nav-service-menu-panel a,.nav-service-menu-panel button{display:flex;align-items:center;width:100%;padding:10px 11px;border:0;border-radius:8px;background:transparent;color:#26394b;text-align:left;font-family:inherit;font-size:.82rem;font-weight:700;text-decoration:none;cursor:pointer}
+.nav-service-menu-panel a:hover,.nav-service-menu-panel button:hover{background:#eff6ff;color:#145db8}
+.nav-service-menu-panel .pwa-install-button[hidden]{display:none}
+.hero-shortcuts a.hero-abroad-link{background:#1877f2;border-color:#1877f2;color:#fff;font-weight:900;box-shadow:0 4px 14px rgba(24,119,242,.28)}
+.hero-shortcuts a.hero-abroad-link:hover{background:#0866d6;border-color:#0866d6}
+.category-button-abroad{background:#1877f2;border-color:#1877f2;box-shadow:inset 0 -3px 0 #f0c76d}
+.category-button-abroad:hover{background:#0866d6}
+.suggest-institution-page{padding-bottom:60px}
+.suggestion-wrap{max-width:860px;padding-top:32px}
+.suggestion-form,.suggestion-success{background:#fff;border:1px solid #e4eaf0;border-radius:17px;padding:clamp(20px,4vw,36px);box-shadow:0 10px 32px rgba(22,44,67,.06)}
+.suggestion-form{display:grid;gap:17px}
+.suggestion-form label{display:grid;gap:7px;color:#34495c;font-size:.82rem;font-weight:800}
+.suggestion-form input,.suggestion-form select,.suggestion-form textarea{width:100%;min-height:44px;border:1px solid #d8e0e8;border-radius:8px;padding:10px 12px;background:#fff;color:#203447;font-family:inherit;font-size:.9rem;font-weight:500}
+.suggestion-form textarea{resize:vertical}
+.suggestion-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.suggestion-note,.suggestion-success p{color:#718091;font-size:.8rem;line-height:1.6;margin:0}
+.suggestion-success h2{margin-top:0}
+.suggestion-honeypot{position:absolute!important;left:-10000px!important;width:1px!important;height:1px!important;overflow:hidden!important}
+.institution-suggestions-panel{margin:0 0 22px;padding:18px;background:#f6f9fc;border:1px solid #e3eaf1;border-radius:12px}
+.institution-suggestions-panel .admin-subheading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.institution-suggestions-panel .admin-subheading h3{margin:0}
+.institution-suggestions-panel .admin-subheading span{font-size:.76rem;font-weight:800;color:#1877f2}
+@media(max-width:980px){
+ .nav-wrap{position:relative;min-height:72px;gap:12px}
+ .nav-toggle{display:inline-flex;align-items:center;justify-content:center;margin-left:auto}
+ .main-nav{display:none;position:absolute;z-index:90;top:calc(100% + 1px);left:0;right:0;margin:0;padding:14px 18px 18px;background:#fff;border:1px solid #e4eaf0;border-top:0;border-radius:0 0 14px 14px;box-shadow:0 15px 30px rgba(18,44,67,.14);align-items:stretch;gap:0;flex-direction:column}
+ .main-nav.is-open{display:flex}
+ .main-nav>a{display:block;padding:12px 4px;border-bottom:1px solid #eef1f4;font-size:.91rem}
+ .main-nav .nav-list-institution{margin:7px 0;padding:12px 14px;border-bottom:0;text-align:center}
+ .nav-service-menu{border-bottom:1px solid #eef1f4}
+ .nav-service-menu>summary{display:block;padding:13px 4px;font-size:.91rem}
+ .nav-service-menu-panel{position:static;box-shadow:none;border:0;border-top:1px solid #edf1f5;border-radius:0;padding:5px 0 8px 12px;min-width:0}
+}
+@media(max-width:560px){.suggestion-form-grid{grid-template-columns:1fr}.suggestion-wrap{padding-top:20px}}
+
+@media(min-width:981px){.hero-shortcuts{max-width:100%;gap:7px 9px}.hero-shortcuts .popular-label{flex:0 0 auto}}
+@media(max-width:700px){.hero-shortcuts{max-width:100%;gap:6px}.hero-shortcuts a{font-size:.68rem}}
+
+/* Release 26: transparent seeded-profile notes and institution suggestion links. */
+.profile-source-disclosure{margin:18px 0;padding:13px 16px;border:1px solid #dce6ef;border-left:3px solid #4f91ba;border-radius:9px;background:#f7fafc;color:#43596b}.profile-source-disclosure strong{display:block;margin-bottom:4px;color:#24435c;font-size:.8rem}.profile-source-disclosure p{margin:0;color:#647887;font-size:.75rem;line-height:1.6}.institution-suggestion-prompt{margin:0 0 18px;padding:12px 15px;border:1px solid #e2e9ef;border-radius:10px;background:#f8fafc;color:#526779;font-size:.8rem}.institution-suggestion-prompt a{font-weight:700;color:#1769c2}.directory-results .results-top .text-link{font-size:.76rem;font-weight:700;color:#1769c2;text-decoration:none}.directory-results .results-top .text-link:hover{text-decoration:underline}

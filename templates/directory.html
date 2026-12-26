@@ -22,8 +22,8 @@
       <div class="sidebar-help"><strong>Not sure where to start?</strong><p>Learn how to search, understand profiles and check information before deciding.</p><a href="/help">Visit the help centre →</a></div>
       <div class="sidebar-ad"><span class="eyebrow">CAMPUS LIVING</span><h3>Looking for a place to stay?</h3><p>Discover hostels and rentals near campuses.</p><a href="https://trorinovationstech.co.ke" target="_blank" rel="noopener">Explore accommodation </a></div>
     </aside>
-    <section class="directory-results"><div class="results-top"><div><strong>{{ schools|length }}</strong> institution{{ ('' if schools|length==1 else 's') }} found</div><span>Use the filters to narrow your options · Sponsored placements are labelled</span></div>
-      {% if schools|length %}<div class="school-grid directory-grid">{% for school in schools %}{% include 'partials/school-card.html' %}{% endfor %}</div>{% else %}<div class="empty-state"><h3>No matching institutions yet</h3><p>Try a different county, category or search term. You can also request an institution to be added.</p><a class="button button-outline" href="/advertise">Add an institution</a></div>{% endif %}
+    <section class="directory-results"><div class="results-top"><div><strong>Explore institutions</strong></div><span>Use the filters to narrow your options · Sponsored placements are labelled</span><a class="text-link" href="/suggest-institution">Not listed? Suggest an institution</a></div>
+      {% if schools|length %}<div class="school-grid directory-grid">{% for school in schools %}{% include 'partials/school-card.html' %}{% endfor %}</div>{% else %}<div class="empty-state"><h3>No matching institutions yet</h3><p>Try a different county, category or search term. You can also suggest an institution for our team to review before it is published.</p><a class="button button-outline" href="/suggest-institution">Suggest an institution</a></div>{% endif %}
       <div class="results-note">Institution details can change. Please contact the institution directly to confirm admissions, fees and availability.</div>
     </section>
   </section>

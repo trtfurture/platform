@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'kenya-schools-pwa-20261225-v19-video-editor';
+const CACHE_VERSION = 'kenya-schools-pwa-20261226-v20-release26';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-14-national-discovery-owner-claims', '/css/admin-workspace.css?v=ks-2026-12-24-release-16', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-2026-12-24-release-14-national-discovery-owner-claims', '/js/admin-workspace.js?v=ks-2026-12-24-release-16', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-2026-12-24-release-14-national-discovery-owner-claims', '/offline.html', '/llms.txt',
+  '/', '/saved-schools', '/css/site.css?v=ks-2026-12-26-release-26-discovery-institutions-navigation', '/css/admin-workspace.css?v=ks-2026-12-24-release-16', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-2026-12-26-release-26-discovery-institutions-navigation', '/js/admin-workspace.js?v=ks-2026-12-24-release-16', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-2026-12-26-release-26-discovery-institutions-navigation', '/offline.html', '/llms.txt',
   '/images/schools-icon-192.png', '/images/schools-icon-512.png',
   '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg',
   '/images/ads/screen01-01.svg', '/images/ads/screen01-02.svg', '/images/ads/screen01-03.svg',
