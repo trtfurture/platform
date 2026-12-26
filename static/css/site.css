@@ -1477,3 +1477,41 @@ textarea { resize: vertical; }
   .photo-first-grid .school-description { display: -webkit-box; -webkit-line-clamp: 3; }
   .photo-first-grid .school-card-text-only { min-height: 0; }
 }
+
+/* Directory editor: focused controls using the existing administration visual language. */
+.directory-manager-content .admin-welcome{align-items:flex-start}
+.directory-editor-form{padding:16px;border:1px solid #e6ebef;border-radius:11px;background:#fbfcfd}
+.directory-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+.directory-editor-grid label,.directory-filter-form label{display:flex;flex-direction:column;gap:5px;min-width:0;color:#536476;font-size:11px;font-weight:750}
+.directory-editor-grid input,.directory-editor-grid select,.directory-editor-grid textarea,.directory-filter-form input,.directory-filter-form select{width:100%;min-width:0;padding:10px 11px;border:1px solid #d8e0e7;border-radius:7px;background:#fff;color:#23384b;font:500 12px 'DM Sans',sans-serif}
+.directory-editor-grid textarea{resize:vertical;line-height:1.5}
+.directory-editor-grid small{color:#82909d;font-size:9px;font-weight:500;line-height:1.45}
+.directory-wide{grid-column:1/-1}
+.directory-editor-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.directory-editor-actions small,.directory-results-summary{color:#7b8996;font-size:10px;line-height:1.5}
+.directory-filter-form{display:grid;grid-template-columns:minmax(220px,2fr) minmax(145px,1fr) minmax(130px,1fr) auto auto;gap:9px;align-items:end;margin:12px 0}
+.directory-results-summary{padding:10px 0;border-bottom:1px solid #e9edf1}
+.directory-record-list{display:grid;gap:8px;margin-top:12px}
+.directory-record{border:1px solid #e3e8ed;border-radius:10px;background:#fff;overflow:hidden}
+.directory-record>summary{display:flex;align-items:center;gap:12px;padding:13px 15px;cursor:pointer;list-style:none}
+.directory-record>summary::-webkit-details-marker{display:none}
+.directory-record-main{display:grid;gap:4px;min-width:0;flex:1}
+.directory-record-main strong{color:#263e54;font-size:12px;overflow-wrap:anywhere}
+.directory-record-main small{color:#81909d;font-size:9px}
+.directory-record-toggle{color:#315f86;font-size:10px;font-weight:800;white-space:nowrap}
+.directory-record[open]>summary{background:#f7f9fb;border-bottom:1px solid #e7edf2}
+.directory-record-body{padding:14px}
+.directory-record-tools{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.directory-record-tools small{color:#85919c;font-size:9px}
+.directory-gallery-manager{margin-top:15px}
+.directory-gallery-manager>strong{display:block;margin-bottom:9px;color:#44576a;font-size:11px}
+.directory-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:9px}
+.directory-gallery-item{display:grid;gap:6px;padding:6px;border:1px solid #e3e8ed;border-radius:8px;background:#fff}
+.directory-gallery-item img{width:100%;height:85px;object-fit:cover;border-radius:5px;background:#eef2f5}
+.directory-gallery-item span{display:flex;align-items:center;gap:6px;color:#7a8792;font-size:9px}
+.directory-gallery-item input{width:auto;min-height:auto;accent-color:#244f71}
+.directory-pagination{display:flex;justify-content:center;align-items:center;gap:15px;padding:17px 0;color:#71808e;font-size:10px}
+.directory-pagination a{padding:8px 12px;border:1px solid #dce4ea;border-radius:7px;color:#315f86;font-weight:800}
+.directory-manager-content .success-message{margin:0 0 14px}
+@media(max-width:900px){.directory-filter-form{grid-template-columns:1fr 1fr}.directory-filter-form label:first-child{grid-column:1/-1}.directory-filter-form button,.directory-filter-form>a{justify-self:stretch;text-align:center}}
+@media(max-width:560px){.directory-editor-grid{grid-template-columns:1fr}.directory-wide{grid-column:auto}.directory-record>summary{align-items:flex-start;flex-wrap:wrap}.directory-record-status{margin-left:auto}.directory-record-toggle{width:100%;padding-left:2px}.directory-record-tools{align-items:flex-start;flex-direction:column}.directory-editor-actions{align-items:flex-start;flex-direction:column}}

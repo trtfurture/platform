@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-26-photo-restoration'
+APP_RELEASE='ks-2026-12-26-release-27-spu-directory-editor'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -772,9 +772,10 @@ def migrate_schema(c):
     last_visitor=c.execute("SELECT COALESCE(MAX(id),0) FROM message_thread_replies WHERE message_type=? AND message_id=? AND sender_type='visitor'",(kind,source['id'])).fetchone()[0]
     c.execute('INSERT OR IGNORE INTO admin_message_reads(message_type,message_id,last_seen_reply_id,last_seen_at) VALUES(?,?,?,?)',(kind,source['id'],last_visitor,migration_timestamp))
   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('admin_message_reads_seed_v1','done')")
- for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','placement',"TEXT NOT NULL DEFAULT ''"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
+ for table,col,definition in [('schools','photos_json',"TEXT DEFAULT '[]'"),('schools','whatsapp',"TEXT DEFAULT ''"),('schools','latitude','REAL'),('schools','longitude','REAL'),('schools','campus_name',"TEXT DEFAULT ''"),('schools','parent_institution_id','INTEGER'),('schools','promotion_expires_at',"TEXT DEFAULT ''"),('schools','requested_tier',"TEXT DEFAULT 'none'"),('schools','requested_duration_days','INTEGER NOT NULL DEFAULT 30'),('schools','owner_account_id',"INTEGER"),('schools','manual_featured_rank','INTEGER NOT NULL DEFAULT 0'),('properties','owner_account_id',"INTEGER"),('payment_records','school_id',"INTEGER"),('payment_records','referral_id',"INTEGER"),('payment_records','duration_days','INTEGER NOT NULL DEFAULT 30'),('payment_records','paid_at',"TEXT DEFAULT ''"),('payment_records','portal_enquiry_id','INTEGER'),('portal_enquiries','tracking_code',"TEXT DEFAULT ''"),('portal_enquiries','access_token_hash',"TEXT DEFAULT ''"),('portal_enquiries','requirements_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_breakdown_json',"TEXT DEFAULT '{}'"),('portal_enquiries','quote_total','INTEGER'),('portal_enquiries','deposit_amount','INTEGER'),('portal_enquiries','deposit_paid_at',"TEXT DEFAULT ''"),('portal_enquiries','portal_status',"TEXT NOT NULL DEFAULT 'new'"),('portal_enquiries','progress_note',"TEXT DEFAULT ''"),('portal_enquiries','portal_url',"TEXT DEFAULT ''"),('portal_enquiries','updated_at',"TEXT DEFAULT ''"),('portal_enquiries','deleted_at',"TEXT DEFAULT ''"),('enquiries','deleted_at',"TEXT DEFAULT ''"),('contact_messages','deleted_at',"TEXT DEFAULT ''"),('site_ads','subtitle',"TEXT DEFAULT ''"),('site_ads','image_path',"TEXT DEFAULT ''"),('site_ads','video_path',"TEXT DEFAULT ''"),('site_ads','target_url',"TEXT DEFAULT ''"),('site_ads','slot',"TEXT NOT NULL DEFAULT 'left'"),('site_ads','placement',"TEXT NOT NULL DEFAULT ''"),('site_ads','sort_order','INTEGER NOT NULL DEFAULT 0'),('site_ads','active','INTEGER NOT NULL DEFAULT 1'),('site_ads','starts_at',"TEXT DEFAULT ''"),('site_ads','ends_at',"TEXT DEFAULT ''"),('site_ads','created_at',"TEXT DEFAULT ''"),('site_ads','updated_at',"TEXT DEFAULT ''")]:
   cols=[r['name'] for r in c.execute(f'PRAGMA table_info({table})')]
   if col not in cols: c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {definition}')
+ c.execute("CREATE INDEX IF NOT EXISTS idx_schools_parent_institution ON schools(parent_institution_id,status)")
  # Add a third advert placement without rebuilding the legacy site_ads table.
  # The original slot column remains left/right for backwards compatibility;
  # placement independently identifies four public advertising screens.
@@ -1399,6 +1400,30 @@ import_public_senior_schools()
 
 apply_real_photo_defaults()
 
+# These two SPU Limuru photographs were supplied directly by the Kenya Schools
+# administrator. They are first-party project assets, not scraped or hotlinked.
+SPU_LIMURU_GATE_PHOTO='/images/institutions/spu-limuru-main-gate.png'
+SPU_LIMURU_BUILDING_PHOTO='/images/institutions/spu-limuru-campus-building.webp'
+def apply_spu_supplied_photos():
+ with conn() as c:
+  row=c.execute("SELECT id,cover_path,photos_json,campus_name FROM schools WHERE slug='st-pauls-university' OR lower(name)='st. paul’s university' LIMIT 1").fetchone()
+  if not row:return
+  cover=(row['cover_path'] or '').strip()
+  try: gallery=json.loads(row['photos_json'] or '[]')
+  except Exception: gallery=[]
+  if not isinstance(gallery,list):gallery=[]
+  gallery=[item for item in gallery if isinstance(item,str) and item.strip() and 'church house.jpg' not in item.lower()]
+  # Never replace an administrator/institution-uploaded cover. Fill the blank
+  # SPU cover left by retiring the incorrect Nairobi Church House campus default.
+  wrong_previous_campus='church house.jpg' in cover.lower() or 'church_house' in cover.lower()
+  if not cover or wrong_previous_campus:
+   cover=SPU_LIMURU_GATE_PHOTO
+  for photo in (SPU_LIMURU_GATE_PHOTO,SPU_LIMURU_BUILDING_PHOTO):
+   if photo not in gallery:gallery.append(photo)
+  campus_name=(row['campus_name'] or '').strip() or 'Limuru Main Campus'
+  c.execute('UPDATE schools SET cover_path=?,photos_json=?,campus_name=?,updated_at=? WHERE id=?',(cover,json.dumps(gallery),campus_name,datetime.now(timezone.utc).isoformat(),row['id']))
+apply_spu_supplied_photos()
+
 
 def active_schools(where='',params=()):
  t=now()
@@ -1603,7 +1628,7 @@ def home():
   'jomo-kenyatta-university-of-agriculture-and-technology',
   'mount-kenya-university'
  ]
- photo_slugs=[x for x in campus_priority if x!='st-pauls-university']
+ photo_slugs=list(campus_priority)
  campus_placeholders=','.join(['?']*len(photo_slugs))
  campus_rows=active_schools(
   "AND manual_featured_rank=0 AND slug IN ("+campus_placeholders+") AND cover_path IS NOT NULL AND TRIM(cover_path)<>''",
@@ -1611,11 +1636,10 @@ def home():
  campus_by_slug={x['slug']:x for x in campus_rows}
  photo_featured=[campus_by_slug[x] for x in campus_priority[:4] if x in campus_by_slug]
  photo_more=[]
- # The Limuru listing appears in the same card sequence. Its photo remains blank until
- # SPU or the user supplies an image with reuse permission; no Nairobi campus is substituted.
- spu_text=active_schools("AND slug='st-pauls-university'")
- if spu_text:
-  photo_more.append(spu_text[0])
+ # SPU Limuru now has two administrator-supplied photographs and remains in this
+ # continuous showcase after the four established lead institutions.
+ if 'st-pauls-university' in campus_by_slug:
+  photo_more.append(campus_by_slug['st-pauls-university'])
  photo_more.extend([campus_by_slug[x] for x in campus_priority[5:] if x in campus_by_slug])
  text_featured=active_schools("AND manual_featured_rank=0 AND (cover_path IS NULL OR TRIM(cover_path)='') AND slug NOT IN ('st-pauls-university','kenya-utalii-college','potterhouse-school','sabis-international-school-runda','mangu-high-school')")[:12]
  showcase_text=[]
@@ -1984,6 +2008,11 @@ def school_profile(slug):
   c.execute('UPDATE schools SET views=views+1 WHERE id=?',(row['id'],)); school=dict(row)
   public_reviews=[dict(x) for x in c.execute("SELECT reviewer_name,relationship,rating,review_text,created_at FROM institution_reviews WHERE school_id=? AND status='approved' ORDER BY created_at DESC LIMIT 20",(row['id'],)).fetchall()]
   intake_notices=[dict(x) for x in c.execute("SELECT title,body,start_date,end_date,application_url,created_at FROM school_intake_notices WHERE school_id=? AND status='approved' AND (end_date='' OR end_date IS NULL OR end_date>=date('now')) ORDER BY id DESC LIMIT 8",(row['id'],)).fetchall()]
+  campuses=[dict(x) for x in c.execute("SELECT id,name,slug,campus_name,town,county,category,trust_status FROM schools WHERE parent_institution_id=? AND status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY COALESCE(NULLIF(campus_name,''),name) COLLATE NOCASE",(row['id'],t)).fetchall()]
+  parent_institution=None
+  if row['parent_institution_id']:
+   parent_row=c.execute('SELECT name,slug,category FROM schools WHERE id=?',(row['parent_institution_id'],)).fetchone()
+   parent_institution=dict(parent_row) if parent_row else None
  related=active_schools('AND id<>? AND (county=? OR category=?)',[school['id'],school['county'],school['category']])[:4]
  try:photos=json.loads(school.get('photos_json') or '[]')
  except:photos=[]
@@ -2018,7 +2047,7 @@ def school_profile(slug):
  webpage_schema={'@type':'WebPage','@id':origin+'/school/'+slug+'#webpage','url':origin+'/school/'+slug,'name':school['name']+' | Kenya Schools','mainEntity':{'@id':origin+'/school/'+slug+'#institution'}}
  if photo_urls: webpage_schema['primaryImageOfPage']=photo_urls[0]
  structured_profile={'@context':'https://schema.org','@graph':[entity,webpage_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':origin+'/'},{'@type':'ListItem','position':2,'name':'Schools','item':origin+'/schools'},{'@type':'ListItem','position':3,'name':school['name'],'item':origin+'/school/'+slug}]}]}
- ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,publicReviews=public_reviews,intakeNotices=intake_notices,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),structured_data=structured_profile)
+ ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,campuses=campuses,parentInstitution=parent_institution,publicReviews=public_reviews,intakeNotices=intake_notices,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),structured_data=structured_profile)
 
  return render_template('school.html',**ctx)
 @app.post('/school/<slug>/enquiry')
@@ -3998,6 +4027,92 @@ def admin_dashboard(section='overview'):
   ctx.update(inboxThreads=inbox_threads,selectedThread=selected_thread,inboxUnreadCount=sum(1 for item in inbox_threads if item['unread']))
   return render_template('admin-inbox.html',**ctx)
  return render_template('admin-dashboard.html',**ctx)
+@app.get('/admin/directory')
+def admin_directory_manager():
+ r=admin_required()
+ if r:return r
+ query=safe(request.args.get('q'),120)
+ category=safe(request.args.get('category'),30)
+ status=safe(request.args.get('status'),30)
+ if category not in ('','school','college','university'):category=''
+ if status not in ('','published','pending','expired','rejected'):status=''
+ try:page_number=max(1,int(request.args.get('page','1')))
+ except (TypeError,ValueError):page_number=1
+ page_size=30; conditions=[]; params=[]
+ if query:
+  conditions.append('(name LIKE ? OR slug LIKE ? OR campus_name LIKE ? OR town LIKE ? OR county LIKE ?)')
+  params.extend([f'%{query}%']*5)
+ if category:conditions.append('category=?');params.append(category)
+ if status:conditions.append('status=?');params.append(status)
+ where=(' WHERE '+' AND '.join(conditions)) if conditions else ''
+ with conn() as c:
+  total=c.execute('SELECT COUNT(*) FROM schools'+where,params).fetchone()[0]
+  pages=max(1,(total+page_size-1)//page_size)
+  page_number=min(page_number,pages)
+  rows=[dict(x) for x in c.execute("SELECT * FROM schools"+where+" ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'expired' THEN 1 ELSE 2 END, name COLLATE NOCASE LIMIT ? OFFSET ?",(*params,page_size,(page_number-1)*page_size)).fetchall()]
+  for item in rows:
+   try:item['gallery']=json.loads(item.get('photos_json') or '[]')
+   except Exception:item['gallery']=[]
+  parent_institutions=[dict(x) for x in c.execute("SELECT id,name,category,campus_name,county,town FROM schools WHERE category IN ('school','university','college') AND status='published' ORDER BY name COLLATE NOCASE LIMIT 1200").fetchall()]
+ ctx=base_context()
+ ctx.update(robots='noindex,nofollow',metaTitle='Directory Editor | Kenya Schools',activeAdminPage='directory-manager',directoryRecords=rows,directoryTotal=total,directoryQuery=query,directoryCategory=category,directoryStatus=status,directoryPage=page_number,directoryPages=pages,parentInstitutions=parent_institutions,counties=COUNTIES)
+ return render_template('admin-directory-manager.html',**ctx)
+
+@app.post('/admin/schools/create')
+def admin_school_create():
+ r=admin_guard()
+ if r:return r
+ name=safe(request.form.get('name'),180)
+ if not name:return error_page('Institution name required','Enter the institution name before saving.')
+ category=safe(request.form.get('category'),30) or 'school'
+ if category not in ('school','college','university'):return error_page('Invalid institution type','Choose school, college / TVET or university.')
+ parent_raw=safe(request.form.get('parent_institution_id'),20)
+ try:parent_id=int(parent_raw) if parent_raw else None
+ except ValueError:return error_page('Invalid parent institution','Choose an existing parent institution or leave it blank.')
+ if parent_id:
+  with conn() as c:
+   if not c.execute('SELECT 1 FROM schools WHERE id=?',(parent_id,)).fetchone():return error_page('Parent institution not found','Choose an existing parent institution.')
+ levels=safe(request.form.get('levels'),500)
+ campus_name=safe(request.form.get('campus_name'),160)
+ fields={
+  'ownership':safe(request.form.get('ownership'),40),'county':safe(request.form.get('county'),80),'town':safe(request.form.get('town'),100),
+  'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),'curriculum':safe(request.form.get('curriculum'),150),
+  'address':safe(request.form.get('address'),300),'phone':safe(request.form.get('phone'),60),'whatsapp':safe(request.form.get('whatsapp'),60),
+  'email':safe(request.form.get('email'),160),'website':safe_url(request.form.get('website')),'description':safe(request.form.get('description'),3000),
+  'video_url':safe_url(request.form.get('video_url'))
+ }
+ allowed_images={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
+ incoming=[]
+ for key in ('cover_photo','logo_photo'):
+  item=request.files.get(key)
+  if item and item.filename:incoming.append((key,item))
+ for item in request.files.getlist('gallery_photos'):
+  if item and item.filename:incoming.append(('gallery',item))
+ for key,item in incoming:
+  ext=Path(secure_filename(item.filename)).suffix.lower()
+  if item.mimetype not in allowed_images or ext not in allowed_images[item.mimetype]:return error_page('Unsupported image','Upload JPG, PNG or WebP images only.')
+  item.seek(0,2); size=item.tell(); item.seek(0)
+  if size>8*1024*1024:return error_page('Image too large','Each image must be 8MB or smaller.')
+ media={'cover_path':'','logo_path':''}; gallery=[]
+ for key,item in incoming:
+  ext=Path(secure_filename(item.filename)).suffix.lower(); filename=f"{int(time.time()*1000)}-{secrets.token_hex(5)}{ext}"; item.save(UPLOAD/filename); path='/uploads/'+filename
+  if key=='cover_photo':media['cover_path']=path
+  elif key=='logo_photo':media['logo_path']=path
+  else:gallery.append(path)
+ if media['cover_path'] and media['cover_path'] not in gallery:gallery.insert(0,media['cover_path'])
+ stamp=now(); slug=slugify(name) or 'institution'
+ with conn() as c:
+  candidate=slug; suffix=2
+  while c.execute('SELECT 1 FROM schools WHERE slug=?',(candidate,)).fetchone():
+   candidate=f'{slug[:68]}-{suffix}';suffix+=1
+  slug=candidate
+  c.execute("""INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,address,phone,whatsapp,email,website,description,video_url,campus_name,parent_institution_id,logo_path,cover_path,photos_json,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none','published','Administrator-created directory record. Verify the institution and campus details before marking it recognised or confirmed.',0,?,'','',?,?)""",(name,slug,category,fields['ownership'],levels,fields['county'],fields['town'],fields['accommodation'],fields['gender'],fields['curriculum'],fields['address'],fields['phone'],fields['whatsapp'],fields['email'],fields['website'],fields['description'],fields['video_url'],campus_name,parent_id,media['logo_path'],media['cover_path'],json.dumps(gallery),stamp,stamp,stamp))
+  rid=c.execute('SELECT id FROM schools WHERE slug=?',(slug,)).fetchone()['id']
+ # New profile media is optional; images can also be uploaded later from its Edit record form.
+ audit('institution_created','school',rid,f'{name} · {category} · {campus_name}')
+ return redirect('/admin/directory?q='+quote_plus(name)+'&saved=1')
+
 @app.get('/admin/ad-studio')
 def admin_ad_studio():
  r=admin_required()
@@ -4033,9 +4148,26 @@ def school_edit(rid):
  if r:return r
  name=safe(request.form.get('name'),180)
  if not name:return error_page('Institution name required','Enter an institution name before saving.')
+ category=safe(request.form.get('category'),30) or 'school'
+ if category not in ('school','college','university'):
+  return error_page('Invalid institution type','Choose school, college / TVET or university.')
+ parent_field_present='parent_institution_id' in request.form
+ parent_raw=safe(request.form.get('parent_institution_id'),20)
+ try: parent_id=int(parent_raw) if parent_raw else None
+ except ValueError: return error_page('Invalid parent institution','Choose a valid parent institution or leave the field blank.')
+ if not parent_field_present:
+  with conn() as c:
+   previous_parent=c.execute('SELECT parent_institution_id FROM schools WHERE id=?',(rid,)).fetchone()
+  parent_id=previous_parent['parent_institution_id'] if previous_parent else None
+ if parent_id==rid:return error_page('Invalid campus relationship','An institution cannot be its own parent.')
+ if parent_id:
+  with conn() as c:
+   if not c.execute('SELECT 1 FROM schools WHERE id=?',(parent_id,)).fetchone():
+    return error_page('Parent institution not found','Choose an existing institution as the campus parent.')
  fields={
-  'name':name,'category':safe(request.form.get('category'),30) or 'school',
-  'ownership':safe(request.form.get('ownership'),40),'levels':safe(request.form.get('levels'),250),
+  'name':name,'category':category,'parent_institution_id':parent_id,
+  'campus_name':safe(request.form.get('campus_name'),160),
+  'ownership':safe(request.form.get('ownership'),40),'levels':safe(request.form.get('levels'),500),
   'county':safe(request.form.get('county'),80),'town':safe(request.form.get('town'),100),
   'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),
   'curriculum':safe(request.form.get('curriculum'),150),'senior_school_cluster':safe(request.form.get('senior_school_cluster'),2) if safe(request.form.get('senior_school_cluster'),2) in ('C1','C2','C3','C4') else '','fees_range':safe(request.form.get('fees_range'),120),
@@ -4044,28 +4176,43 @@ def school_edit(rid):
   'description':safe(request.form.get('description'),3000),'video_url':safe_url(request.form.get('video_url'))
  }
  if bool(safe(request.form.get('latitude'),40)) != bool(safe(request.form.get('longitude'),40)) or (safe(request.form.get('latitude'),40) and fields['latitude'] is None) or (safe(request.form.get('longitude'),40) and fields['longitude'] is None):return error_page('Invalid map coordinates','Enter both a valid latitude and longitude for the campus, or leave both fields blank.')
- media_updates={}
- for field,column in (('cover_photo','cover_path'),('logo_photo','logo_path')):
-  uploaded=request.files.get(field)
-  if uploaded and uploaded.filename:
-   ext=Path(secure_filename(uploaded.filename)).suffix.lower()
-   allowed={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
-   if uploaded.mimetype not in allowed or ext not in allowed[uploaded.mimetype]:
-    return error_page('Unsupported image','Upload JPG, PNG or WebP images only.')
-   uploaded.seek(0,2); size=uploaded.tell(); uploaded.seek(0)
-   if size>8*1024*1024:return error_page('Image too large','Each image must be 8MB or smaller.')
-   filename=f"{int(time.time()*1000)}-{secrets.token_hex(5)}{ext}"
-   uploaded.save(UPLOAD/filename); media_updates[column]='/uploads/'+filename
+ media_updates={}; allowed={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
+ def save_uploaded_image(uploaded):
+  ext=Path(secure_filename(uploaded.filename)).suffix.lower()
+  if uploaded.mimetype not in allowed or ext not in allowed[uploaded.mimetype]:
+   raise ValueError('Upload JPG, PNG or WebP images only.')
+  uploaded.seek(0,2); size=uploaded.tell(); uploaded.seek(0)
+  if size>8*1024*1024:raise ValueError('Each image must be 8MB or smaller.')
+  filename=f"{int(time.time()*1000)}-{secrets.token_hex(5)}{ext}"
+  uploaded.save(UPLOAD/filename)
+  return '/uploads/'+filename
+ try:
+  for field,column in (('cover_photo','cover_path'),('logo_photo','logo_path')):
+   uploaded=request.files.get(field)
+   if uploaded and uploaded.filename:media_updates[column]=save_uploaded_image(uploaded)
+  gallery_uploads=[]
+  for uploaded in request.files.getlist('gallery_photos'):
+   if uploaded and uploaded.filename:
+    gallery_uploads.append(save_uploaded_image(uploaded))
+ except ValueError as exc:return error_page('Image could not be saved',str(exc))
  with conn() as c:
   current=c.execute('SELECT photos_json,logo_path,cover_path FROM schools WHERE id=?',(rid,)).fetchone()
   if not current:return error_page('Institution not found','This institution record no longer exists.',404)
   try:photos=json.loads(current['photos_json'] or '[]')
   except Exception:photos=[]
+  if not isinstance(photos,list):photos=[]
+  photos=[x for x in photos if isinstance(x,str) and x not in request.form.getlist('remove_photos')]
+  removed_photos=request.form.getlist('remove_photos')
+  new_cover=media_updates.get('cover_path') or current['cover_path']
+  if new_cover and new_cover in removed_photos:
+   new_cover=photos[0] if photos else ''
   if media_updates.get('cover_path') and media_updates['cover_path'] not in photos:photos.insert(0,media_updates['cover_path'])
-  c.execute('UPDATE schools SET name=:name,category=:category,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
-   {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':media_updates.get('cover_path') or current['cover_path'],'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
+  for photo in gallery_uploads:
+   if photo not in photos:photos.append(photo)
+  c.execute('UPDATE schools SET name=:name,category=:category,parent_institution_id=:parent_institution_id,campus_name=:campus_name,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
+   {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':new_cover,'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
  audit('institution_profile_edited','school',rid,name)
- return redirect('/admin/institutions')
+ return redirect('/admin/directory?q='+quote_plus(name)+'&saved=1')
 
 def sync_paid_promotion(c, school_id):
  school=c.execute('SELECT status FROM schools WHERE id=?',(school_id,)).fetchone()
