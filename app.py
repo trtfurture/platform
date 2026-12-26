@@ -17,7 +17,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-24-opportunities-hub-seo'
+APP_RELEASE='ks-2026-12-26-release-25-abroad-admin-traffic-partners'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -49,6 +49,12 @@ GLOBAL_PLANS = {
  'basic': {'label':'BASIC','price':600,'countries':1,'scope':'One selected country','credits':5},
  'vip': {'label':'VIP','price':1500,'countries':3,'scope':'Up to three selected countries','credits':5},
  'vvip': {'label':'VVIP','price':2500,'countries':len(GLOBAL_DESTINATIONS),'scope':'All listed destinations','credits':5},
+}
+GLOBAL_PARTNER_FEES = {
+ 'institution': {'label':'Universities, colleges & learning institutions','price':30000},
+ 'sponsor': {'label':'Scholarship sponsors & foundations','price':25000},
+ 'employer': {'label':'International employers','price':35000},
+ 'licensed_agency': {'label':'Licensed recruitment agencies','price':50000},
 }
 GLOBAL_PATHWAYS = {'study':'Study abroad','scholarship':'Scholarship seeker','employment':'Overseas work interest'}
 
@@ -678,6 +684,7 @@ def migrate_schema(c):
    'credits_total': "INTEGER NOT NULL DEFAULT 0", 'credits_used': "INTEGER NOT NULL DEFAULT 0",
    'last_match_check_at': "TEXT DEFAULT ''", 'admin_approved_at': "TEXT DEFAULT ''"
   },
+  'global_provider_requests': {'membership_fee_kes': "INTEGER NOT NULL DEFAULT 0"},
   'global_opportunities': {
    'source_feed_id': "INTEGER", 'source_guid': "TEXT DEFAULT ''", 'source_url': "TEXT DEFAULT ''",
    'external_published_at': "TEXT DEFAULT ''", 'estimated_cost_kes': "INTEGER NOT NULL DEFAULT 0", 'cost_basis': "TEXT NOT NULL DEFAULT 'unknown'", 'confirmed_funding_kes': "INTEGER NOT NULL DEFAULT 0", 'funding_status': "TEXT NOT NULL DEFAULT 'none'"
@@ -696,7 +703,9 @@ def migrate_schema(c):
   ('global_study_authorized','0'),('global_study_authorization_reference',''),
   ('global_employment_authorized','0'),('global_employment_authorization_reference',''),
   ('global_plans_active','0'),('global_plan_basic_price','600'),('global_plan_vip_price','1500'),
-  ('global_plan_vvip_price','2500'),('global_monitoring_days','180'),('global_engine_interval_minutes','60')]:
+  ('global_plan_vvip_price','2500'),('global_monitoring_days','180'),('global_engine_interval_minutes','60'),
+  ('global_partner_institution_fee','30000'),('global_partner_sponsor_fee','25000'),
+  ('global_partner_employer_fee','35000'),('global_partner_licensed_agency_fee','50000')]:
   c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(_key,_value))
  school_cols=[r['name'] for r in c.execute('PRAGMA table_info(schools)')]
  if 'senior_school_cluster' not in school_cols:
@@ -2221,7 +2230,7 @@ def global_applicant_thanks():
 
 @app.get('/opportunities-abroad/partner')
 def global_partner_form():
- return page('global-partner',destinations=GLOBAL_DESTINATIONS,
+ return page('global-partner',destinations=GLOBAL_DESTINATIONS,partnerFees=global_partner_fee_catalog(),
              metaTitle='Partner with Global Opportunities | Kenya Schools',
              metaDescription='Institutions, scholarship sponsors and employers can request verification before publishing opportunities.',
              canonical=current_site()+'/opportunities-abroad/partner',robots='noindex,nofollow')
@@ -2250,14 +2259,16 @@ def global_partner_submit():
  if len(password)<12 or password!=password_confirm:
   return error_page('Check your account password','Use at least 12 characters and enter the same password twice.')
  ref=global_intake_reference('PR'); stamp=now()
+ fee_catalog=global_partner_fee_catalog()
+ membership_fee=int(fee_catalog.get(provider_type,{}).get('price',0))
  with conn() as c:
   if c.execute('SELECT 1 FROM global_provider_accounts WHERE email=?',(email,)).fetchone():
    return error_page('Account email already registered','Use the existing provider sign-in or contact support about your organisation.')
   c.execute('''INSERT INTO global_provider_requests
    (reference,organisation_name,provider_type,country,contact_name,official_email,official_phone,website,
-    registration_reference,offer_type,offer_summary,consent_at,status,created_at,updated_at)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-   (ref,organisation,provider_type,country,contact,email,phone,website,registration,offer_type,summary,stamp,'pending',stamp,stamp))
+    registration_reference,offer_type,offer_summary,membership_fee_kes,consent_at,status,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+   (ref,organisation,provider_type,country,contact,email,phone,website,registration,offer_type,summary,membership_fee,stamp,'pending',stamp,stamp))
   provider_request_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
   c.execute('''INSERT INTO global_provider_accounts(provider_request_id,email,password_hash,created_at)
                VALUES(?,?,?,?)''',(provider_request_id,email,bcrypt.hashpw(password.encode(),bcrypt.gensalt()),stamp))
@@ -2354,6 +2365,31 @@ def global_provider_logout():
  session.pop('global_provider_account_id',None);session.pop('globalProviderCSRF',None)
  return redirect('/partner/login')
 
+def global_traffic_summary():
+ # Uses the site's existing opt-in analytics. A unique visitor is a distinct
+ # first-party browser cookie, not a guaranteed one-human/one-device identity.
+ with conn() as c:
+  where="(path LIKE '/opportunities-abroad%' OR path LIKE '/partner/%')"
+  total=c.execute(f'SELECT COUNT(*) FROM visitor_events WHERE {where}').fetchone()[0]
+  unique=c.execute(f'SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE {where}').fetchone()[0]
+  views7=c.execute(f"SELECT COUNT(*) FROM visitor_events WHERE {where} AND datetime(created_at)>=datetime('now','-7 days')").fetchone()[0]
+  unique7=c.execute(f"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE {where} AND datetime(created_at)>=datetime('now','-7 days')").fetchone()[0]
+  views30=c.execute(f"SELECT COUNT(*) FROM visitor_events WHERE {where} AND datetime(created_at)>=datetime('now','-30 days')").fetchone()[0]
+  unique30=c.execute(f"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE {where} AND datetime(created_at)>=datetime('now','-30 days')").fetchone()[0]
+  top=[dict(r) for r in c.execute(f"SELECT path,COUNT(*) AS views,COUNT(DISTINCT visitor_key) AS unique_browsers FROM visitor_events WHERE {where} GROUP BY path ORDER BY views DESC LIMIT 8").fetchall()]
+  daily=[dict(r) for r in c.execute(f"SELECT date(created_at) AS day,COUNT(*) AS views,COUNT(DISTINCT visitor_key) AS unique_browsers FROM visitor_events WHERE {where} AND datetime(created_at)>=datetime('now','-13 days') GROUP BY date(created_at) ORDER BY day").fetchall()]
+  agents=[r['user_agent'] or '' for r in c.execute(f"SELECT user_agent FROM visitor_events WHERE {where} GROUP BY visitor_key ORDER BY MAX(id) DESC LIMIT 500").fetchall()]
+ devices={'Mobile':0,'Desktop':0,'Tablet':0,'Other':0}
+ for ua in agents:
+  u=ua.lower()
+  if any(x in u for x in ('ipad','tablet')): devices['Tablet']+=1
+  elif any(x in u for x in ('mobile','android','iphone')): devices['Mobile']+=1
+  elif any(x in u for x in ('windows','macintosh','linux','x11')): devices['Desktop']+=1
+  else: devices['Other']+=1
+ return {'views_total':total,'unique_total':unique,'views_7d':views7,'unique_7d':unique7,
+         'views_30d':views30,'unique_30d':unique30,'top_pages':top,'daily':daily,'devices_sample':devices,
+         'tracked_note':'Counts include only visitors who accepted the site analytics cookie. Unique browsers are an estimate, not verified people.'}
+
 @app.get('/admin/global-opportunities')
 def admin_global_opportunities():
  r=admin_required()
@@ -2384,10 +2420,11 @@ def admin_global_opportunities():
  for item in applicants:
   item['whatsapp_digits']=normalise_whatsapp(item.get('phone',''))
  flags=global_service_flags()
+ traffic=global_traffic_summary()
  ctx=base_context()
  ctx.update(robots='noindex,nofollow',metaTitle='Global Opportunities Admin | Kenya Schools',activeAdminPage='global-opportunities',
             applicants=applicants,providers=providers,globalOffers=opportunities,globalStats=stats,globalFlags=flags,globalSettings=settings,
-            plans=global_plan_catalog(),destinations=GLOBAL_DESTINATIONS,globalMatches=globalMatches,globalPayments=globalPayments,
+            plans=global_plan_catalog(),partnerFees=global_partner_fee_catalog(),traffic=traffic,destinations=GLOBAL_DESTINATIONS,globalMatches=globalMatches,globalPayments=globalPayments,
             globalFeeds=globalFeeds,globalAccounts=globalAccounts,globalRuns=globalRuns,globalApplications=globalApplications,engineFlash=session.pop('global_engine_flash',''),
             recoveryCodeFlash=session.pop('global_recovery_code_flash',None))
  return render_template('admin-global-opportunities.html',**ctx)
@@ -2522,7 +2559,7 @@ def admin_global_compliance_save():
                     ('global_plans_active',plans_enabled)]:
    c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
  global_audit('global_compliance_controls_updated','settings',None,'study='+study_enabled+'; employment='+work_enabled+'; plans='+plans_enabled)
- return redirect('/admin/global-opportunities#compliance')
+ return redirect('/admin/global-opportunities#settings')
 
 
 @app.post('/internal/global-opportunities/engine')
@@ -2678,6 +2715,9 @@ def global_security_answer_check(answer,stored):
 
 def global_plan_catalog():
  return {key:{**value,'price':max(0,int(global_setting('global_plan_'+key+'_price',str(value['price']))))} for key,value in GLOBAL_PLANS.items()}
+
+def global_partner_fee_catalog():
+ return {key:{**value,'price':max(0,int(global_setting('global_partner_'+key+'_fee',str(value['price']))))} for key,value in GLOBAL_PARTNER_FEES.items()}
 
 def global_password_valid(password):
  return isinstance(password,str) and len(password)>=12 and len(password)<=128
@@ -3032,7 +3072,20 @@ def admin_global_pricing_save():
  with conn() as c:
   for key,value in values.items():c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
  global_audit('global_pricing_settings_updated','settings',None,json.dumps(values))
- return redirect('/admin/global-opportunities#compliance')
+ return redirect('/admin/global-opportunities#settings')
+
+@app.post('/admin/global-opportunities/partner-pricing')
+def admin_global_partner_pricing_save():
+ r=admin_guard()
+ if r:return r
+ values={}
+ for key,field,default in [('global_partner_institution_fee','institution_fee',30000),('global_partner_sponsor_fee','sponsor_fee',25000),('global_partner_employer_fee','employer_fee',35000),('global_partner_licensed_agency_fee','licensed_agency_fee',50000)]:
+  try: values[key]=str(max(0,min(1000000,int(request.form.get(field,default)))) )
+  except Exception:return error_page('Invalid partner fee','Enter whole-number fees in Kenyan shillings.',400)
+ with conn() as c:
+  for key,value in values.items(): c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
+ global_audit('partner_membership_pricing_updated','settings',None,json.dumps(values))
+ return redirect('/admin/global-opportunities#settings')
 
 @app.post('/admin/global-opportunities/applications/<int:request_id>/status')
 def admin_global_application_status(request_id):
