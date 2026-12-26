@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-28-selective-content-restore'
+APP_RELEASE='ks-2026-12-26-release-29-guided-discovery-and-search-identity'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1447,7 +1447,10 @@ def base_context():
  site=current_site(); qrurl=site+'/?source=toror-signature-qr'
  qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True); im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
  from base64 import b64encode
- return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@type':'WebSite','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'description':'Find schools in Kenya by name, county and education level. Explore school, college, TVET and university profiles.','publisher':{'@type':'Organization','name':'Kenya Schools','url':site,'logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'}},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}})
+ return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@graph':[
+  {'@type':'Organization','@id':site+'/#organization','name':'Kenya Schools','url':site,'description':'An independent Kenyan education discovery platform for finding, comparing and exploring schools, colleges, TVET institutions and universities, with campus information and global opportunity guidance.','logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'},'areaServed':{'@type':'Country','name':'Kenya'},'parentOrganization':{'@type':'Organization','name':'Toror Technology and Innovations Limited'}},
+  {'@type':'WebSite','@id':site+'/#website','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'inLanguage':'en-KE','description':'Find, filter, save and compare Kenyan schools, colleges, TVET institutions and universities. Explore campus profiles, maps, reviews and international opportunities.','publisher':{'@id':site+'/#organization'},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}}
+ ]})
 def page(template,**kwargs):
  ctx=base_context(); ctx.update(kwargs)
  if template=='directory':
@@ -1466,8 +1469,22 @@ def page(template,**kwargs):
    {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Schools directory','item':current_site()+'/schools'},{'@type':'ListItem','position':3,'name':ctx.get('title') or 'Institutions','item':directory_url}]}
   ]}
  elif template=='home':
-  ctx.update(metaTitle='Kenyan Schools Directory | Find Schools in Kenya | Kenyanschools.co.ke',
-   metaDescription='Discover Kenyan schools, international schools, colleges, TVET institutions and universities. Explore campus photos, county locations, programmes and admissions information.')
+  ctx.update(metaTitle='Find Schools in Kenya | Compare Schools, Colleges & Universities | Kenya Schools',
+   metaDescription='Discover and compare Kenyan schools, colleges, TVETs and universities. Explore campus profiles, maps, reviews, filters and global study opportunities.')
+ elif template=='about':
+  ctx.update(metaTitle='About Kenya Schools | Education Discovery, Comparison & Opportunities',
+   metaDescription='Learn how Kenya Schools helps families and learners discover, filter, save and compare Kenyan schools, colleges, TVET institutions and universities, explore campuses and global opportunities.',
+   canonical=current_site()+'/about')
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'AboutPage','@id':current_site()+'/about#about','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':current_site()+'/about','isPartOf':{'@id':current_site()+'/#website'},'about':{'@id':current_site()+'/#organization'}},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'About Kenya Schools','item':current_site()+'/about'}]}
+  ]}
+ elif template=='find-school':
+  ctx.setdefault('canonical',current_site()+'/find-school')
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'WebPage','@id':current_site()+'/find-school#webpage','name':ctx.get('metaTitle'),'description':ctx.get('metaDescription'),'url':current_site()+'/find-school','isPartOf':{'@id':current_site()+'/#website'},'about':[{'@type':'Thing','name':'School selection in Kenya'},{'@type':'Thing','name':'Education institution comparison'}]},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Guided School Finder','item':current_site()+'/find-school'}]}
+  ]}
  elif template=='contact':
   ctx.update(metaTitle='Contact Kenya Schools',metaDescription='Contact the Kenya Schools team about institution listings, education information, school portals and campus accommodation.')
  elif template=='advertise':
@@ -1923,6 +1940,59 @@ def schools():
  results=active_schools(('AND '+' AND '.join(cond)) if cond else '',vals)
  ctx={'schools':results,'filters':fields,'title':'Explore institutions','intro':'Search schools, colleges and universities across Kenya.','counties':COUNTIES}
  out=page('directory',**ctx); return out
+
+@app.get('/find-school')
+def guided_school_finder():
+ # This is a transparent preference-matching tool using published profile data.
+ # It does not use a paid AI API and does not rank institutional quality.
+ fields={key:safe(request.args.get(key),limit) for key,limit in [
+  ('category',30),('county',80),('ownership',40),('level',60),('accommodation',60),
+  ('gender',40),('curriculum',100),('cluster',4),('town',80)
+ ]}
+ if fields['category'] not in ('','school','college','university'):fields['category']=''
+ if fields['county'] not in COUNTIES:fields['county']=''
+ if fields['ownership'] not in ('','Public','Private'):fields['ownership']=''
+ if fields['level'] not in ('','Pre-primary','Primary','Junior','Secondary','University','College / TVET'):fields['level']=''
+ if fields['accommodation'] not in ('','Day','Boarding','Day and boarding'):fields['accommodation']=''
+ if fields['gender'] not in ('','Boys','Girls','Mixed'):fields['gender']=''
+ if fields['cluster'] not in ('','C1','C2','C3','C4'):fields['cluster']=''
+ criteria=[]
+ criterion_defs=[
+  ('category','Institution type','category','exact'),('county','County','county','exact'),
+  ('ownership','Ownership','ownership','exact'),('level','Education level','levels','contains'),
+  ('accommodation','Accommodation','accommodation','contains'),('gender','Gender','gender','contains'),
+  ('curriculum','Curriculum / programme','curriculum','contains'),
+  ('cluster','Senior school cluster','senior_school_cluster','exact'),('town','Town / area','town','contains')
+ ]
+ for key,label,column,mode in criterion_defs:
+  if fields.get(key):criteria.append((key,label,column,mode,fields[key]))
+ results=[]
+ searched=request.args.get('search')=='1'
+ if searched and criteria:
+  candidates=active_schools()
+  for school in candidates:
+   matched=[]; different=[]; unconfirmed=[]
+   for key,label,column,mode,wanted in criteria:
+    actual=str(school.get(column) or '').strip()
+    if not actual:
+     unconfirmed.append(label)
+    elif (actual.casefold()==wanted.casefold()) if mode=='exact' else (wanted.casefold() in actual.casefold()):
+     matched.append(label)
+    else:
+     different.append(label)
+   school['_finder']={'matched':matched,'different':different,'unconfirmed':unconfirmed,'matched_count':len(matched),'criteria_count':len(criteria)}
+   if matched:results.append(school)
+  # Sort by the number of confirmed preference matches; then prefer records
+  # with fewer known differences and more complete information for the query.
+  results.sort(key=lambda row:(-row['_finder']['matched_count'],len(row['_finder']['different']),len(row['_finder']['unconfirmed']),row['name'].casefold()))
+  results=results[:30]
+ with conn() as c:
+  cluster_options=[r[0] for r in c.execute("SELECT DISTINCT senior_school_cluster FROM schools WHERE status='published' AND COALESCE(senior_school_cluster,'')<>'' ORDER BY senior_school_cluster").fetchall()]
+ return page('find-school',filters=fields,criteria=criteria,results=results,searched=searched,countyOptions=COUNTIES,clusterOptions=cluster_options,
+  metaTitle='Guided School Finder Kenya | Match Schools to Your Priorities | Kenya Schools',
+  metaDescription='Find Kenyan schools using your priorities for county, education level, ownership, boarding, gender and curriculum. Compare published institution details transparently.',
+  canonical=current_site()+'/find-school',robots='noindex,follow' if request.args else 'index,follow')
+
 @app.get('/saved-schools')
 def saved_schools_page():
  return page('saved-schools',metaTitle='Saved Schools | Kenya Schools',metaDescription='Return to the schools and institutions you have saved on this device.',robots='noindex,follow')
@@ -4841,7 +4911,7 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
- fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+ fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
  if international_count>=3:fixed.append('/international-schools-in-kenya')
  for category in ('school','college','university'):
   if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
