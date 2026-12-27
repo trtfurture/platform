@@ -1,9 +1,9 @@
-const CACHE_VERSION = 'kenya-schools-pwa-20261227-v23-core13-silent-oval';
+const CACHE_VERSION = 'kenya-schools-pwa-core-1-4-quiet-oval';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/find-school', '/saved-schools', '/css/site.css?v=ks-2026-12-27-core-1-3-silent-oval-performance', '/css/admin-workspace.css?v=ks-2026-12-24-release-16', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-2026-12-26-release-29-guided-finder', '/js/admin-workspace.js?v=ks-2026-12-24-release-16', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-2026-12-26-release-29-guided-finder', '/offline.html', '/llms.txt',
+  '/', '/find-school', '/saved-schools', '/css/site.css?v=ks-core-1-4-quiet-oval', '/css/admin-workspace.css?v=ks-2026-12-24-release-16', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-2026-12-26-release-29-guided-finder', '/js/admin-workspace.js?v=ks-2026-12-24-release-16', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-2026-12-26-release-29-guided-finder', '/offline.html', '/llms.txt',
   '/images/schools-icon-192.png', '/images/schools-icon-512.png',
   '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg',
   '/images/ads/screen01-01.svg', '/images/ads/screen01-02.svg', '/images/ads/screen01-03.svg',
