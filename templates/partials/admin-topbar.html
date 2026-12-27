@@ -4,8 +4,15 @@
     <img class="kenya-flag" src="/images/kenya-flag.svg" alt="Kenya" width="28" height="19">
     <span class="brand-copy"><strong>KENYA SCHOOLS</strong><small>ADMIN WORKSPACE</small></span>
   </a>
+  <nav class="admin-quick-nav" aria-label="Quick admin access">
+    <a class="{{ 'is-active' if activeAdminPage|default('')=='institutions' else '' }}" href="/admin/institutions">Institutions</a>
+    <a class="{{ 'is-active' if request.path=='/admin/directory' else '' }}" href="/admin/directory">Directory</a>
+    <a class="{{ 'is-active' if activeAdminPage|default('')=='inbox' else '' }}" href="/admin/inbox">Inbox <b class="admin-nav-count" data-notification-count hidden>0</b></a>
+    <a class="{{ 'is-active' if request.path=='/admin/ad-studio' else '' }}" href="/admin/ad-studio">Ads</a>
+    <a class="{{ 'is-active' if activeAdminPage|default('')=='reviews' else '' }}" href="/admin/reviews">Reviews</a>
+    <a class="{{ 'is-active' if request.path.startswith('/admin/search-performance') else '' }}" href="/admin/search-performance">Search</a>
+  </nav>
   <div class="admin-actions admin-actions-v13">
-    <a class="admin-topbar-inbox" href="/admin/inbox">Inbox <b class="admin-nav-count" data-notification-count hidden>0</b></a>
     <button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button>
     <a class="admin-public-link" href="/" target="_blank" rel="noopener">View website ↗</a>
     <form action="/admin/logout" method="post"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-outline" type="submit">Sign out</button></form>

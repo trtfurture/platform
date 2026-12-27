@@ -20,6 +20,21 @@
     <div class="hero-note"><span>01</span> DISCOVER WITH CONFIDENCE <small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
   </section>
 
+  <section class="container home-ad-screens home-ad-screens-primary" aria-label="Education advertising">
+    <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Screen 01 premium oval">
+      {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'SCREEN 01', 'Screen 01') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true"></div>{% endif %}
+    </article>
+    {% if sideAds['screen2'] %}
+    <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="wide" aria-label="Screen 02">
+      {{ campaign_queue(sideAds['screen2'], 'SCREEN 02', 'Screen 02') }}
+    </article>
+    {% endif %}
+  </section>
+  <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
+    <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>
+    <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
+  </section>
+
   {% if photo_featured|length or photo_more|length %}
   <section class="container section photo-first-section">
     <div class="section-heading"><div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
@@ -37,32 +52,6 @@
     <div class="global-opportunity-banner-actions"><a class="global-button global-button-dark" href="/opportunities-abroad">Explore study &amp; work abroad <span aria-hidden="true">↗</span></a><small>Profile review target: 24 hours</small></div>
   </section>
 
-  <section class="container home-ad-screens" aria-label="Three sponsored education advertising screens">
-    {% for placement,label,number,tier in [('screen1','School spotlight','01','VVIP'),('screen2','Campus spotlight','02','VIP')] %}
-    <article class="home-ad-screen home-ad-screen-{{ placement }}" data-ad-tier="{{ tier|lower }}">
-      <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">{{ number }}</span><div><span class="eyebrow">{{ tier }} SPONSORED EDUCATION</span><h2>{{ label }}</h2></div></div><span class="home-ad-screen-tag">SCREEN {{ number }}</span></div>
-      {% if sideAds[placement] %}
-      {{ campaign_queue(sideAds[placement], tier, label) }}
-      {% elif placement == 'screen1' %}
-      <div class="home-ad-demo home-ad-screen-empty">
-        <a class="home-ad-demo-visual" href="/schools?q=Alliance%20High%20School" aria-label="View Alliance High School search results">
-          <img class="home-ad-demo-main" src="https://upload.wikimedia.org/wikipedia/commons/8/8f/New_Complex_at_Alliance_High_School.jpg" alt="A house block at Alliance High School" loading="lazy">
-          <img class="home-ad-demo-inset" src="https://upload.wikimedia.org/wikipedia/commons/8/8a/Alliance_High_School_Chapel.jpg" alt="The chapel at Alliance High School" loading="lazy">
-          <span class="home-ad-demo-stamp">VVIP · SAMPLE CREATIVE</span>
-        </a>
-        <div class="home-ad-screen-copy home-ad-demo-copy"><span class="home-ad-label">ILLUSTRATIVE SCHOOL CAMPAIGN</span><h3>Alliance High School</h3><p>A campus with history. A future full of possibility.</p><a class="home-ad-cta" href="/schools?q=Alliance%20High%20School">Preview school search <span aria-hidden="true">↗</span></a><small class="home-ad-demo-disclaimer">Design example only. Not an official or paid Alliance High School campaign.</small></div>
-      </div>
-      <div class="home-ad-demo-credits"><span>Photographs:</span> <a href="https://commons.wikimedia.org/wiki/File:New_Complex_at_Alliance_High_School.jpg" target="_blank" rel="noopener">Hansie453</a> and <a href="https://commons.wikimedia.org/wiki/File:Alliance_High_School_Chapel.jpg" target="_blank" rel="noopener">NevilleOmangi</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></div>
-      {% else %}
-      <div class="home-ad-screen-empty home-ad-open-space"><div class="home-ad-screen-placeholder"><span>YOUR SCHOOL · YOUR STORY</span><strong>02</strong></div><div class="home-ad-screen-copy"><span class="home-ad-label">VIP ADVERTISING SPACE</span><h3>Put your school in the spotlight.</h3><a class="home-ad-cta" href="/advertise#packages">Book Screen 02 <span aria-hidden="true">↗</span></a></div></div>
-      {% endif %}
-    </article>
-    {% endfor %}
-  </section>
-  <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
-    <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>
-    <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
-  </section>
 
   {% if manual_featured|length %}<section class="container section manual-featured-section"><div class="section-heading"><div><div class="eyebrow">FEATURED INSTITUTIONS</div><h2>Schools selected for you to discover.</h2><p>A curated selection of institutions across the directory.</p></div><a href="/schools" class="text-link">Explore all schools</a></div><div class="school-grid">{% for school in manual_featured %}{% include 'partials/school-card.html' %}{% endfor %}</div></section>{% endif %}
 
@@ -117,13 +106,19 @@
     <div class="portal-panel"><div class="eyebrow">YOUR DIGITAL FRONT DOOR</div><h2>Give your institution<br>a website of its own.</h2><p>Get a modern school website with a simple dashboard to manage news, admissions and campus information.</p><a class="button button-outline" href="/school-portal">Explore school portals</a><div class="portal-art"><div class="portal-window"><div class="portal-lines"></div><div class="portal-blocks"></div></div></div></div>
   </section>
 
-  <section class="container section home-ad-screen home-ad-screen-screen3" data-ad-tier="regular" aria-label="Screen 03 regular school advertising">
-    <div class="home-ad-screen-heading"><div><span class="home-ad-screen-number">03</span><div><span class="eyebrow">STANDARD · REGULAR ADVERTISING</span><h2>School noticeboard</h2></div></div><span class="home-ad-screen-tag">SCREEN 03</span></div>
+  {% if sideAds['screen3'] or sideAds['screen4'] %}
+  <section class="container home-ad-screens home-ad-screens-secondary" aria-label="Additional education advertising">
     {% if sideAds['screen3'] %}
-    {{ campaign_queue(sideAds['screen3'], 'REGULAR', 'School noticeboard') }}
-    {% else %}
-    <div class="home-ad-screen-empty home-ad-open-space home-ad-open-space-wide"><div class="home-ad-screen-placeholder"><span>YOUR SCHOOL · YOUR MESSAGE</span><strong>03</strong></div><div class="home-ad-screen-copy"><span class="home-ad-label">REGULAR ADVERTISING SPACE</span><h3>Reach families with your school's next announcement.</h3><a class="home-ad-cta" href="/advertise#packages">Ask about regular advertising <span aria-hidden="true">↗</span></a></div></div>
+    <article class="home-ad-screen home-ad-screen-screen3" data-ad-tier="wide" aria-label="Screen 03">
+      {{ campaign_queue(sideAds['screen3'], 'SCREEN 03', 'Screen 03') }}
+    </article>
+    {% endif %}
+    {% if sideAds['screen4'] %}
+    <article class="home-ad-screen home-ad-screen-screen4" data-ad-tier="wide" aria-label="Screen 04">
+      {{ campaign_queue(sideAds['screen4'], 'SCREEN 04', 'Screen 04') }}
+    </article>
     {% endif %}
   </section>
+  {% endif %}
 </main>
 {% include 'partials/footer.html' %}

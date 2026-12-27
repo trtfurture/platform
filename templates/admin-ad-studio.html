@@ -4,13 +4,14 @@
   <header class="ad-studio-topbar">
     <a class="ad-studio-brand" href="/admin"><img src="/images/kenya-schools-profile.jpg" alt="Kenya Schools"><span><strong>KENYA SCHOOLS</strong><small>AD STUDIO</small></span></a>
     <div class="ad-studio-heading"><strong>Creative workspace</strong><small>Design, preview and publish without leaving the canvas.</small></div>
-    <div class="ad-studio-top-actions"><button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button><a class="ad-studio-top-link" href="/admin/inbox">Inbox <span data-notification-count hidden>0</span></a><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
+    <nav class="ad-studio-quick-nav" aria-label="Admin quick access"><a href="/admin">Dashboard</a><a href="/admin/institutions">Institutions</a><a href="/admin/directory">Directory</a><a href="/admin/inbox">Inbox <span data-notification-count hidden>0</span></a><a href="/admin/reviews">Reviews</a><a href="/admin/search-performance">Search</a></nav>
+    <div class="ad-studio-top-actions"><button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
   </header>
   <nav class="ad-studio-tierbar" aria-label="Advertising screen">
-    <button type="button" class="ad-tier-tab is-active" data-tier-tab="screen1"><span>01</span><strong>SCREEN 01</strong><small>First placement</small></button>
-    <button type="button" class="ad-tier-tab" data-tier-tab="screen2"><span>02</span><strong>SCREEN 02</strong><small>Second placement</small></button>
-    <button type="button" class="ad-tier-tab" data-tier-tab="screen3"><span>03</span><strong>SCREEN 03</strong><small>Third placement</small></button>
-    <button type="button" class="ad-tier-tab" data-tier-tab="screen4"><span>04</span><strong>SCREEN 04</strong><small>Fourth placement</small></button>
+    <button type="button" class="ad-tier-tab is-active" data-tier-tab="screen1"><span>01</span><strong>SCREEN 01</strong><small>Premium oval</small></button>
+    <button type="button" class="ad-tier-tab" data-tier-tab="screen2"><span>02</span><strong>SCREEN 02</strong><small>Wide screen</small></button>
+    <button type="button" class="ad-tier-tab" data-tier-tab="screen3"><span>03</span><strong>SCREEN 03</strong><small>Wide screen</small></button>
+    <button type="button" class="ad-tier-tab" data-tier-tab="screen4"><span>04</span><strong>SCREEN 04</strong><small>Wide screen</small></button>
     <div class="ad-studio-tier-note">Each screen has its own independent playlist. Switching tabs only changes the screen you are editing.</div>
   </nav>
 
@@ -44,22 +45,19 @@
     </aside>
 
     <section class="ad-studio-canvas-panel">
-      <div class="ad-studio-canvas-toolbar"><div><strong data-active-campaign-title>New screen campaign</strong><small data-active-scene-label>Scene 01 · 16:9 screen preview</small></div><div class="canvas-toolbar-actions"><button type="button" data-open-campaign-settings>Campaign</button><button type="button" data-canvas-fit>Fit</button><button type="button" data-canvas-fullscreen>⛶ Fullscreen</button></div></div>
+      <div class="ad-studio-canvas-toolbar"><div><strong data-active-campaign-title>New screen campaign</strong><small data-active-scene-label>Scene 01 · Premium oval preview</small></div><div class="canvas-toolbar-actions"><button type="button" data-open-campaign-settings>Campaign</button><button type="button" data-clear-selected>Clear selected</button><button type="button" data-canvas-fit>Fit</button><button type="button" data-canvas-fullscreen>⛶ Fullscreen</button></div></div>
       <div class="ad-studio-stage-wrap">
-        <div class="ad-studio-stage ad-stage-layout-overlay" data-studio-stage aria-label="Advert canvas. Drag heading, subheading and QR code to position them.">
+        <div class="ad-studio-stage ad-stage-layout-overlay" data-studio-stage tabindex="0" aria-label="Advert canvas. Select an object and press Backspace to clear it.">
           <div class="ad-stage-background" data-stage-background></div>
           <img class="ad-stage-media" data-stage-layer="media" data-stage-image alt="Selected advert image" hidden>
           <video class="ad-stage-media" data-stage-layer="media" data-stage-video muted playsinline controls hidden></video>
-          <div class="ad-stage-empty" data-stage-empty><span>KENYA SCHOOLS</span><strong>Your advert starts here</strong><small>Upload an image or video from the left panel.</small></div>
-          <span class="ad-stage-kicker" data-stage-kicker>KENYA SCHOOLS · SCHOOL SPOTLIGHT</span>
-          <h2 class="ad-stage-title" data-stage-title data-stage-layer="title" draggable="false">Your headline goes here</h2>
-          <p class="ad-stage-subtitle" data-stage-subtitle data-stage-layer="subtitle">Write a short supporting message to bring your advert to life.</p>
-          <span class="ad-stage-cta" data-stage-cta>Discover this school ↗</span>
+          <h2 class="ad-stage-title" data-stage-title data-stage-layer="title" draggable="false" hidden></h2>
+          <p class="ad-stage-subtitle" data-stage-subtitle data-stage-layer="subtitle" hidden></p>
+          <span class="ad-stage-cta" data-stage-cta data-stage-clearable="cta" hidden></span>
           <div class="ad-stage-qr" data-stage-qr data-stage-layer="qr" hidden><span>QR</span></div>
-          <div class="ad-stage-drag-tip">DRAG TEXT TO POSITION</div>
         </div>
       </div>
-      <div class="ad-studio-canvas-help"><span><i></i> Selected objects can be dragged directly on the canvas</span><span>Preview is a 16:9 approximation of the public screen</span></div>
+      <div class="ad-studio-canvas-help"><span><i></i> Selected objects can be dragged directly on the canvas</span><span>Preview uses the proportions of the selected public screen</span></div>
       <div class="ad-studio-timeline">
         <div class="studio-timeline-head"><div><strong>SCENE TIMELINE</strong><small>Drag to reorder · Select a scene to edit</small></div><div class="studio-timeline-actions"><button type="button" class="studio-remove-scene" data-remove-scene>Remove selected</button><button type="button" data-add-scene>＋ Add scene</button></div></div>
         <div class="studio-scene-track" data-studio-timeline></div>
@@ -82,7 +80,7 @@
           <div class="studio-group-heading">Text content & placement</div>
           <label>Heading<input type="text" data-prop="title" maxlength="120" placeholder="Your headline"></label>
           <label>Subheading<textarea data-prop="subtitle" rows="2" maxlength="180" placeholder="Supporting message"></textarea></label>
-          <label>Call-to-action label<input type="text" data-prop="cta" maxlength="60"></label>
+          <label>Call-to-action label<input type="text" data-prop="cta" maxlength="60" placeholder="Optional · leave blank for none"></label>
           <div class="studio-two-col"><label>Heading size <output data-output-title-size>38px</output><input type="range" min="18" max="100" value="38" data-prop="title_size"></label><label>Subheading size <output data-output-subtitle-size>18px</output><input type="range" min="10" max="60" value="18" data-prop="subtitle_size"></label></div>
           <div class="studio-two-col"><label>Heading colour<input type="color" value="#ffffff" data-prop="color"></label><label>Font family<select data-prop="font"><option value="modern">Modern sans</option><option value="editorial">Editorial</option><option value="rounded">Rounded</option><option value="condensed">Condensed bold</option><option value="classic">Classic serif</option></select></label></div>
           <label>Text alignment<select data-prop="alignment"><option value="left">Left aligned</option><option value="center">Centred</option><option value="right">Right aligned</option></select></label>
@@ -119,6 +117,7 @@
           <button type="button" class="studio-layer-choice" data-select-layer="media">▧ Background media <span>Image / video</span></button>
           <button type="button" class="studio-layer-choice" data-select-layer="title">↕ Heading <span>Text</span></button>
           <button type="button" class="studio-layer-choice" data-select-layer="subtitle">↕ Subheading <span>Text</span></button>
+          <button type="button" class="studio-layer-choice" data-select-layer="cta">↗ Call to action <span>Optional text</span></button>
           <button type="button" class="studio-layer-choice" data-select-layer="qr">▦ QR code <span>Image</span></button>
           <p class="studio-hint">Select a layer, then drag it directly in the canvas. Scene ordering is controlled in the timeline.</p>
         </section>
@@ -135,18 +134,18 @@
       <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="{{ ad.id }}">
       <input type="hidden" name="title" value="{{ ad.title }}"><input type="hidden" name="subtitle" value="{{ ad.subtitle }}"><input type="hidden" name="target_url" value="{{ ad.target_url }}"><input type="hidden" name="placement" value="{{ ad.placement or 'screen1' }}"><input type="hidden" name="sort_order" value="{{ ad.sort_order or 0 }}"><input type="hidden" name="active" value="{{ '1' if ad.active else '0' }}"><input type="hidden" name="starts_at" value="{{ adDatetime(ad.starts_at) }}"><input type="hidden" name="ends_at" value="{{ adDatetime(ad.ends_at) }}">
       <div class="ad-scene-list" data-ad-scene-list>{% for scene in ad.scenes %}{{ scene_card(scene) }}{% endfor %}</div>
-      <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</template>
+      <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}) }}</template>
     </form>
     {% endfor %}
     {% for tier in ['screen1','screen2','screen3','screen4'] %}
     <form class="ad-studio-model-form" data-model-form data-tier="{{ tier }}" data-model-id="new-{{ tier }}" data-new-model method="post" action="/admin/ads/save" enctype="multipart/form-data">
       <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="0"><input type="hidden" name="title" value=""><input type="hidden" name="subtitle" value=""><input type="hidden" name="target_url" value=""><input type="hidden" name="placement" value="{{ tier }}"><input type="hidden" name="sort_order" value="0"><input type="hidden" name="active" value="1"><input type="hidden" name="starts_at" value=""><input type="hidden" name="ends_at" value="">
-      <div class="ad-scene-list" data-ad-scene-list>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</div>
-      <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}) }}</template>
+      <div class="ad-scene-list" data-ad-scene-list>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}) }}</div>
+      <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}) }}</template>
     </form>
     {% endfor %}
   </div>
   <div class="ad-studio-toast" data-studio-toast role="status" aria-live="polite"></div><div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-16" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-24-release-14" defer></script>
+<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-16" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-27-release-36-site-admin-ads-polish" defer></script>
 </body></html>

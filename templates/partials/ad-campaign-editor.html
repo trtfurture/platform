@@ -9,9 +9,10 @@
     </div>
   </div>
   <input type="hidden" name="scene_id[]" value="{{ scene.id|default(0) }}">
+  <input type="hidden" name="scene_clear_media[]" value="0" data-scene-clear-media>
   <div class="ad-scene-fields">
-    <label>School / scene headline<input name="scene_title[]" maxlength="120" value="{{ scene.title|default('') }}" placeholder="Alliance High School"></label>
-    <label>On-screen message<input name="scene_subtitle[]" maxlength="180" value="{{ scene.subtitle|default('') }}" placeholder="Admissions open · Discover our campus"></label>
+    <label>School / scene headline<input name="scene_title[]" maxlength="120" value="{{ scene.title|default('') }}" placeholder="Optional headline — add your own"></label>
+    <label>On-screen message<input name="scene_subtitle[]" maxlength="180" value="{{ scene.subtitle|default('') }}" placeholder="Optional message — add your own"></label>
     <label class="ad-scene-destination">Scene destination (optional)<input type="url" name="scene_target_url[]" value="{{ scene.target_url|default('') }}" placeholder="Blank uses the campaign destination"></label>
   </div>
   <div class="ad-scene-fields ad-scene-fields-bottom">
@@ -42,7 +43,7 @@
     <input type="hidden" name="scene_media_x[]" value="{{ scene.media_x|default(50) }}">
     <input type="hidden" name="scene_media_y[]" value="{{ scene.media_y|default(50) }}">
     <input type="hidden" name="scene_alignment[]" value="{{ scene.text_alignment|default('left') }}">
-    <input type="hidden" name="scene_cta[]" value="{{ scene.cta_text|default('Discover this school') }}">
+    <input type="hidden" name="scene_cta[]" value="{{ '' if scene.cta_text|default('') == 'Discover this school' else scene.cta_text|default('') }}">
   </div>
   <div class="ad-scene-current-media" data-scene-current-media data-existing-image="{{ scene.image_path|default('') }}" data-existing-video="{{ scene.video_path|default('') }}">
     {% if scene.video_path %}<video src="{{ scene.video_path }}" muted controls preload="metadata"></video>{% elif scene.image_path %}<img src="{{ scene.image_path }}" alt="Current scene artwork">{% else %}<span>New scene · upload an image or video</span>{% endif %}
@@ -58,7 +59,7 @@
   <template data-ad-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':''}) }}</template>
   <div class="ad-tv-preview" data-ad-tv-preview hidden>
     <div class="ad-tv-preview-top"><strong>CAMPAIGN PREVIEW</strong><span data-preview-counter>Ready</span></div>
-    <div class="ad-tv-preview-stage" data-preview-stage><div class="ad-tv-preview-placeholder">Your finished school campaign will play here.</div></div>
+    <div class="ad-tv-preview-stage" data-preview-stage><div class="ad-tv-preview-placeholder" aria-hidden="true"></div></div>
     <div class="ad-tv-preview-controls"><button class="mini-button" type="button" data-preview-stop>Stop preview</button><span data-preview-status>Preview is private to this editor.</span></div>
   </div>
 </div>

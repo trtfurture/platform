@@ -268,8 +268,9 @@
       const currentVideo = mediaBox?.dataset?.existingVideo || '';
       const currentImage = mediaBox?.dataset?.existingImage || '';
       return {
-        title: value('input[name="scene_title[]"]') || form.querySelector('[name="title"]')?.value || 'School spotlight',
-        subtitle: value('input[name="scene_subtitle[]"]') || form.querySelector('[name="subtitle"]')?.value || '',
+        title: value('input[name="scene_title[]"]'),
+        subtitle: value('input[name="scene_subtitle[]"]'),
+        cta: value('input[name="scene_cta[]"]'),
         duration: Math.max(3, Math.min(60, Number(value('input[name="scene_duration[]"]') || 8))),
         transition: value('select[name="scene_transition[]"]') || 'fade',
         font: value('select[name="scene_font[]"]') || 'modern',
@@ -302,15 +303,17 @@
           media = document.createElement('img'); media.src = data.src; media.alt = data.title;
         }
         mediaWrap.append(media);
-      } else {
-        const placeholder = document.createElement('div'); placeholder.className = 'ad-preview-live-placeholder'; placeholder.textContent = 'Upload artwork or video for this scene'; mediaWrap.append(placeholder);
       }
-      const copy = document.createElement('div'); copy.className = `ad-preview-live-copy ad-font-${data.font} ad-layout-${data.layout} ad-text-${data.position} ad-motion-${data.animation}`;
-      copy.style.setProperty('--ad-copy-color', data.color);
-      const heading = document.createElement('strong'); heading.textContent = data.title;
-      const message = document.createElement('span'); message.textContent = data.subtitle;
-      const cta = document.createElement('em'); cta.textContent = 'Discover this school ↗';
-      copy.append(heading, message, cta); frame.append(mediaWrap, copy); stage.append(frame);
+      frame.append(mediaWrap);
+      if (data.title || data.subtitle || data.cta) {
+        const copy = document.createElement('div'); copy.className = `ad-preview-live-copy ad-font-${data.font} ad-layout-${data.layout} ad-text-${data.position} ad-motion-${data.animation}`;
+        copy.style.setProperty('--ad-copy-color', data.color);
+        if (data.title) { const heading = document.createElement('strong'); heading.textContent = data.title; copy.append(heading); }
+        if (data.subtitle) { const message = document.createElement('span'); message.textContent = data.subtitle; copy.append(message); }
+        if (data.cta) { const cta = document.createElement('em'); cta.textContent = data.cta; copy.append(cta); }
+        frame.append(copy);
+      }
+      stage.append(frame);
       const next = () => {
         if (!previewRunning) return;
         previewIndex += 1;

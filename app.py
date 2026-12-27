@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-27-release-34-five-outcome-leadership-scorecard'
+APP_RELEASE='ks-2026-12-27-release-36-sitemap-admin-ads-polish'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -985,24 +985,17 @@ def migrate_schema(c):
  for col,definition in [('font_family',"TEXT NOT NULL DEFAULT 'modern'"),('text_animation',"TEXT NOT NULL DEFAULT 'fade-up'"),('layout_style',"TEXT NOT NULL DEFAULT 'cinematic'"),('text_position',"TEXT NOT NULL DEFAULT 'left'"),('text_color',"TEXT NOT NULL DEFAULT '#ffffff'"),('title_size','INTEGER NOT NULL DEFAULT 38'),('subtitle_size','INTEGER NOT NULL DEFAULT 18'),('background_color',"TEXT NOT NULL DEFAULT '#10283f'"),('text_delay','INTEGER NOT NULL DEFAULT 0'),('title_x','INTEGER NOT NULL DEFAULT 8'),('title_y','INTEGER NOT NULL DEFAULT 38'),('subtitle_x','INTEGER NOT NULL DEFAULT 8'),('subtitle_y','INTEGER NOT NULL DEFAULT 57'),('qr_url',"TEXT NOT NULL DEFAULT ''"),('qr_x','INTEGER NOT NULL DEFAULT 88'),('qr_y','INTEGER NOT NULL DEFAULT 82'),('media_fit',"TEXT NOT NULL DEFAULT 'cover'"),('media_x','INTEGER NOT NULL DEFAULT 50'),('media_y','INTEGER NOT NULL DEFAULT 50'),('text_alignment',"TEXT NOT NULL DEFAULT 'left'"),('cta_text',"TEXT NOT NULL DEFAULT 'Discover this school'")]:
   cols=[r['name'] for r in c.execute('PRAGMA table_info(site_ad_scenes)')]
   if col not in cols: c.execute(f'ALTER TABLE site_ad_scenes ADD COLUMN {col} {definition}')
- # First-party house campaigns: fill only empty screen slots; never replace an existing advertiser.
- house_campaigns = [
-  ('Kenya Schools · Screen 01 campaign','Give your institution a featured place on Kenya Schools.','screen1','left',0,[('Your school deserves the spotlight','Show families what makes your institution distinctive.','/images/ads/screen01-01.svg',7,'fade'),('Show families what makes you exceptional','Build a richer story with images, video and multiple scenes.','/images/ads/screen01-02.svg',12,'slide'),('Own the first impression','Ask about advertising on Screen 01.','/images/ads/screen01-03.svg',9,'fade')]),
-  ('Kenya Schools · Screen 02 campaign','Help more families discover your institution.','screen2','right',0,[('Be easier to discover','Put your school in front of families exploring their options.','/images/ads/screen02-01.svg',6,'slide'),('Make your profile work harder','Bring your campus, programmes and story together.','/images/ads/screen02-02.svg',10,'fade'),('Take your place in the spotlight','Explore advertising on Screen 02.','/images/ads/screen02-03.svg',8,'cut')]),
-  ('Kenya Schools · Screen 03','A dedicated space for school admissions and updates.','screen3','right',0,[('Admissions are open','Show families the next step in your school journey.','/images/ads/screen03-01.svg',5,'fade'),('Discover a school worth knowing','Real campus stories, useful information and school life.','/images/ads/screen03-02.svg',9,'slide'),('Bring your school into view','Reach families exploring education options.','/images/ads/screen03-03.svg',13,'fade')]),
-  ('Kenya Schools · Screen 04','A second independent advertising space.','screen4','right',1,[('Your next chapter starts here','Share an intake, open day or school announcement.','/images/ads/screen03-02.svg',7,'slide'),('A closer look at campus life','Let families discover what makes your institution distinctive.','/images/ads/screen03-03.svg',10,'fade'),('Advertise with Kenya Schools','Put your institution in front of active education seekers.','/images/ads/screen03-01.svg',6,'cut')])]
- c.execute("UPDATE site_ads SET title='Kenya Schools · Screen 01 campaign',subtitle='Give your institution a featured place on Kenya Schools.' WHERE title='Kenya Schools · VVIP spotlight' AND placement='screen1'")
- c.execute("UPDATE site_ads SET title='Kenya Schools · Screen 02 campaign',subtitle='Help more families discover your institution.' WHERE title='Kenya Schools · VIP discovery' AND placement='screen2'")
- # Vary scene lengths on first-party house campaigns only. Advertiser timing is never changed.
- c.execute("UPDATE site_ad_scenes SET duration_seconds=(SELECT CASE site_ads.placement WHEN 'screen1' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 7 WHEN 1 THEN 12 ELSE 9 END WHEN 'screen2' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 6 WHEN 1 THEN 10 ELSE 8 END WHEN 'screen3' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 5 WHEN 1 THEN 9 ELSE 13 END WHEN 'screen4' THEN CASE site_ad_scenes.sort_order WHEN 0 THEN 7 WHEN 1 THEN 10 ELSE 6 END END FROM site_ads WHERE site_ads.id=site_ad_scenes.ad_id) WHERE ad_id IN (SELECT id FROM site_ads WHERE title LIKE 'Kenya Schools · Screen%')")
- for title,subtitle,placement,slot,order,scenes in house_campaigns:
-  exists=c.execute("SELECT id FROM site_ads WHERE COALESCE(NULLIF(placement,''),CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END)=? LIMIT 1",(placement,)).fetchone()
-  if exists: continue
-  first=scenes[0]
-  cur=c.execute("INSERT INTO site_ads(title,subtitle,image_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'','',?,?)",(title,subtitle,first[2],'https://kenyanschools.co.ke/advertise#packages',slot,placement,order,migration_timestamp,migration_timestamp))
-  ad_id=cur.lastrowid
-  for idx,(scene_title,scene_subtitle,image_path,duration,transition) in enumerate(scenes):
-   c.execute("INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(ad_id,scene_title,scene_subtitle,image_path,'','https://kenyanschools.co.ke/advertise#packages',duration,idx,transition,migration_timestamp,migration_timestamp))
+ # Retire legacy first-party demo campaigns from public rotation. Keep every
+ # campaign row and uploaded asset for audit/history; never delete advertiser data.
+ # Only known Kenya Schools sample titles that still point to the advertising page
+ # are paused. Real advertiser campaigns and their media remain untouched.
+ c.execute("""UPDATE site_ads SET active=0, updated_at=?
+  WHERE COALESCE(active,1)<>0
+    AND lower(COALESCE(target_url,'')) LIKE '%kenyanschools.co.ke/advertise%'
+    AND (title LIKE 'Kenya Schools · Screen %'
+      OR title IN ('Kenya Schools · VVIP spotlight','Kenya Schools · VIP discovery'))""",(migration_timestamp,))
+ # Vacant screens intentionally remain blank until an administrator publishes a
+ # real campaign. Do not insert sample creatives into empty placements.
  c.execute("CREATE INDEX IF NOT EXISTS idx_school_manual_featured ON schools(manual_featured_rank,status)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_portal_tracking ON portal_enquiries(tracking_code)")
  c.execute("""UPDATE payment_records
@@ -5108,10 +5101,11 @@ def admin_ad_save():
  scene_alignments=request.form.getlist('scene_alignment[]')
  scene_ctas=request.form.getlist('scene_cta[]')
  scene_files=request.files.getlist('scene_media[]')
+ scene_clear_media=request.form.getlist('scene_clear_media[]')
  # Accept the earlier single-media form during a rolling deployment.
  legacy_upload=request.files.get('media') or request.files.get('image')
  if not scene_ids:
-  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_title_sizes=['38']; scene_subtitle_sizes=['18']; scene_backgrounds=['#10283f']; scene_delays=['0']; scene_title_x=['8']; scene_title_y=['38']; scene_subtitle_x=['8']; scene_subtitle_y=['57']; scene_qr_urls=['']; scene_qr_x=['88']; scene_qr_y=['82']; scene_fits=['cover']; scene_media_x=['50']; scene_media_y=['50']; scene_alignments=['left']; scene_ctas=['Discover this school']; scene_files=[legacy_upload]
+  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_title_sizes=['38']; scene_subtitle_sizes=['18']; scene_backgrounds=['#10283f']; scene_delays=['0']; scene_title_x=['8']; scene_title_y=['38']; scene_subtitle_x=['8']; scene_subtitle_y=['57']; scene_qr_urls=['']; scene_qr_x=['88']; scene_qr_y=['82']; scene_fits=['cover']; scene_media_x=['50']; scene_media_y=['50']; scene_alignments=['left']; scene_ctas=['']; scene_clear_media=['0']; scene_files=[legacy_upload]
  if not (1 <= len(scene_ids) <= 20):
   return error_page('Campaign scene limit','A campaign must contain between 1 and 20 scenes.')
  scene_payload=[]
@@ -5133,6 +5127,8 @@ def admin_ad_save():
    fallback=old if old and scene_id==0 and idx==0 and not old_scenes else {}
    image_path=previous.get('image_path','') or fallback.get('image_path','')
    video_path=previous.get('video_path','') or fallback.get('video_path','')
+   if idx < len(scene_clear_media) and scene_clear_media[idx] == '1':
+    image_path=''; video_path=''
    uploaded=scene_files[idx]
    if uploaded and uploaded.filename:
     ext=Path(secure_filename(uploaded.filename)).suffix.lower()
@@ -5146,7 +5142,7 @@ def admin_ad_save():
      filename=f'ad-scene-{secrets.token_hex(8)}{ext}'; uploaded.save(UPLOAD/filename); video_path='/uploads/'+filename; image_path=''; saved_files.append(filename)
     else:
      return error_page('Unsupported scene media','Each scene accepts JPG, PNG or WebP up to 8MB, or MP4 / WebM video up to 30MB. The total request limit is 120MB.')
-   scene_title=safe(scene_titles[idx] if idx<len(scene_titles) else '',120) or title
+   scene_title=safe(scene_titles[idx] if idx<len(scene_titles) else '',120)
    scene_subtitle=safe(scene_subtitles[idx] if idx<len(scene_subtitles) else '',180)
    raw_scene_target=safe(scene_targets[idx] if idx<len(scene_targets) else '',500)
    scene_target=safe_url(raw_scene_target) if raw_scene_target else ''
@@ -5184,9 +5180,9 @@ def admin_ad_save():
    if raw_qr and not qr_url:return error_page('Invalid QR destination','Use a complete https:// URL for the QR code, or leave it blank.')
    media_fit=(scene_fits[idx] if idx<len(scene_fits) else 'cover')
    if media_fit not in ('cover','contain'):media_fit='cover'
-   cta_text=safe(scene_ctas[idx] if idx<len(scene_ctas) else 'Discover this school',60) or 'Discover this school'
-   if not image_path and not video_path:
-    return error_page('Scene artwork required',f'Add an image or video to scene {idx+1}. Each scene needs its own visual.')
+   cta_text=safe(scene_ctas[idx] if idx<len(scene_ctas) else '',60)
+   if not image_path and not video_path and not any((scene_title,scene_subtitle,cta_text,qr_url)):
+    return error_page('Scene is empty',f'Add an image, video, text or QR code to scene {idx+1} before saving.')
    scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition,'font_family':font_family,'text_animation':text_animation,'layout_style':layout_style,'text_position':text_position,'text_color':text_color,'title_size':title_size,'subtitle_size':subtitle_size,'background_color':background_color,'text_delay':text_delay,'title_x':title_x,'title_y':title_y,'subtitle_x':subtitle_x,'subtitle_y':subtitle_y,'qr_url':qr_url,'qr_x':qr_x,'qr_y':qr_y,'media_fit':media_fit,'media_x':media_x,'media_y':media_y,'text_alignment':text_alignment,'cta_text':cta_text})
   if ad_id:
    before=dict(old)
@@ -5391,7 +5387,7 @@ def admin_dashboard(section='overview'):
   for reply in c.execute('SELECT * FROM message_thread_replies ORDER BY id DESC LIMIT 1000').fetchall():
    key=f"{reply['message_type']}:{reply['message_id']}"
    message_thread_replies.setdefault(key,[]).append(dict(reply))
-  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,sort_order,id DESC").fetchall()]
+  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a WHERE NOT (lower(COALESCE(a.target_url,'')) LIKE '%kenyanschools.co.ke/advertise%' AND (a.title LIKE 'Kenya Schools · Screen %' OR a.title IN ('Kenya Schools · VVIP spotlight','Kenya Schools · VIP discovery'))) ORDER BY CASE COALESCE(NULLIF(a.placement,''),a.slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,a.sort_order,a.id DESC").fetchall()]
   for ad in site_ads:
    ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
    if not ad['scenes']:
@@ -5537,11 +5533,11 @@ def admin_ad_studio():
  r=admin_required()
  if r:return r
  with conn() as c:
-  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a ORDER BY CASE COALESCE(NULLIF(placement,''),slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,sort_order,id DESC").fetchall()]
+  site_ads=[dict(x) for x in c.execute("SELECT a.*, (SELECT COUNT(*) FROM site_ad_clicks sc WHERE sc.ad_id=a.id) AS clicks, (SELECT COUNT(*) FROM site_ad_impressions si WHERE si.ad_id=a.id) AS impressions, (SELECT COUNT(*) FROM site_ad_versions sv WHERE sv.ad_id=a.id) AS edit_count FROM site_ads a WHERE NOT (lower(COALESCE(a.target_url,'')) LIKE '%kenyanschools.co.ke/advertise%' AND (a.title LIKE 'Kenya Schools · Screen %' OR a.title IN ('Kenya Schools · VVIP spotlight','Kenya Schools · VIP discovery'))) ORDER BY CASE COALESCE(NULLIF(a.placement,''),a.slot) WHEN 'screen1' THEN 1 WHEN 'left' THEN 1 WHEN 'screen2' THEN 2 WHEN 'right' THEN 2 WHEN 'screen3' THEN 3 WHEN 'screen4' THEN 4 ELSE 5 END,a.sort_order,a.id DESC").fetchall()]
   for ad in site_ads:
    ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
    if not ad['scenes']:
-    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'fade-up','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':'Discover this school'}]
+    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'fade-up','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}]
  ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Ad Studio | Kenya Schools',metaDescription='Create and manage Kenya Schools advertising campaigns.',siteAds=site_ads,adDatetime=ad_datetime_input,isAdStudio=True,startingTier=request.args.get('tier') if request.args.get('tier') in ('screen1','screen2','screen3','screen4') else 'screen1',startingAd=request.args.get('ad_id',''))
  return render_template('admin-ad-studio.html',**ctx)
 
@@ -6009,6 +6005,7 @@ def referral_partner_status(rid):
 @app.post('/admin/errors/clear')
 def clear_errors():return admin_action('DELETE FROM admin_errors',(),'admin_error_log_cleared','admin',None)
 @app.get('/sitemap.xml')
+@app.get('/site.xml')
 def sitemap():
  # Fetch all data before leaving the SQLite connection context. The old handler
  # continued querying the cursor afterwards, causing 'Cannot operate on a closed database'.
@@ -6028,35 +6025,35 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
- fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
- if international_count>=3:fixed.append('/international-schools-in-kenya')
- for category in ('school','college','university'):
-  if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
- if category_counts.get('school',0)>=3:fixed.append('/schools-in-kenya')
- fixed += [f'/schools-in-{slugify(x)}' for x in counties]
- fixed += [f'/shule-za-{slugify(x)}' for x in counties]
- fixed += county_kind_pages + fixed_national_kind_pages
- for county in counties:
-  for category_name,category_value in (('colleges','college'),('universities','university')):
-   count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(category_value,county,t)).fetchone()[0]
-   if count>=3:fixed.append('/'+category_name+'-in-'+slugify(county))
- # Constituency and town pages are only created in the sitemap when several
- # real published school profiles support the locality landing page.
- for col,url_prefix in (('constituency','/schools-in-constituency/'),('town','/schools-in-town/')):
-  localities=c.execute(f"SELECT county,{col} AS locality,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE({col},'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,{col} HAVING COUNT(*)>=3",(t,)).fetchall()
-  for locality in localities:fixed.append(url_prefix+slugify(locality['county'])+'/'+slugify(locality['locality']))
- subcounty_pages=c.execute("SELECT county,sub_county,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE(sub_county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,sub_county HAVING COUNT(*)>=3",(t,)).fetchall()
- for locality in subcounty_pages:fixed.append('/schools-in-sub-county/'+slugify(locality['county'])+'/'+slugify(locality['sub_county']))
- # Grade 10 and C1-C4 pages are published only when source-backed records exist.
- grade_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%') AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(t,)).fetchone()[0]
- if grade_count<3:
-  fixed=[x for x in fixed if x not in ('/senior-schools-in-kenya','/grade-10-schools-in-kenya')]
- for cluster in ('C1','C2','C3','C4'):
-  count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,t)).fetchone()[0]
-  if count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-kenya')
+  fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+  if international_count>=3:fixed.append('/international-schools-in-kenya')
+  for category in ('school','college','university'):
+   if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
+  if category_counts.get('school',0)>=3:fixed.append('/schools-in-kenya')
+  fixed += [f'/schools-in-{slugify(x)}' for x in counties]
+  fixed += [f'/shule-za-{slugify(x)}' for x in counties]
+  fixed += county_kind_pages + fixed_national_kind_pages
   for county in counties:
-   county_cluster_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,county,t)).fetchone()[0]
-   if county_cluster_count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-'+slugify(county))
+   for category_name,category_value in (('colleges','college'),('universities','university')):
+    count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(category_value,county,t)).fetchone()[0]
+    if count>=3:fixed.append('/'+category_name+'-in-'+slugify(county))
+  # Constituency and town pages are only created in the sitemap when several
+  # real published school profiles support the locality landing page.
+  for col,url_prefix in (('constituency','/schools-in-constituency/'),('town','/schools-in-town/')):
+   localities=c.execute(f"SELECT county,{col} AS locality,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE({col},'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,{col} HAVING COUNT(*)>=3",(t,)).fetchall()
+   for locality in localities:fixed.append(url_prefix+slugify(locality['county'])+'/'+slugify(locality['locality']))
+  subcounty_pages=c.execute("SELECT county,sub_county,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE(sub_county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,sub_county HAVING COUNT(*)>=3",(t,)).fetchall()
+  for locality in subcounty_pages:fixed.append('/schools-in-sub-county/'+slugify(locality['county'])+'/'+slugify(locality['sub_county']))
+  # Grade 10 and C1-C4 pages are published only when source-backed records exist.
+  grade_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%') AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(t,)).fetchone()[0]
+  if grade_count<3:
+   fixed=[x for x in fixed if x not in ('/senior-schools-in-kenya','/grade-10-schools-in-kenya')]
+  for cluster in ('C1','C2','C3','C4'):
+   count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,t)).fetchone()[0]
+   if count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-kenya')
+   for county in counties:
+    county_cluster_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,county,t)).fetchone()[0]
+    if county_cluster_count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-'+slugify(county))
  origin=current_site(); entries=[]
  for path in fixed:
   entries.append('<url><loc>'+xml_escape(origin+path)+'</loc></url>')
@@ -6071,7 +6068,6 @@ def sitemap():
   lastmod=(r.get('updated_at') or '')[:10]
   lastmod_xml='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
- flags=global_service_flags()
  for offer in public_global_offers():
   entries.append('<url><loc>'+xml_escape(origin+'/global-opportunity/'+str(offer['id']))+'</loc></url>')
  xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'+''.join(entries)+'</urlset>'

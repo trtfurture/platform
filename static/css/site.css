@@ -1595,3 +1595,50 @@ textarea { resize: vertical; }
 
 /* Release 33: compact fees, admissions and confirmation details. */
 .profile-confirmed-date{margin:7px 0 0;color:#e5edf4;font-size:.78rem}.profile-answer-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.profile-answer-grid article{border:1px solid var(--line);border-radius:10px;padding:13px;background:#fff;min-width:0}.profile-answer-grid h3{font-size:.92rem;margin:0 0 7px;color:var(--ink)}.profile-answer-grid p{font-size:.86rem;line-height:1.55;margin:0 0 7px;color:var(--muted)}.profile-answer-grid a{font-size:.82rem;font-weight:700}@media(max-width:700px){.profile-answer-grid{grid-template-columns:1fr}.profile-answer-grid article{padding:12px}}
+
+
+/* Release 36 — editorial ad placements: no demo copy, no empty promotional cards. */
+.home-ad-screens{display:flex!important;flex-direction:column!important;gap:24px!important;max-width:1180px!important;margin:30px auto!important;padding-inline:clamp(12px,2vw,24px)!important}
+.home-ad-screen{display:block!important;min-width:0!important;width:100%!important;max-width:1080px!important;margin:0 auto!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.home-ad-screen-rotator,.home-ad-screen-rotator .ad-tv-campaign{min-height:0!important;width:100%!important;background:transparent!important;border:0!important;box-shadow:none!important}
+.home-ad-screen-rotator .ad-tv-campaign-topline{display:none!important}
+.home-ad-screen .ad-tv-scene-stack{min-height:0!important;width:100%!important;aspect-ratio:16/7.2!important;border-radius:15px!important;overflow:hidden!important;background:#182b3d}
+.home-ad-screen .ad-tv-scene,.home-ad-screen .ad-tv-scene-link{min-height:0!important}
+.home-ad-screen .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{display:block!important;width:100%!important;aspect-ratio:16/7.2!important;min-height:0!important;border-radius:15px!important;overflow:hidden!important}
+.home-ad-screen .ad-tv-scene-media,.home-ad-screen .ad-tv-scene-media img,.home-ad-screen .ad-tv-scene-media video{width:100%!important;height:100%!important;min-height:0!important}
+.home-ad-screen .ad-tv-scene-copy{pointer-events:none}
+.home-ad-screen .ad-tv-scene-copy h3{font-size:clamp(1.2rem,3vw,2.5rem)!important}
+.home-ad-screen .ad-tv-scene-copy p{font-size:clamp(.78rem,1.2vw,1.05rem)!important}
+.home-ad-screen .ad-tv-scene-copy .home-ad-cta{pointer-events:none}
+.home-ad-screen-screen1{max-width:1040px!important}
+.home-ad-screen-screen1 .home-ad-screen-rotator{padding:8px!important;border:1px solid #d7bf8c!important;border-radius:50% / 50%!important;background:linear-gradient(145deg,#f4e6c7,#fffdf7 48%,#c6a66b)!important;box-shadow:0 18px 46px rgba(34,48,63,.13),inset 0 1px 0 #fff!important;overflow:hidden!important}
+.home-ad-screen-screen1 .ad-tv-scene-stack{aspect-ratio:2.35/1!important;border:3px solid #f4ead4!important;border-radius:50% / 50%!important;box-shadow:inset 0 0 0 1px #ffffff55!important}
+.home-ad-screen-screen1 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{aspect-ratio:2.35/1!important;border-radius:50% / 50%!important;min-height:0!important}
+.home-ad-screen-screen1 .ad-tv-scene-copy{padding-inline:8%!important}
+.home-ad-screen-screen2 .ad-tv-scene-stack,.home-ad-screen-screen3 .ad-tv-scene-stack,.home-ad-screen-screen4 .ad-tv-scene-stack{aspect-ratio:16/6.4!important;border-radius:12px!important}
+.home-ad-screen-screen2 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link,.home-ad-screen-screen3 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link,.home-ad-screen-screen4 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{aspect-ratio:16/6.4!important;border-radius:12px!important}
+.home-ad-screens-secondary{margin-top:26px!important;margin-bottom:26px!important}
+@media(max-width:760px){.home-ad-screens{gap:18px!important;margin-block:22px!important}.home-ad-screen-screen1 .home-ad-screen-rotator{padding:5px!important}.home-ad-screen-screen1 .ad-tv-scene-stack,.home-ad-screen-screen1 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{aspect-ratio:2.05/1!important}.home-ad-screen-screen2 .ad-tv-scene-stack,.home-ad-screen-screen3 .ad-tv-scene-stack,.home-ad-screen-screen4 .ad-tv-scene-stack{aspect-ratio:16/8.5!important}.home-ad-screen-screen2 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link,.home-ad-screen-screen3 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link,.home-ad-screen-screen4 .ad-tv-scene-stack .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{aspect-ratio:16/8.5!important}}
+
+
+/* Release 36 refinement — the empty premium slot remains visible as a silent oval. */
+.home-ad-screens-primary{gap:20px!important}
+.home-ad-screen-screen1{max-width:1040px!important}
+.home-ad-screen-empty-oval{width:100%;aspect-ratio:2.35/1;border:8px solid transparent;border-radius:50% / 50%;background:linear-gradient(145deg,#fffdf8,#f4f0e7 58%,#fbf8f1) padding-box,linear-gradient(135deg,#ddc79c,#fff7e7 34%,#b8955d 68%,#e9d9b8) border-box;box-shadow:0 18px 42px rgba(18,39,56,.10),inset 0 2px 10px rgba(255,255,255,.7);}
+.home-ad-screen-screen1 .home-ad-screen-rotator{padding:8px!important;border:1px solid #d7bf8c!important;border-radius:50% / 50%!important;background:linear-gradient(145deg,#f4e6c7,#fffdf7 48%,#c6a66b)!important;box-shadow:0 18px 46px rgba(34,48,63,.13),inset 0 1px 0 #fff!important;overflow:hidden!important}
+.home-ad-screen-screen1 .ad-tv-scene-stack{aspect-ratio:2.35/1!important;border:3px solid #f4ead4!important;border-radius:50% / 50%!important;box-shadow:inset 0 0 0 1px #ffffff55!important;overflow:hidden!important}
+.home-ad-screen-screen1 .ad-tv-scene,.home-ad-screen-screen1 .ad-tv-scene-link{min-height:0!important}
+.home-ad-screen-screen1 .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{aspect-ratio:2.35/1!important;border-radius:50% / 50%!important}
+.home-ad-screen-screen1 .ad-tv-scene-media{border-radius:50% / 50%!important;overflow:hidden!important}
+.home-ad-screen-screen1 .ad-tv-scene-copy{padding-inline:8%!important}
+@media(max-width:760px){.home-ad-screen-empty-oval{aspect-ratio:2.05/1;border-width:5px}.home-ad-screen-screen1 .home-ad-screen-rotator{padding:5px!important}.home-ad-screen-screen1 .ad-tv-scene-stack,.home-ad-screen-screen1 .ad-tv-scene.ad-layout-overlay .ad-tv-scene-link{aspect-ratio:2.05/1!important}}
+
+/* Screen 01 keeps a consistent oval mask regardless of the chosen scene layout. */
+.home-ad-screen-screen1 .ad-tv-scene-link{position:relative!important;display:block!important;width:100%!important;aspect-ratio:2.35/1!important;min-height:0!important;overflow:hidden!important;border-radius:50% / 50%!important}
+.home-ad-screen-screen1 .ad-tv-scene-media{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;border-radius:50% / 50%!important}
+.home-ad-screen-screen1 .ad-tv-scene-media img,.home-ad-screen-screen1 .ad-tv-scene-media video{width:100%!important;height:100%!important;min-height:0!important}
+.home-ad-screen-screen1 .ad-tv-scene-copy{position:absolute!important;inset:0!important;display:block!important;padding:0!important;background:linear-gradient(90deg,#06152280,transparent 82%)!important;color:var(--ad-copy-color,#fff)!important;pointer-events:none}
+.home-ad-screen-screen1 .ad-tv-scene-copy h3{position:absolute!important;left:var(--ad-title-x,14%)!important;top:var(--ad-title-y,38%)!important;width:min(70%,750px)!important;margin:0!important;font-size:var(--ad-title-size,38px)!important;line-height:1.03!important;text-align:var(--ad-text-align,left)!important}
+.home-ad-screen-screen1 .ad-tv-scene-copy p{position:absolute!important;left:var(--ad-subtitle-x,14%)!important;top:var(--ad-subtitle-y,57%)!important;width:min(62%,680px)!important;margin:0!important;font-size:var(--ad-subtitle-size,18px)!important;line-height:1.35!important;text-align:var(--ad-text-align,left)!important}
+.home-ad-screen-screen1 .ad-tv-scene-copy .home-ad-cta{position:absolute!important;left:14%!important;bottom:9%!important;margin:0!important}
+@media(max-width:760px){.home-ad-screen-screen1 .ad-tv-scene-link{aspect-ratio:2.05/1!important}}

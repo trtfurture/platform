@@ -47,6 +47,7 @@
   function setTier(tier, preferredId = '') {
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
+    stage.classList.toggle('studio-premium-oval', tier === 'screen1');
     choices.forEach((button) => { button.hidden = button.dataset.campaignTier !== tier; });
     const visible = choices.filter((button) => button.dataset.campaignTier === tier);
     const noCampaigns = $('[data-no-campaigns]');
@@ -66,6 +67,7 @@
     const tier = form.dataset.tier || activeTier;
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
+    stage.classList.toggle('studio-premium-oval', tier === 'screen1');
     choices.forEach((button) => button.classList.toggle('is-active', button.dataset.campaignSelect === String(id)));
     const title = modelValue('title')?.value || (form.hasAttribute('data-new-model') ? `New ${tierNames[tier]} campaign` : 'Untitled campaign');
     $('[data-active-campaign-title]').textContent = title;
@@ -99,7 +101,8 @@
     const assign = (selector, val) => { const el = $(selector); const next = String(val ?? ''); if (el && el.value !== next) el.value = next; };
     assign('[data-prop="title"]', value(card, 'scene_title'));
     assign('[data-prop="subtitle"]', value(card, 'scene_subtitle'));
-    assign('[data-prop="cta"]', value(card, 'scene_cta', 'Discover this school'));
+    const savedCta = value(card, 'scene_cta');
+    assign('[data-prop="cta"]', savedCta === 'Discover this school' ? '' : savedCta);
     assign('[data-prop="title_size"]', value(card, 'scene_title_size', 38));
     assign('[data-prop="subtitle_size"]', value(card, 'scene_subtitle_size', 18));
     assign('[data-prop="color"]', value(card, 'scene_color', '#ffffff'));
@@ -126,8 +129,10 @@
   function renderScene() {
     const card = currentCard();
     if (!card) return;
-    const sceneTitle = value(card, 'scene_title') || 'Your headline goes here';
-    const sceneSubtitle = value(card, 'scene_subtitle') || 'Write a short supporting message to bring your advert to life.';
+    const sceneTitle = value(card, 'scene_title').trim();
+    const sceneSubtitle = value(card, 'scene_subtitle').trim();
+    const rawCta = value(card, 'scene_cta').trim();
+    const sceneCta = rawCta === 'Discover this school' ? '' : rawCta;
     const bg = value(card, 'scene_background', '#10283f');
     const titleX = Number(value(card, 'scene_title_x', 8));
     const titleY = Number(value(card, 'scene_title_y', 38));
@@ -147,7 +152,6 @@
     }
     imageEl.hidden = !imagePath;
     videoEl.hidden = !videoPath;
-    emptyEl.hidden = Boolean(imagePath || videoPath);
     if (imagePath) { imageEl.src = imagePath; imageEl.style.objectFit = value(card, 'scene_media_fit', 'cover'); imageEl.style.objectPosition = `${value(card, 'scene_media_x', 50)}% ${value(card, 'scene_media_y', 50)}%`; }
     else imageEl.removeAttribute('src');
     if (videoPath) {
@@ -155,9 +159,10 @@
       videoEl.style.objectFit = value(card, 'scene_media_fit', 'cover'); videoEl.style.objectPosition = `${value(card, 'scene_media_x', 50)}% ${value(card, 'scene_media_y', 50)}%`;
     } else { videoEl.pause(); videoEl.removeAttribute('src'); }
     backgroundEl.style.background = bg;
-    titleEl.textContent = sceneTitle;
-    subtitleEl.textContent = sceneSubtitle;
-    ctaEl.textContent = `${value(card, 'scene_cta', 'Discover this school') || 'Discover this school'} ↗`;
+    titleEl.textContent = sceneTitle; titleEl.hidden = !sceneTitle;
+    subtitleEl.textContent = sceneSubtitle; subtitleEl.hidden = !sceneSubtitle;
+    ctaEl.textContent = sceneCta; ctaEl.hidden = !sceneCta;
+    if (emptyEl) emptyEl.hidden = true;
     stage.style.setProperty('--ad-copy-color', value(card, 'scene_color', '#ffffff'));
     stage.style.setProperty('--ad-bg', bg);
     stage.style.setProperty('--ad-title-size', `${value(card, 'scene_title_size', 38)}px`);
@@ -191,7 +196,8 @@
       qrEl.title = qrUrl;
     } else { qrEl.style.backgroundImage = ''; qrEl.classList.remove('is-generated-qr','is-pending-qr'); qrEl.querySelector('span').hidden = false; }
     [imageEl, videoEl, titleEl, subtitleEl, qrEl].forEach((el) => el.classList.toggle('is-selected-layer', el.dataset.stageLayer === activeLayer && !el.hidden));
-    $('[data-active-scene-label]').textContent = `Scene ${String(activeSceneIndex + 1).padStart(2, '0')} · ${value(card, 'scene_duration', 8)} sec · 16:9 screen preview`;
+    ctaEl.classList.toggle('is-selected-layer', activeLayer === 'cta' && !ctaEl.hidden);
+    $('[data-active-scene-label]').textContent = `Scene ${String(activeSceneIndex + 1).padStart(2, '0')} · ${value(card, 'scene_duration', 8)} sec · ${activeTier === 'screen1' ? 'Premium oval preview' : 'Wide screen preview'}`;
     $('[data-media-note]').textContent = chosenFile ? chosenFile.name : (imagePath || videoPath ? 'Current media retained. Upload a replacement to change it.' : 'No media selected for this scene.');
     bindInspector();
   }
@@ -249,6 +255,7 @@
     const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files;
     const box = $('[data-scene-current-media]', card);
     if (box) { box.dataset.existingImage = ''; box.dataset.existingVideo = ''; }
+    const clearFlag = field(card, 'scene_clear_media'); if (clearFlag) clearFlag.value = '0';
     renderTimeline(); renderScene(); showToast(`${type === 'image' ? 'Image' : 'Video'} added to this scene. Save to publish it.`);
   }
 
@@ -285,6 +292,33 @@
     showToast('New scene added. Add its image or video.');
   }
 
+  function clearSelectedLayer() {
+    const card = currentCard();
+    if (!card) return;
+    const map = { title: 'scene_title', subtitle: 'scene_subtitle', cta: 'scene_cta', qr: 'scene_qr_url' };
+    if (activeLayer === 'media') {
+      const input = $('input[name="scene_media[]"]', card);
+      if (input) input.value = '';
+      const mediaBox = $('[data-scene-current-media]', card);
+      if (mediaBox) { mediaBox.dataset.existingImage = ''; mediaBox.dataset.existingVideo = ''; }
+      const clearFlag = field(card, 'scene_clear_media');
+      if (clearFlag) clearFlag.value = '1';
+      if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = ''; }
+      showToast('Media cleared from this scene. Save to apply the change.');
+    } else if (map[activeLayer]) {
+      put(card, map[activeLayer], '');
+      const selector = ({ title: '[data-prop="title"]', subtitle: '[data-prop="subtitle"]', cta: '[data-prop="cta"]', qr: '[data-prop="qr_url"]' })[activeLayer];
+      const input = selector ? $(selector) : null;
+      if (input) input.value = '';
+      showToast('Selected object cleared. Save to apply the change.');
+    } else {
+      showToast('Select a text, image, video or QR object first.');
+      return;
+    }
+    renderTimeline();
+    renderScene();
+  }
+
   function saveCampaign() {
     if (!activeForm) return;
     const title = $('[data-campaign-name]').value.trim();
@@ -297,7 +331,8 @@
       const media = $('[data-scene-current-media]', card);
       const hasSaved = Boolean(media?.dataset.existingImage || media?.dataset.existingVideo);
       const hasFile = Boolean($('input[name="scene_media[]"]', card)?.files?.length);
-      if (!hasSaved && !hasFile) { activeSceneIndex = index; renderTimeline(); renderScene(); showToast(`Add an image or video to scene ${index + 1}.`); setInspector('media'); return; }
+      const hasTextOrQr = Boolean(value(card, 'scene_title').trim() || value(card, 'scene_subtitle').trim() || value(card, 'scene_cta').trim() || value(card, 'scene_qr_url').trim());
+      if (!hasSaved && !hasFile && !hasTextOrQr) { activeSceneIndex = index; renderTimeline(); renderScene(); showToast(`Add an image, video, text or QR code to scene ${index + 1}.`); setInspector('media'); return; }
     }
     modelValue('title').value = title;
     modelValue('subtitle').value = value(scenes()[0], 'scene_subtitle', '');
@@ -319,6 +354,7 @@
   choices.forEach((button) => button.addEventListener('click', () => selectForm(button.dataset.campaignSelect)));
   $('[data-new-campaign]').addEventListener('click', () => selectForm(`new-${activeTier}`));
   $('[data-open-campaign-settings]').addEventListener('click', () => setInspector('campaign'));
+  $('[data-clear-selected]').addEventListener('click', clearSelectedLayer);
   $('[data-add-scene]').addEventListener('click', addScene);
   $('[data-remove-scene]').addEventListener('click', removeScene);
   $$('[data-studio-save]').forEach((button) => button.addEventListener('click', saveCampaign));
@@ -360,10 +396,11 @@
   // saved into the selected scene and are used by the public TV playback too.
   let moving = null;
   stage.addEventListener('pointerdown', (event) => {
-    const target = event.target.closest('[data-stage-layer]');
+    const target = event.target.closest('[data-stage-layer],[data-stage-clearable]');
     if (!target || target.hidden) return;
     moving = { target, startX: event.clientX, startY: event.clientY, pointerId: event.pointerId };
-    activeLayer = target.dataset.stageLayer;
+    activeLayer = target.dataset.stageLayer || target.dataset.stageClearable;
+    stage.focus({ preventScroll: true });
     target.setPointerCapture?.(event.pointerId);
     event.preventDefault();
   });
@@ -373,7 +410,8 @@
     const x = Math.max(0, Math.min(100, ((event.clientX - bounds.left) / bounds.width) * 100));
     const y = Math.max(0, Math.min(100, ((event.clientY - bounds.top) / bounds.height) * 100));
     const card = currentCard();
-    const layerMap = { title: ['scene_title_x', 'scene_title_y'], subtitle: ['scene_subtitle_x', 'scene_subtitle_y'], qr: ['scene_qr_x', 'scene_qr_y'], media: ['scene_media_x', 'scene_media_y'] }[moving.target.dataset.stageLayer];
+    const layerName = moving.target.dataset.stageLayer || moving.target.dataset.stageClearable;
+    const layerMap = { title: ['scene_title_x', 'scene_title_y'], subtitle: ['scene_subtitle_x', 'scene_subtitle_y'], qr: ['scene_qr_x', 'scene_qr_y'], media: ['scene_media_x', 'scene_media_y'] }[layerName];
     if (!layerMap || !card) return;
     put(card, layerMap[0], Math.round(x)); put(card, layerMap[1], Math.round(y));
     if (moving.target.dataset.stageLayer === 'media') { imageEl.style.objectPosition = `${x}% ${y}%`; videoEl.style.objectPosition = `${x}% ${y}%`; }
@@ -407,6 +445,17 @@
     $('[data-canvas-fullscreen]').textContent = full ? 'Exit fullscreen' : '⛶ Fullscreen';
   });
   $('[data-canvas-fit]').addEventListener('click', () => { stage.style.transform = ''; showToast('Canvas fitted to the workspace.'); });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('input,textarea,select,button,a,[contenteditable="true"]')) return;
+    const focus = document.activeElement;
+    const canvasSelected = focus === stage || stage.contains(focus) || target === stage || Boolean(target?.closest('[data-stage-layer],[data-stage-clearable]'));
+    if (!canvasSelected) return;
+    event.preventDefault();
+    clearSelectedLayer();
+  });
 
   const startTier = root.dataset.startTier;
   const startAd = root.dataset.startAd;

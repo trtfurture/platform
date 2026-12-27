@@ -83,3 +83,14 @@ body[data-admin-page="inbox"] .ks-chat-layout{height:calc(100vh - 220px);min-hei
 .ks-recorder-admin-copy{max-width:700px}.ks-recorder-admin-copy .eyebrow{display:inline-block;color:#a77a3b;font-size:9px;font-weight:900;letter-spacing:.15em}.ks-recorder-admin-copy h3{margin:6px 0 7px;color:#1d3b54;font:800 18px Manrope,sans-serif;letter-spacing:-.03em}.ks-recorder-admin-copy p{display:block!important;margin:0 0 7px;color:#64788a;font-size:11px;line-height:1.6}.ks-recorder-admin-copy small{display:block;color:#8a98a3;font-size:9px;line-height:1.5}
 .ks-recorder-admin-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;min-width:190px}.ks-recorder-admin-actions form{margin:0}.ks-recorder-admin-actions .button{display:inline-flex;align-items:center;justify-content:center;min-height:37px;padding:8px 12px;border-radius:9px;font-size:10px;font-weight:800;text-decoration:none;white-space:nowrap}.ks-recorder-state{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border-radius:30px;font-size:9px;font-weight:800;white-space:nowrap}.ks-recorder-state i{width:7px;height:7px;border-radius:50%}.ks-recorder-state.is-enabled{background:#eaf6f0;color:#287653}.ks-recorder-state.is-enabled i{background:#36a779;box-shadow:0 0 0 3px #36a7791d}.ks-recorder-state.is-disabled{background:#f0f2f4;color:#778490}.ks-recorder-state.is-disabled i{background:#aab3bb}
 @media(max-width:760px){.ks-recorder-admin-card{align-items:flex-start;flex-direction:column;gap:16px;padding:17px}.ks-recorder-admin-actions{justify-content:flex-start;min-width:0}}
+
+
+/* Release 36 — frequently used admin destinations stay in the top navigation. */
+.admin-topbar-v13 .admin-quick-nav{display:flex;align-items:center;justify-content:center;gap:3px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.admin-topbar-v13 .admin-quick-nav::-webkit-scrollbar{display:none}
+.admin-topbar-v13 .admin-quick-nav a{display:inline-flex;align-items:center;min-height:32px;padding:7px 9px;border:1px solid transparent;border-radius:8px;color:#52667a;text-decoration:none;font-size:10px;font-weight:800;white-space:nowrap}
+.admin-topbar-v13 .admin-quick-nav a:hover,.admin-topbar-v13 .admin-quick-nav a:focus-visible{background:#f3f6f8;color:#17324d}
+.admin-topbar-v13 .admin-quick-nav a.is-active{border-color:#e7d7b4;background:#fbf7ed;color:#80602c}
+@media(max-width:1180px){.admin-topbar-v13 .admin-quick-nav a{padding-inline:7px;font-size:9px}}
+@media(max-width:900px){.admin-topbar.admin-topbar-v13{flex-wrap:wrap}.admin-topbar-v13 .admin-quick-nav{order:3;flex:1 1 100%;justify-content:flex-start;width:100%;padding:2px 0 4px}.admin-topbar-v13 .admin-actions-v13{order:4;width:100%;justify-content:flex-start}}
+@media(max-width:620px){.admin-topbar-v13 .admin-quick-nav a{min-height:29px;padding:6px 8px;font-size:9px}.admin-topbar-v13 .admin-actions-v13{width:100%}}
