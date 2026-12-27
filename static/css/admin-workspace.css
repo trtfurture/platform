@@ -94,3 +94,8 @@ body[data-admin-page="inbox"] .ks-chat-layout{height:calc(100vh - 220px);min-hei
 @media(max-width:1180px){.admin-topbar-v13 .admin-quick-nav a{padding-inline:7px;font-size:9px}}
 @media(max-width:900px){.admin-topbar.admin-topbar-v13{flex-wrap:wrap}.admin-topbar-v13 .admin-quick-nav{order:3;flex:1 1 100%;justify-content:flex-start;width:100%;padding:2px 0 4px}.admin-topbar-v13 .admin-actions-v13{order:4;width:100%;justify-content:flex-start}}
 @media(max-width:620px){.admin-topbar-v13 .admin-quick-nav a{min-height:29px;padding:6px 8px;font-size:9px}.admin-topbar-v13 .admin-actions-v13{width:100%}}
+
+/* CORE 1: quick-access customer, growth and system links stay expanded. */
+.admin-sidebar-v13 .admin-nav-sub{margin-left:5px;min-height:32px;padding:7px 9px;font-size:10px}
+.admin-sidebar-v13 .admin-nav-caption-spaced{margin-top:8px}
+@media(max-width:900px){.admin-sidebar-v13 .admin-nav-sub{flex:1 1 150px;margin:1px 2px;min-height:31px;border-left:0;border-bottom:1px solid rgba(221,234,246,.14);border-radius:6px;padding:6px 8px}.admin-sidebar-v13 .admin-nav-caption-spaced{width:100%}}

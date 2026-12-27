@@ -21,12 +21,13 @@
   </section>
 
   <section class="home-premium-ad-stage" aria-label="Featured advertising">
+    <div class="home-ad-stage-heading"><span class="home-ad-stage-kicker">KENYA SCHOOLS · SPOTLIGHT</span><h2>{{ publicSettings.get('ad_stage_heading') or 'A brighter space for opportunity' }}</h2></div>
     <section class="container home-ad-screens home-ad-screens-primary" aria-label="Featured advertising placements">
       <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Featured advertising placement">
-        {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true"></div>{% endif %}
+        {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true"><svg class="oval-infinity-halo" viewBox="0 0 360 420" role="presentation" aria-hidden="true"><defs><linearGradient id="core1-infinity-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c8"/><stop offset=".42" stop-color="#bd9256"/><stop offset=".7" stop-color="#f9e7bb"/><stop offset="1" stop-color="#a9783e"/></linearGradient></defs><path d="M18 210 C52 86 128 78 180 210 C232 342 308 334 342 210 C308 86 232 78 180 210 C128 342 52 334 18 210" fill="none" stroke="url(#core1-infinity-gold)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="oval-light-field"></span><span class="oval-confetti"></span><span class="oval-signature">Where possibility finds its place</span><span class="oval-signature-mark">KENYA SCHOOLS</span></div>{% endif %}
       </article>
       <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="premium-rectangle" aria-label="Featured advertising placement">
-        {% if sideAds['screen2'] %}{{ campaign_queue(sideAds['screen2'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-premium-rect" aria-hidden="true"></div>{% endif %}
+        {% if sideAds['screen2'] %}{{ campaign_queue(sideAds['screen2'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-premium-rect" aria-hidden="true"><span class="rect-welcome-kicker">WELCOME TO KENYA SCHOOLS</span><strong>Discover. Connect. Move forward.</strong><span class="rect-welcome-rule"></span><small>Your next opportunity starts here.</small></div>{% endif %}
       </article>
     </section>
     <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">

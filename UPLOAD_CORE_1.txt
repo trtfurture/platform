@@ -1,0 +1,29 @@
+KENYA SCHOOLS — CORE 1
+
+Upload the ZIP contents into the existing GitHub repository, keeping the
+platform-main/ paths exactly as shown. This is a continuation of Release 38,
+not a rollback. It carries the Release 38 advertising-stage files together
+with the Core 1 refinements.
+
+Included:
+- Premium ink-blue and champagne-gold advertising stage; the homepage hero
+  colours remain unchanged.
+- Larger vertical oval with a fine infinity-inspired gold halo, softly
+  shifting aurora colours, restrained confetti and a writing/fading signature
+  when no campaign is assigned.
+- Warm welcome treatment inside the empty premium rectangle.
+- Editable homepage advertising heading in Admin > Business settings.
+- Frequently used Customers & Trust, Growth & Visibility, and Settings & System
+  links remain expanded in the admin sidebar.
+- Admin social profile fields for Facebook, Instagram, TikTok, YouTube, X,
+  LinkedIn and Threads. Only saved profiles appear as clickable footer icons.
+
+Data safety:
+- Do not replace the live SQLite database, uploads, environment variables,
+  secrets, or user files.
+- Do not upload into a duplicate nested platform-main/platform-main folder.
+- Upload only the files included in this ZIP.
+
+After deployment, check the homepage on desktop and mobile, then add one test
+social profile in Admin > Business settings and confirm its icon appears in the
+public footer. Remove the test link if it is not the intended account.

@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-27-release-36-sitemap-admin-ads-polish'
+APP_RELEASE='ks-2026-12-27-core-1-premium-stage-social-admin-nav'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1626,7 +1626,7 @@ def base_context():
  if not path.startswith('/admin') and path!='/':
   with conn() as c: rows=[dict(x) for x in c.execute("SELECT * FROM schools WHERE status='published' AND promotion_tier='vvip' AND promotion_expires_at>? AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY COALESCE(last_featured_at,'') ASC LIMIT 8",(t,t)).fetchall()]
   promos=feature_rotation(rows,3)
- with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address','screen_recorder_enabled')")}
+ with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address','screen_recorder_enabled','ad_stage_heading','social_facebook','social_instagram','social_tiktok','social_youtube','social_x','social_linkedin','social_threads')")}
  screen_recorder_value=str(public_settings.pop('screen_recorder_enabled','0') or '0').strip().lower()
  screen_recorder_enabled=screen_recorder_value in ('1','true','yes','on','enabled')
  if not public_settings.get('contact_email'):public_settings['contact_email']='tororinnovations@gmail.com'
@@ -5756,12 +5756,32 @@ def admin_screen_recorder_toggle():
 def admin_settings_save():
  r=admin_guard()
  if r:return r
- allowed=('business_name','contact_email','contact_phone','whatsapp','mpesa_paybill','mpesa_till','mpesa_account','payment_instructions','public_address')
+ allowed=('business_name','contact_email','contact_phone','whatsapp','mpesa_paybill','mpesa_till','mpesa_account','payment_instructions','public_address','ad_stage_heading')
  with conn() as c:
   for key in allowed:
-   c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,safe(request.form.get(key),1500)))
+   limit=90 if key=='ad_stage_heading' else 1500
+   c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,safe(request.form.get(key),limit)))
  audit('site_settings_updated','settings',None,'Public contact and payment details updated')
  return redirect('/admin/settings')
+
+@app.post('/admin/social-settings')
+def admin_social_settings_save():
+ r=admin_guard()
+ if r:return r
+ fields=('facebook','instagram','tiktok','youtube','x','linkedin','threads')
+ cleaned={}
+ for platform in fields:
+  raw=safe(request.form.get('social_'+platform,''),500).strip()
+  if raw:
+   parsed=urlparse(raw)
+   if parsed.scheme not in ('http','https') or not parsed.netloc or parsed.username or parsed.password:
+    return error_page('Invalid social profile link',f'Enter a valid public {platform.title()} URL beginning with https:// or http://, or leave it blank.')
+  cleaned['social_'+platform]=raw
+ with conn() as c:
+  for key,value in cleaned.items():
+   c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
+ audit('social_profiles_updated','settings',None,'Social profile links updated: '+(', '.join(k.replace('social_','') for k,v in cleaned.items() if v) or 'all links cleared'))
+ return redirect('/admin/settings#social-media')
 
 @app.post('/admin/backup/json')
 def backup_json_download():
