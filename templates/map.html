@@ -7,7 +7,7 @@
     <form class="map-filter-form" action="/map" method="get">
       <label>County<select name="county"><option value="">All counties</option>{% for county in counties %}<option value="{{ county }}" {{ 'selected' if filters.county==county else '' }}>{{ county }}</option>{% endfor %}</select></label>
       <label>Institution type<select name="category"><option value="">All institutions</option><option value="school" {{ 'selected' if filters.category=='school' else '' }}>Schools</option><option value="college" {{ 'selected' if filters.category=='college' else '' }}>Colleges &amp; TVET</option><option value="university" {{ 'selected' if filters.category=='university' else '' }}>Universities</option></select></label>
-      <label>School or town<input name="q" value="{{ filters.q }}" placeholder="Search by name or town"></label>
+      <label>School or town<input name="q" value="{{ filters.q }}" placeholder="Name, county, constituency or town"></label>
       <button class="button button-dark" type="submit">Filter map</button>
     </form>
     <div class="map-summary-row map-summary-dual">
@@ -44,7 +44,7 @@
     }else{
       const marker=L.circleMarker(point,{radius:6,color:'#1d5a83',weight:2,fillColor:'#4f91ba',fillOpacity:.95}).addTo(map);
       const link='/school/'+encodeURIComponent(p.slug);
-      const where=[p.town,p.county,'Kenya'].filter(Boolean).join(', ');
+      const where=[p.town,p.sub_county,p.constituency,p.county,'Kenya'].filter(Boolean).join(', ');
       marker.bindPopup('<strong>'+safeText(p.name)+'</strong><br>'+safeText(where)+'<br><small>Submitted campus coordinates</small><br><a href="'+link+'">View school profile</a>');
     }
   });

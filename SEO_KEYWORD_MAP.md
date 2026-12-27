@@ -135,3 +135,94 @@ Record a baseline before making SEO changes. In Search Console, verify the domai
 - Segment performance by device and country; review weekly for the first month and monthly thereafter.
 
 Search-volume status: **not independently measured in this document**. The supplied Google related-search phrases are included as observed query ideas; all other phrases are a target/expansion list to validate in Search Console and Keyword Planner.
+
+## 12. County, constituency, sub-county and town landing pages (Release 32)
+
+New locality landing routes are generated only from current published institution records. A locality page remains `noindex` until at least three matching records are available, and the sitemap includes only county-scoped locality pages with at least three records. The count is a quality threshold, not a claim that all institutions in that locality are listed.
+
+- County directory: `/schools-in-{county-slug}`
+- Pre-primary / nursery schools: `/pre-primary-schools-in-{county-slug}`
+- Primary schools: `/primary-schools-in-{county-slug}`
+- Junior schools: `/junior-schools-in-{county-slug}`
+- Secondary schools: `/secondary-schools-in-{county-slug}`
+- Senior / Grade 10 schools: `/senior-schools-in-{county-slug}`
+- Private, public and boarding schools: `/private-schools-in-{county-slug}`, `/public-schools-in-{county-slug}`, `/boarding-schools-in-{county-slug}`
+- Constituency: `/schools-in-constituency/{county-slug}/{constituency-slug}`
+- Sub-county: `/schools-in-sub-county/{county-slug}/{sub-county-slug}`
+- Town/locality: `/schools-in-town/{county-slug}/{town-slug}`
+- Colleges / TVET: `/colleges-in-{county-slug}`
+- Universities / campuses: `/universities-in-{county-slug}`
+- Senior-school cluster: `/c1-senior-schools-in-{county-slug}` through `/c4-senior-schools-in-{county-slug}`
+
+The database fields for sub-county and constituency are additive. Existing records remain valid and retain their existing IDs. The new location columns are blank until an administrator or authorised import supplies a verified locality. Do not fill these fields by guessing from the town name.
+
+## 13. Study-abroad and international search coverage (Release 32)
+
+Dedicated guide routes:
+- `/study-abroad-for-kenyans`
+- `/scholarships-for-kenyan-students`
+- `/study-abroad-courses`
+- `/study-abroad-universities`
+- `/opportunities-abroad/map`
+
+Target query families include: study abroad for Kenyans; study abroad from Kenya; scholarships for Kenyan students; fully funded scholarships for Kenyans; undergraduate scholarships abroad; masters scholarships for Kenyans; PhD scholarships for Kenyans; study in Canada/UK/USA/Germany/Australia from Kenya; universities abroad accepting Kenyan students; overseas university courses; international student admissions; student visa requirements; tuition and living costs; international exchange programmes; graduate internships abroad; international jobs for Kenyans; overseas employment opportunities; and country-specific scholarship deadlines.
+
+These are query themes, not verified search-volume claims. Each guide links to national education portals, scholarship providers or government information. Individual public offers remain unpublished until manually verified, and expired opportunities should not be presented as current.
+
+## 14. Do not create keyword pages without evidence
+
+A query phrase should be served by the most relevant existing landing page unless a new page offers materially distinct information. The site must not create an indexable page for every spelling, county, constituency, course or keyword permutation. Local pages require enough current directory records; programme and scholarship pages require actual provider data, eligibility, source links and update dates. Use Search Console query data to decide which content deserves expansion.
+
+## 15. National education search coverage — Release 32
+
+The directory should satisfy genuine Kenyan search intent without generating empty county or locality pages. The live search route `/schools` supports institution name, county, sub-county, constituency, town, ownership, education level, accommodation, gender, curriculum and C1–C4 cluster terms.
+
+### National school-intent families
+
+- Core: schools in Kenya; Kenya schools directory; list of schools in Kenya; find a school in Kenya; school search Kenya; school locations Kenya.
+- Level: primary schools in Kenya; junior schools in Kenya; secondary schools in Kenya; senior schools in Kenya; Grade 10 schools in Kenya; CBC schools in Kenya.
+- Type: public schools in Kenya; private schools in Kenya; boarding schools in Kenya; day schools in Kenya; boys schools in Kenya; girls schools in Kenya; mixed schools in Kenya; international schools in Kenya.
+- Senior school: C1 senior schools in Kenya; C2 senior schools in Kenya; C3 senior schools in Kenya; C4 senior schools in Kenya; C1/C2/C3/C4 schools by county.
+- Location: schools in [county]; schools in [constituency], [county]; schools in [sub-county], [county]; schools in [town], [county]. These URLs are generated only where the corresponding location is recorded and at least three published school records support a useful page.
+- Shule searches: shule za Kenya; shule katika [kaunti]; shule za msingi [county]; shule za upili [county]. County Swahili landing pages remain separate from English pages and must not be mechanically translated into thin duplicates.
+
+### County expansion
+
+The county directory is the parent page. It links to its real towns, recorded constituencies and recorded sub-counties, as well as eligible primary, junior, secondary, senior, private, public and boarding categories. Each location page uses a county-scoped canonical URL, for example `/schools-in-constituency/<county>/<constituency>` and `/schools-in-sub-county/<county>/<sub-county>`.
+
+Do not infer constituency membership from a sub-county name. Constituency and sub-county boundaries do not always align one-to-one. Populate `schools.constituency` only from an authoritative or verified source, and preserve source provenance.
+
+### National source hierarchy and provenance
+
+1. Ministry of Education / KNBS school census material is useful for official county, constituency and sub-county aggregates, but aggregate counts are not a substitute for an institution-level register.
+2. TVETA's current accredited-institutions register is the preferred official starting point for TVET status and institution names.
+3. The Commission for University Education's approved university and programme registers are the preferred sources for university recognition and programme status.
+4. Institution-owned sites and direct institution confirmation are preferred for current addresses, admissions contacts, courses and campus details.
+5. Open datasets may be used only after checking their licence, age, coverage and field definitions. The World Bank Kenya Schools dataset is historical and licensed CC BY 4.0; it is a baseline, not a live 2026 register.
+
+Every bulk-imported record should retain its source, source publication/update date and review status. Do not claim that national census coverage totals are the number of individual live profiles in Kenya Schools. Never copy competitors' databases or present a source's unverified record as an institution-confirmed profile.
+
+## 16. Search Console measurement
+
+`/admin/search-performance` reads the verified Search Console property after the administrator connects the official API. Saved snapshots allow comparison of rolling 28-day clicks, impressions, CTR and average position. Query and landing-page tables help identify which terms and pages attract searches. Sitemap submitted/indexed figures and individual URL inspection are distinct diagnostics; neither should be presented as a complete site-wide index count.
+
+Application-interest counts shown alongside Search Console reports are site submissions during the same dates from all acquisition channels. They are not Google-attributed conversions. A future attribution improvement may store consent-aware UTM / landing-page source information, but must not label unknown sources as organic search.
+
+### Additional global opportunity query groups
+
+- Study abroad: study abroad from Kenya; study abroad for Kenyan students; how to study abroad from Kenya; international universities accepting Kenyan students.
+- Scholarships: scholarships for Kenyan students; fully funded scholarships for Kenyans; undergraduate scholarships abroad; masters scholarships for Kenyans; PhD scholarships for Kenyan students; scholarship deadlines 2027.
+- Country intent: study in Canada from Kenya; study in UK from Kenya; study in Germany from Kenya; study in Australia from Kenya; study in USA from Kenya; study in Ireland from Kenya; study in Europe from Kenya.
+- Programme intent: international degree programmes; undergraduate courses abroad; masters courses abroad; diploma programmes abroad; foundation programmes; exchange programmes; university admission requirements for Kenyan students.
+- Employment: jobs abroad for Kenyans; international jobs with visa sponsorship; overseas graduate programmes; international internships; skilled worker opportunities. Only current and verifiable openings should be indexed as opportunities; broad evergreen guides should be separately useful and clearly labelled.
+
+
+### Additional Kenyan education query variants
+
+- Early years: nursery schools in Kenya; pre-primary schools in Kenya; ECD centres in [county]; kindergarten in [town].
+- Day-to-day parent searches: schools near me; schools around [town]; affordable schools in [county]; boarding schools near [town]; school contacts in [county]. These should resolve to the directory search/map or an evidence-backed locality page, not invented proximity claims.
+- Curriculum and transitions: CBC schools in [county]; junior schools in [town]; senior school selection; Grade 10 placement information; C1/C2/C3/C4 schools in [county].
+- Institution types: public primary schools; private primary schools; public secondary schools; private secondary schools; international schools; special-needs schools. Create a separate landing page only where the current records and filters support a distinct, useful result.
+- Area modifiers: every county, constituency, sub-county and town recorded in verified profiles should feed the directory's search matching and its parent locality page. Never generate a page solely from an unverified place-name keyword.
+
+Search-abroad variants to monitor include: study abroad after KCSE; study abroad after diploma; undergraduate scholarships for Kenyans; masters scholarships for Kenyans; PhD scholarships for Kenyans; study in [country] from Kenya; universities accepting KCSE; international internships for Kenyans; graduate trainee programmes abroad; overseas jobs with visa sponsorship. These remain target themes until Search Console confirms real query demand.

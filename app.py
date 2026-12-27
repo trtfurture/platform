@@ -2,7 +2,7 @@ import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, c
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse, quote_plus, urljoin
+from urllib.parse import urlparse, quote_plus, urljoin, unquote
 from html.parser import HTMLParser
 from html import unescape
 from xml.sax.saxutils import escape as xml_escape
@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-26-release-30-institution-discovery-engine'
+APP_RELEASE='ks-2026-12-27-release-32-national-discovery-global-search-visibility'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -34,20 +34,158 @@ PROMOTION_DURATIONS = (30, 60, 90)
 # Pathways are opened or paused by the administrator using simple operating switches.
 # Opportunity-source verification and applicant-facing review remain separate controls.
 GLOBAL_DESTINATIONS = [
- {'name':'United Kingdom','slug':'united-kingdom','group':'English-speaking','hint':'Universities, colleges and scholarship routes.'},
- {'name':'United States','slug':'united-states','group':'English-speaking','hint':'Universities, colleges and funded programmes.'},
- {'name':'Canada','slug':'canada','group':'English-speaking','hint':'Study pathways, institutions and funding options.'},
- {'name':'Australia','slug':'australia','group':'English-speaking','hint':'International study and eligible scholarship options.'},
- {'name':'New Zealand','slug':'new-zealand','group':'English-speaking','hint':'Study programmes and institution information.'},
- {'name':'Ireland','slug':'ireland','group':'English-speaking','hint':'Higher education and scholarship opportunities.'},
- {'name':'South Africa','slug':'south-africa','group':'English-speaking','hint':'Universities and regional study opportunities.'},
- {'name':'Germany','slug':'germany','group':'Additional destinations','hint':'Check each programme’s language and entry requirements.'},
- {'name':'France','slug':'france','group':'Additional destinations','hint':'Check programme language and admission requirements.'},
- {'name':'Italy','slug':'italy','group':'Additional destinations','hint':'Review course language, costs and entry criteria.'},
- {'name':'Türkiye','slug':'turkiye','group':'Additional destinations','hint':'Compare programmes and the language of instruction.'},
+ {'name':'United Kingdom','slug':'united-kingdom','group':'English-speaking','hint':'Universities, colleges and scholarship routes.','lat':54.5,'lon':-3.2},
+ {'name':'United States','slug':'united-states','group':'English-speaking','hint':'Universities, colleges and funded programmes.','lat':39.5,'lon':-98.35},
+ {'name':'Canada','slug':'canada','group':'English-speaking','hint':'Study pathways, institutions and funding options.','lat':56.1,'lon':-106.3},
+ {'name':'Australia','slug':'australia','group':'English-speaking','hint':'International study and eligible scholarship options.','lat':-25.3,'lon':133.8},
+ {'name':'New Zealand','slug':'new-zealand','group':'English-speaking','hint':'Study programmes and institution information.','lat':-41.2,'lon':174.8},
+ {'name':'Ireland','slug':'ireland','group':'English-speaking','hint':'Higher education and scholarship opportunities.','lat':53.4,'lon':-8.2},
+ {'name':'South Africa','slug':'south-africa','group':'English-speaking','hint':'Universities and regional study opportunities.','lat':-29.0,'lon':24.0},
+ {'name':'Germany','slug':'germany','group':'Additional destinations','hint':'Check each programme’s language and entry requirements.','lat':51.2,'lon':10.4},
+ {'name':'France','slug':'france','group':'Additional destinations','hint':'Check programme language and admission requirements.','lat':46.2,'lon':2.2},
+ {'name':'Italy','slug':'italy','group':'Additional destinations','hint':'Review course language, costs and entry criteria.','lat':41.9,'lon':12.6},
+ {'name':'Türkiye','slug':'turkiye','group':'Additional destinations','hint':'Compare programmes and the language of instruction.','lat':39.0,'lon':35.0},
  {'name':'Global / multiple destinations','slug':'global-multiple-destinations','group':'International opportunities','hint':'Opportunities available across more than one country. Check each listing for its eligible locations.'},
 ]
 GLOBAL_DESTINATION_BY_SLUG = {item['slug']: item for item in GLOBAL_DESTINATIONS}
+
+# Official starting points for international applicants. These are links to the
+# authorities or national education portals; current eligibility and deadlines
+# must always be confirmed on the linked provider page.
+GLOBAL_COUNTRY_RESOURCES = {
+ 'united-kingdom': [
+  {'name':'Study UK · British Council','url':'https://study-uk.britishcouncil.org/','kind':'Study guidance','note':'Course discovery, application guidance and funding information.'},
+  {'name':'UCAS','url':'https://www.ucas.com/','kind':'Applications','note':'Undergraduate course search and application information.'},
+  {'name':'GREAT Scholarships for Kenya','url':'https://study-uk.britishcouncil.org/scholarships-funding/great-scholarships/kenya','kind':'Kenya scholarship route','note':'Check participating universities, courses and each institution’s deadline.'},
+ ],
+ 'united-states': [
+  {'name':'EducationUSA','url':'https://educationusa.state.gov/','kind':'Official advising network','note':'Guidance on U.S. university selection, funding, applications and student visas.'},
+  {'name':'Study in the States','url':'https://studyinthestates.dhs.gov/','kind':'Student visa information','note':'U.S. government information for international students and schools.'},
+ ],
+ 'canada': [
+  {'name':'EduCanada · Find programmes and costs','url':'https://www.educanada.ca/programs-programmes/index.aspx?lang=eng','kind':'Official study search','note':'Explore Canadian colleges, universities, programmes and study costs.'},
+  {'name':'Immigration, Refugees and Citizenship Canada','url':'https://www.canada.ca/en/immigration-refugees-citizenship/services/study-canada.html','kind':'Study permit information','note':'Check current study permit rules and requirements with the Canadian government.'},
+ ],
+ 'australia': [
+  {'name':'Study Australia','url':'https://www.studyaustralia.gov.au/','kind':'Official study portal','note':'Explore Australian education, student life and study pathways.'},
+  {'name':'Australia Awards Scholarships','url':'https://www.dfat.gov.au/people-to-people/australia-awards/australia-awards-scholarships','kind':'Government scholarships','note':'Check country eligibility, award coverage and the current application round.'},
+ ],
+ 'new-zealand': [
+  {'name':'Study with New Zealand','url':'https://www.studywithnewzealand.govt.nz/','kind':'Official study portal','note':'Explore providers, study options and information for international students.'},
+  {'name':'Scholarships for international students','url':'https://www.studywithnewzealand.govt.nz/en/international-students/scholarships','kind':'Scholarship search','note':'Search scholarships by nationality and study provider.'},
+  {'name':'Manaaki New Zealand Scholarships','url':'https://www.nzscholarships.govt.nz/','kind':'Government scholarships','note':'Check eligible countries, qualifications and the current application round.'},
+ ],
+ 'ireland': [
+  {'name':'Education in Ireland','url':'https://www.educationinireland.com/en/','kind':'Official study portal','note':'Explore higher education, institutions and guidance for international students.'},
+ ],
+ 'south-africa': [
+  {'name':'Department of Higher Education and Training','url':'https://www.dhet.gov.za/','kind':'Government education authority','note':'Use official government information to check the higher education framework and recognised institutions.'},
+ ],
+ 'germany': [
+  {'name':'DAAD · Study in Germany','url':'https://www.daad.de/en/studying-in-germany/','kind':'Official academic exchange service','note':'Explore German study options, international programmes and application guidance.'},
+  {'name':'DAAD Scholarship Database','url':'https://www.daad.de/en/studying-in-germany/scholarships/','kind':'Scholarship search','note':'Search funding options by applicant profile, subject and study level.'},
+ ],
+ 'france': [
+  {'name':'Campus France Kenya','url':'https://www.kenya.campusfrance.org/','kind':'Official national agency','note':'Find programmes, scholarships and guidance for applicants in Kenya.'},
+  {'name':'Campus France · Study in France','url':'https://www.campusfrance.org/en','kind':'Study guidance','note':'Explore French higher education and international student procedures.'},
+ ],
+ 'italy': [
+  {'name':'Universitaly · Find a programme','url':'https://www.universitaly.it/en/cerca-corsi?lingua=EN','kind':'Official programme search','note':'Search Italian higher education courses by subject, university, degree level and language.'},
+  {'name':'Universitaly · First steps in Italy','url':'https://www.universitaly.it/en/first-steps','kind':'Application guidance','note':'Review programme selection, entry requirements and pre-enrolment steps.'},
+ ],
+ 'turkiye': [
+  {'name':'Study in Türkiye','url':'https://www.studyinturkiye.gov.tr/','kind':'Study portal','note':'Explore higher education institutions and study opportunities in Türkiye.'},
+  {'name':'Türkiye Scholarships','url':'https://www.turkiyeburslari.gov.tr/','kind':'Government scholarships','note':'Check current scholarship levels, eligibility and application announcements.'},
+ ],
+ 'global-multiple-destinations': [
+  {'name':'Erasmus+ opportunities','url':'https://erasmus-plus.ec.europa.eu/opportunities','kind':'International programme','note':'Explore education, training and mobility opportunities supported by the European Union.'},
+  {'name':'Erasmus Mundus Joint Masters','url':'https://erasmus-plus.ec.europa.eu/opportunities/individuals/students/erasmus-mundus-joint-masters','kind':'Joint masters scholarships','note':'Check participating programmes, scholarship conditions and application links.'},
+ ],
+}
+
+GLOBAL_EMPLOYMENT_RESOURCES = [
+ {'name':'EURES — European Job Mobility Portal','url':'https://eures.europa.eu/index_en','kind':'European public employment network','note':'Search published vacancies and check each vacancy’s work-authorisation requirements.'},
+ {'name':'United Nations Careers','url':'https://careers.un.org/','kind':'International organisation careers','note':'Review each position’s nationality, education, experience and duty-station requirements.'},
+ {'name':'WHO Careers','url':'https://www.who.int/careers','kind':'International organisation careers','note':'Check current job descriptions, contract types and eligibility on the official vacancy.'},
+ {'name':'EURAXESS Jobs & Opportunities','url':'https://euraxess.ec.europa.eu/jobs','kind':'Research and academic careers','note':'Explore research roles and fellowship opportunities; verify host-country work rules.'},
+]
+
+GLOBAL_GUIDES = {
+ 'study-abroad-for-kenyans': {
+  'title':'Study Abroad for Kenyans','kicker':'KENYAN APPLICANT GUIDE',
+  'description':'A practical guide for Kenyan students comparing overseas universities, courses, admission requirements, scholarships, funding and student visa steps.',
+  'intro':'Compare a course and destination, confirm the entry rules with the university, then prepare your funding and application documents.',
+  'steps':[
+   ('Choose a course and level','Decide whether you are applying for a diploma, undergraduate degree, postgraduate degree, doctorate, exchange or short programme.'),
+   ('Check academic eligibility','Compare your KCSE, diploma, degree or other qualifications with the exact university entry requirements. Ask the admissions office when equivalency is unclear.'),
+   ('Compare the full cost','Check tuition, accommodation, living expenses, insurance, travel, application charges and proof-of-funds requirements.'),
+   ('Find funding','Check university awards, government scholarships, foundations and subject-specific funding. Confirm whether Kenyan applicants are eligible.'),
+   ('Apply through the official route','Submit through the university or recognised national application portal. Keep copies of every submission and deadline.'),
+   ('Arrange immigration and travel','After an offer, follow the destination government’s current student visa process and confirm health, housing and arrival requirements.'),
+  ],
+  'notes':['A Kenya Schools interest profile is not an admission or visa application.','Never pay a personal account for a promised admission, scholarship or visa. Verify the provider and official payment instructions.'],
+ },
+ 'scholarships-for-kenyan-students': {
+  'title':'Scholarships for Kenyan Students','kicker':'FUNDING DISCOVERY',
+  'description':'Find official scholarship routes for Kenyan students considering undergraduate, masters, PhD and other international study programmes.',
+  'intro':'Start with funding providers that publish their own eligibility, award coverage and deadlines. Then compare the award with your chosen course and university.',
+  'steps':[
+   ('Select your study level','Undergraduate, postgraduate, doctoral, research, exchange or professional development.'),
+   ('Match the country and subject','Some awards are limited by nationality, degree level, academic field or development priority.'),
+   ('Check what the award covers','Separate full funding from tuition discounts. Confirm whether travel, accommodation, insurance and living costs are included.'),
+   ('Prepare evidence early','Typical requirements can include academic transcripts, certificates, references, a CV, a statement of purpose and proof of language ability. The provider’s list is final.'),
+   ('Submit before the official deadline','Use the scholarship provider’s own application portal and save the confirmation.'),
+  ],
+  'notes':['Scholarship conditions and deadlines change between application rounds. Confirm the current round on the official provider website.'],
+ },
+ 'study-abroad-courses': {
+  'title':'Study Abroad Courses and Programmes','kicker':'COURSE DISCOVERY',
+  'description':'Explore overseas university courses for Kenyan applicants, compare degree levels and check programme language, entry requirements, costs and accreditation.',
+  'intro':'Choose the subject first, then compare the programme content and entry requirements at each institution.',
+  'steps':[
+   ('Choose a subject','Compare computing and information technology, engineering, business, health sciences, education, law, agriculture, arts and social sciences.'),
+   ('Choose a qualification','Check diploma, bachelor’s, master’s, doctoral, foundation and short-course routes.'),
+   ('Compare the actual curriculum','Read modules, practical components, placements, research requirements and teaching language—not only the course title.'),
+   ('Confirm recognition and progression','Ask the relevant professional or academic body in Kenya whether the qualification meets your intended recognition or registration route.'),
+   ('Check cost and funding','Compare tuition, living costs and eligible scholarships for the exact intake and course.'),
+  ],
+  'notes':['A course appearing in a search portal does not itself confirm admission, professional recognition or a student visa.'],
+ },
+ 'study-abroad-universities': {
+  'title':'Universities Abroad for Kenyan Students','kicker':'UNIVERSITY DISCOVERY',
+  'description':'Discover overseas universities and official national course portals, then compare recognition, campus, course requirements, tuition and scholarships.',
+  'intro':'Use recognised national portals and university admissions pages to build a shortlist based on your course, budget and entry qualifications.',
+  'steps':[
+   ('Shortlist by course','Start with your intended subject and qualification level; then compare programmes at institutions in your preferred countries.'),
+   ('Check recognition','Confirm that the institution and programme are recognised by the relevant authority in the destination country and, where needed, in Kenya.'),
+   ('Check the campus and delivery','Confirm the teaching campus, full-time or online delivery, teaching language and any compulsory placements.'),
+   ('Contact admissions directly','Ask the university to assess your Kenyan qualifications and provide a written fee and entry requirement breakdown.'),
+  ],
+  'notes':['Use the official university website to confirm campus, accreditation, fees, admissions and the exact programme before paying any application fee.'],
+ },
+ 'international-opportunities-for-kenyans': {
+  'title':'International Opportunities for Kenyans','kicker':'GLOBAL OPPORTUNITY DISCOVERY','pathway':'study',
+  'description':'Explore verified study, scholarship, fellowship, internship and international opportunity listings for eligible Kenyan applicants.',
+  'intro':'Choose your goal, review opportunities that match your profile and apply through the original provider.',
+  'steps':[
+   ('Choose your pathway','Select study, scholarship, research, internship or overseas employment.'),
+   ('Check eligibility','Review nationality, qualifications, experience, age limits, funding and destination requirements.'),
+   ('Apply with the provider','Use the official application route and confirm deadlines, fees and documents before submitting.'),
+  ],
+  'notes':['Only listings marked verified have passed the platform’s source review. The final provider decides eligibility and selection.'],
+ },
+ 'overseas-jobs-for-kenyans': {
+  'title':'Overseas Jobs for Kenyans','kicker':'INTERNATIONAL CAREER DISCOVERY','pathway':'employment',
+  'description':'Find verified international employment opportunities and official career resources for Kenyan applicants, including vacancy, employer and work-authorisation checks.',
+  'intro':'Search real vacancies, confirm the employer and work-authorisation route, then apply through the official employer channel.',
+  'steps':[
+   ('Choose your profession','Set your occupation, qualifications, experience and target countries.'),
+   ('Verify the employer and vacancy','Check the original employer website, contract, salary, location and recruitment status.'),
+   ('Confirm work permission','Check the destination government’s current visa and work-permit route before accepting an offer.'),
+  ],
+  'notes':['Never pay a personal account for a promised job, visa or work permit. Verify any recruiter and vacancy before sharing documents or money.'],
+ },
+}
 GLOBAL_PLANS = {
  'basic': {'label':'BASIC','price':600,'countries':1,'scope':'One selected country','credits':5},
  'vip': {'label':'VIP','price':1500,'countries':3,'scope':'Up to three selected countries','credits':5},
@@ -212,6 +350,8 @@ SCHEMA=r'''
     ownership TEXT DEFAULT '',
     levels TEXT DEFAULT '',
     county TEXT DEFAULT '',
+    sub_county TEXT DEFAULT '',
+    constituency TEXT DEFAULT '',
     town TEXT DEFAULT '',
     accommodation TEXT DEFAULT '',
     gender TEXT DEFAULT '',
@@ -551,7 +691,14 @@ def migrate_schema(c):
   status TEXT NOT NULL DEFAULT 'new',
   admin_note TEXT DEFAULT '',
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  acquisition_source TEXT DEFAULT '',
+  acquisition_landing_path TEXT DEFAULT '',
+  acquisition_referrer_host TEXT DEFAULT '',
+  acquisition_utm_source TEXT DEFAULT '',
+  acquisition_utm_medium TEXT DEFAULT '',
+  acquisition_utm_campaign TEXT DEFAULT '',
+  acquisition_recorded_at TEXT DEFAULT ''
  );
  CREATE INDEX IF NOT EXISTS idx_global_applicants_status ON global_applicant_intakes(status,created_at);
  CREATE INDEX IF NOT EXISTS idx_global_applicants_pathway ON global_applicant_intakes(pathway,created_at);
@@ -688,6 +835,7 @@ def migrate_schema(c):
  """)
  c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('TVETA official accredited institutions register','https://tveta.go.ke/accredited-institutions','official_register','active',migration_timestamp))
  c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('Commission for University Education — university status register','https://www.cue.or.ke/index.php?Itemid=189&id=21&option=com_content&view=article','official_register','active',migration_timestamp))
+ c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('Commission for University Education — approved university list (November 2026)','https://www.cue.or.ke/index.php?Itemid=492&id=81&option=com_phocadownload&view=category','official_register','active',migration_timestamp))
  _global_additions={
   'global_applicant_intakes': {
    'account_id': "TEXT DEFAULT ''", 'password_hash': "BLOB", 'security_question': "TEXT DEFAULT ''",
@@ -699,7 +847,11 @@ def migrate_schema(c):
    'plan_code': "TEXT DEFAULT ''", 'payment_state': "TEXT NOT NULL DEFAULT 'not_requested'",
    'monitoring_starts_at': "TEXT DEFAULT ''", 'monitoring_ends_at': "TEXT DEFAULT ''",
    'credits_total': "INTEGER NOT NULL DEFAULT 0", 'credits_used': "INTEGER NOT NULL DEFAULT 0",
-   'last_match_check_at': "TEXT DEFAULT ''", 'admin_approved_at': "TEXT DEFAULT ''"
+   'last_match_check_at': "TEXT DEFAULT ''", 'admin_approved_at': "TEXT DEFAULT ''",
+   'acquisition_source': "TEXT DEFAULT ''", 'acquisition_landing_path': "TEXT DEFAULT ''",
+   'acquisition_referrer_host': "TEXT DEFAULT ''", 'acquisition_utm_source': "TEXT DEFAULT ''",
+   'acquisition_utm_medium': "TEXT DEFAULT ''", 'acquisition_utm_campaign': "TEXT DEFAULT ''",
+   'acquisition_recorded_at': "TEXT DEFAULT ''"
   },
   'global_provider_requests': {'membership_fee_kes': "INTEGER NOT NULL DEFAULT 0"},
   'global_opportunities': {
@@ -720,6 +872,7 @@ def migrate_schema(c):
   for _col,_definition in _cols.items():
    if _col not in _existing:c.execute(f'ALTER TABLE {_table} ADD COLUMN {_col} {_definition}')
  c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_global_applicant_account_id ON global_applicant_intakes(account_id) WHERE account_id IS NOT NULL AND account_id<>''")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_global_applicant_acquisition ON global_applicant_intakes(acquisition_source,created_at)")
  c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_global_feed_item_unique ON global_opportunities(source_feed_id,source_guid) WHERE source_feed_id IS NOT NULL AND source_guid<>''")
  c.execute("CREATE INDEX IF NOT EXISTS idx_global_feed_health ON global_feed_sources(active,last_checked_at,failure_streak)")
  for _key,_value in [
@@ -757,8 +910,10 @@ def migrate_schema(c):
   if not c.execute('SELECT 1 FROM global_feed_sources WHERE lower(feed_url)=lower(?)',(_source[1],)).fetchone():
    c.execute("INSERT INTO global_feed_sources(source_name,feed_url,country,opportunity_type,source_category,source_kind,active,created_at) VALUES(?,?,?,?,?,'auto',1,?)",(*_source, migration_timestamp))
  school_cols=[r['name'] for r in c.execute('PRAGMA table_info(schools)')]
- if 'senior_school_cluster' not in school_cols:
-  c.execute("ALTER TABLE schools ADD COLUMN senior_school_cluster TEXT DEFAULT ''")
+ for _column,_definition in (('senior_school_cluster',"TEXT DEFAULT ''"),('sub_county',"TEXT DEFAULT ''"),('constituency',"TEXT DEFAULT ''")):
+  if _column not in school_cols:c.execute(f'ALTER TABLE schools ADD COLUMN {_column} {_definition}')
+ c.execute("CREATE INDEX IF NOT EXISTS idx_schools_constituency ON schools(county,constituency,status)")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_schools_subcounty ON schools(county,sub_county,status)")
  # Recover the cluster from the existing imported C1 source records without
  # changing any school profile's other curriculum information.
  c.execute("UPDATE schools SET senior_school_cluster='C1' WHERE COALESCE(senior_school_cluster,'')='' AND (curriculum LIKE '%Senior School (C1)%' OR levels='C1 Senior Secondary')")
@@ -1230,7 +1385,7 @@ with conn() as c:
  if c.execute('SELECT COUNT(*) FROM schools').fetchone()[0]==0:
   for r in SEED:
    name,slug,cat,own,levels,county,town,accom,gender,curr,web,desc=r; t=now()
-   c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,website,description,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'recognised','none','published',?,1,?,'',?,?,?)",(name,slug,cat,own,levels,county,town,accom,gender,curr,web,desc,'Recognised public-information listing. The institution has not yet claimed or confirmed this profile on SCHOOLS.',t,t,t,t))
+   c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,sub_county,constituency,town,accommodation,gender,curriculum,website,description,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'recognised','none','published',?,1,?,'',?,?,?)",(name,slug,cat,own,levels,county,'','',town,accom,gender,curr,web,desc,'Recognised public-information listing. The institution has not yet claimed or confirmed this profile on SCHOOLS.',t,t,t,t))
 
 
 # Additional institution records for the national showcase. Existing records are
@@ -1392,10 +1547,10 @@ def import_public_senior_schools():
     "Confirm current admissions, programmes, boarding availability and requirements directly with the school."
    )
    c.execute("""INSERT INTO schools
-    (name,slug,category,ownership,levels,county,town,gender,curriculum,senior_school_cluster,description,
+    (name,slug,category,ownership,levels,county,sub_county,constituency,town,gender,curriculum,senior_school_cluster,description,
      trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,
      last_renewed_at,created_at,updated_at)
-    VALUES(?,?,'school','Public','C1 Senior Secondary',?,?,?, 'CBC Senior School','C1',?,
+    VALUES(?,?,'school','Public','C1 Senior Secondary',?,?, '', '',?, 'CBC Senior School','C1',?,
      'unverified','none','published',?,1,?,'','',?,?)""",
     (name,slug,county,subcounty,gender,description,C1_SOURCE_NOTE,timestamp,timestamp,timestamp))
    added+=1
@@ -1518,8 +1673,25 @@ def page(template,**kwargs):
    {'@type':'FAQPage','mainEntity':faq_items}
   ]}
  elif template=='global-country':
-  ctx.setdefault('metaTitle', 'Study Opportunities in '+kwargs.get('destination',{}).get('name','your destination')+' | Global Opportunities')
-  ctx.setdefault('metaDescription', 'Explore study and scholarship information for '+kwargs.get('destination',{}).get('name','international destinations')+'. Check official entry requirements and verified opportunity updates.')
+  country_name=kwargs.get('destination',{}).get('name','your destination')
+  ctx.update(metaTitle='Study in '+country_name+' from Kenya | Scholarships & Universities | Kenya Schools',
+   metaDescription='Explore study in '+country_name+' from Kenya. Compare university routes, entry requirements, scholarships and current verified opportunities for Kenyan students.',
+   pageImage=current_site()+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools study abroad destination guide for '+country_name)
+ elif template=='study-abroad-guide':
+  guide=kwargs.get('guide',{}); guide_slug=kwargs.get('guideSlug','study-abroad-for-kenyans'); guide_url=current_site()+'/'+guide_slug
+  ctx.update(metaTitle=guide.get('title','Study Abroad for Kenyans')+' | Kenya Schools',metaDescription=guide.get('description','Explore study abroad information and verified opportunities for Kenyan applicants.'),canonical=guide_url,pageImage=current_site()+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools international education and scholarship guide')
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'CollectionPage','@id':guide_url+'#page','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':guide_url,'inLanguage':'en-KE','isPartOf':{'@id':current_site()+'/#website'},'about':[{'@type':'Thing','name':guide.get('title','Study abroad')},{'@type':'Thing','name':'Kenyan international students'}]},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Study and Work Abroad','item':current_site()+'/opportunities-abroad'},{'@type':'ListItem','position':3,'name':guide.get('title','Study Abroad'),'item':guide_url}]}
+  ]}
+ elif template=='global-world-map':
+  map_url=current_site()+'/opportunities-abroad/map'
+  items=[{'@type':'ListItem','position':i+1,'name':d['name'],'url':current_site()+'/opportunities-abroad/'+d['slug']} for i,d in enumerate(kwargs.get('destinations',[])) if d.get('slug')!='global-multiple-destinations']
+  ctx.update(metaTitle='Study Abroad Countries Map for Kenyans | Kenya Schools',metaDescription='Explore overseas study destinations for Kenyan students on an interactive country map. Open destination guides and official scholarship, university and course resources.',canonical=map_url)
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'CollectionPage','@id':map_url+'#page','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':map_url,'inLanguage':'en-KE','mainEntity':{'@type':'ItemList','name':'Study abroad destinations','numberOfItems':len(items),'itemListElement':items}},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Study and Work Abroad','item':current_site()+'/opportunities-abroad'},{'@type':'ListItem','position':3,'name':'World destination map','item':map_url}]}
+  ]}
  elif template=='global-listings':
   ctx.update(metaTitle='Verified Study, Scholarship & Global Opportunity Listings | Kenya Schools',metaDescription='Browse manually reviewed opportunity information and open official institution or employer application pages.')
  elif template=='global-offer':
@@ -1844,8 +2016,9 @@ def record_public_visit():
  path=request.path or '/'
  if path.startswith(('/admin','/static','/css','/js','/images','/uploads','/healthz','/pulse_receiver')) or path in ('/favicon.ico','/robots.txt','/sitemap.xml'):
   return
- # Optional analytics are off until a visitor opts in through Cookie settings.
+ # Optional analytics and attribution are off until the visitor opts in.
  if request.cookies.get('schools_analytics') != '1':
+  session.pop('acq_first_touch',None)
   return
  if request.method != 'GET' or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
   return
@@ -1853,6 +2026,29 @@ def record_public_visit():
  if any(token in agent for token in ('bot','crawler','spider','slurp','headless','uptime','monitoring')):
   return
  try:
+  if not isinstance(session.get('acq_first_touch'),dict):
+   captured={}
+   raw_capture=request.cookies.get('schools_acq_first_touch','')
+   if raw_capture:
+    try:captured=json.loads(unquote(raw_capture))
+    except Exception:captured={}
+   if not isinstance(captured,dict):captured={}
+   referrer_host=safe(captured.get('referrer_host'),160).lower() or ((urlparse(request.referrer).hostname or '').lower() if request.referrer else '')
+   utm_source=safe(captured.get('utm_source'),100).lower() or safe(request.args.get('utm_source'),100).lower()
+   utm_medium=safe(captured.get('utm_medium'),100).lower() or safe(request.args.get('utm_medium'),100).lower()
+   utm_campaign=safe(captured.get('utm_campaign'),120) or safe(request.args.get('utm_campaign'),120)
+   acquisition_source=safe(captured.get('source'),60).lower()
+   if not acquisition_source:
+    if utm_source: acquisition_source='google' if 'google' in utm_source else utm_source[:60]
+    elif referrer_host and ('google.' in referrer_host): acquisition_source='google'
+    elif referrer_host and ('bing.' in referrer_host): acquisition_source='bing'
+    elif referrer_host and ('yahoo.' in referrer_host): acquisition_source='yahoo'
+    elif referrer_host and ('duckduckgo.' in referrer_host): acquisition_source='duckduckgo'
+    elif referrer_host: acquisition_source='referral'
+    else: acquisition_source='direct'
+   session['acq_first_touch']={'source':acquisition_source,'landing_path':safe(captured.get('landing_path'),240) or path[:240],
+    'referrer_host':referrer_host[:160],'utm_source':utm_source,'utm_medium':utm_medium,
+    'utm_campaign':utm_campaign,'recorded_at':safe(captured.get('recorded_at'),50) or now()}
   # Daily pseudonymous key; no IP address is stored.
   from hashlib import sha256
   raw=(request.cookies.get('schools_visit') or secrets.token_urlsafe(24))
@@ -1946,7 +2142,7 @@ def _queue_background_discovery(query):
      age=(datetime.now(timezone.utc)-datetime.fromisoformat(previous['last_started_at'])).total_seconds()
      if age<1800:return
     except Exception:pass
-   c.execute('INSERT INTO institution_discovery_searches(query,last_started_at) VALUES(?,?) ON CONFLICT(query) DO UPDATE SET last_started_at=excluded.last_started_at',(key,datetime.now(timezone.utc).isoformat()))
+   c.execute('INSERT INTO institution_discovery_searches(query,last_started_at) VALUES(?,?) ON CONFLICT(query) DO UPDATE SET last_started_at=excluded.last_started_at,last_finished_at=NULL,found_count=0,error_count=0',(key,datetime.now(timezone.utc).isoformat()))
   _DISCOVERY_ACTIVE.add(key)
  def worker():
   found=errors=0
@@ -1958,22 +2154,45 @@ def _queue_background_discovery(query):
 
 @app.get('/schools')
 def schools():
- fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100),('cluster',4)]}
+ fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('sub_county',100),('constituency',100),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100),('cluster',4)]}
  cond=[]; vals=[]; q=fields['q']
- if q:cond.append('(name LIKE ? OR description LIKE ? OR town LIKE ? OR county LIKE ? OR ownership LIKE ? OR levels LIKE ? OR accommodation LIKE ? OR curriculum LIKE ?)'); vals += [f'%{q}%']*8
+ if q:cond.append('(name LIKE ? OR description LIKE ? OR town LIKE ? OR county LIKE ? OR sub_county LIKE ? OR constituency LIKE ? OR ownership LIKE ? OR levels LIKE ? OR accommodation LIKE ? OR curriculum LIKE ? OR fees_range LIKE ? OR address LIKE ?)'); vals += [f'%{q}%']*12
  for k in ('county','ownership','category','gender'):
   if fields[k]:cond.append(k+'=?'); vals.append(fields[k])
- for k in ('level','accommodation','town','curriculum'):
+ for k in ('sub_county','constituency','level','accommodation','town','curriculum'):
   if fields[k]:cond.append(k+' LIKE ?'); vals.append('%'+fields[k]+'%')
  if fields['cluster'] in ('C1','C2','C3','C4'):
   cond.append('senior_school_cluster=?'); vals.append(fields['cluster'])
  results=active_schools(('AND '+' AND '.join(cond)) if cond else '',vals)
- ctx={'schools':results,'filters':fields,'title':'Explore institutions','intro':'Search schools, colleges and universities across Kenya.','counties':COUNTIES}
+ with conn() as county_conn:
+  county_rows=[dict(x) for x in county_conn.execute("SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county COLLATE NOCASE",(now(),)).fetchall()]
+ ctx={'schools':results,'filters':fields,'title':'Explore schools, colleges & universities in Kenya','intro':'Search institutions by name, county, constituency, sub-county, town, level, ownership and C1–C4 cluster.','counties':COUNTIES,'countyDirectoryLinks':[{'name':r['county'],'count':r['count'],'href':'/schools-in-'+slugify(r['county'])} for r in county_rows]}
  if q and not results: _queue_background_discovery(q)
  with conn() as discovery_conn:
-  discovery_matches=[dict(x) for x in discovery_conn.execute("SELECT * FROM institution_discovery_candidates WHERE status IN ('new','reviewing','approved') AND name LIKE ? ORDER BY confidence DESC LIMIT 5",(f'%{q}%',)).fetchall()] if q and not results else []
+  query_terms=[t for t in re.findall(r'[a-z0-9]+',q.casefold()) if t not in {'the','and','for','in','of','school','schools','institution','institutions','kenya','near','find','search'} and len(t)>2] if q else []
+  if q and not results and query_terms:
+   match_clause=' OR '.join('lower(name) LIKE ?' for _ in query_terms)
+   discovery_matches=[dict(x) for x in discovery_conn.execute("SELECT * FROM institution_discovery_candidates WHERE status IN ('new','reviewing','approved') AND ("+match_clause+") ORDER BY confidence DESC LIMIT 5",[f'%{t}%' for t in query_terms]).fetchall()]
+  else: discovery_matches=[]
  ctx['discovery_matches']=discovery_matches
  out=page('directory',**ctx); return out
+
+@app.get('/api/institution-discovery/status')
+@limiter.limit('20 per minute')
+def institution_discovery_status():
+ query=safe(request.args.get('q'),120)
+ key=re.sub(r'\s+',' ',query.casefold()).strip()[:120]
+ if len(key)<3:return jsonify({'status':'idle','candidates':[]})
+ terms=[t for t in re.findall(r'[a-z0-9]+',query.casefold()) if t not in {'the','and','for','in','of','school','schools','institution','institutions','kenya','near','find','search'} and len(t)>2]
+ with conn() as c:
+  search=c.execute('SELECT last_started_at,last_finished_at,found_count,error_count FROM institution_discovery_searches WHERE query=?',(key,)).fetchone()
+  if terms:
+   clause=' OR '.join('lower(name) LIKE ?' for _ in terms)
+   rows=c.execute("SELECT name,category,county,town,source_name,source_url,status,confidence FROM institution_discovery_candidates WHERE status IN ('new','reviewing','approved') AND ("+clause+") ORDER BY confidence DESC,last_seen_at DESC LIMIT 8",[f'%{t}%' for t in terms]).fetchall()
+  else: rows=[]
+ candidates=[dict(x) for x in rows]
+ state='found' if candidates else ('searching' if search and not search['last_finished_at'] else 'checked')
+ return jsonify({'status':state,'candidates':candidates,'found':int(search['found_count'] or 0) if search else 0})
 
 @app.get('/find-school')
 def guided_school_finder():
@@ -2125,7 +2344,11 @@ def _discover_from_approved_sources(query='', max_sources=5):
      if re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',label,re.I):rows.append((label,final_url))
    for name,source_link in rows:
     name=safe(re.sub(r'\s+',' ',unescape(name)),180)
-    if len(name)<5 or (query and query.casefold() not in name.casefold() and name.casefold() not in query.casefold()):continue
+    normalised_name=re.sub(r'[^a-z0-9 ]+',' ',name.casefold())
+    generic_labels={'approved universities','list of approved universities','universities','university register','approved institutions','accredited institutions','institutions register','list of institutions','download','view all','university list','list of universities'}
+    if normalised_name.strip() in generic_labels or normalised_name.strip().startswith(('list of ','download ','approved univers','universities ','university register','approved institution','accredited institution','register of ')):continue
+    query_terms=[t for t in re.findall(r'[a-z0-9]+',query.casefold()) if t not in {'the','and','for','in','of','school','schools','institution','institutions','kenya','near','find','search'} and len(t)>2]
+    if len(name)<5 or (query_terms and not all(t in name.casefold() for t in query_terms)):continue
     if not re.search(r'\b(school|academy|college|university|polytechnic|institute|vocational|training centre|tv(et)?|secondary|primary)\b',name,re.I):continue
     category='university' if re.search(r'university',name,re.I) else ('college' if re.search(r'college|polytechnic|institute|tv(et)?',name,re.I) else 'school')
     with conn() as c:
@@ -2308,9 +2531,9 @@ def admin_institution_suggestion_review(suggestion_id):
 @app.get('/directory/<category>')
 def directory(category):
  category=category if category in ('school','college','university') else 'school'; label={'school':'Schools','college':'Colleges & TVET institutions','university':'Universities'}[category]
- fields={'category':category,'q':'','county':safe(request.args.get('county'),80),'ownership':safe(request.args.get('ownership'),40),'level':safe(request.args.get('level'),60),'accommodation':safe(request.args.get('accommodation'),40),'gender':'','town':'','curriculum':''}
+ fields={'category':category,'q':safe(request.args.get('q'),120),'county':safe(request.args.get('county'),80),'sub_county':safe(request.args.get('sub_county'),100),'constituency':safe(request.args.get('constituency'),100),'ownership':safe(request.args.get('ownership'),40),'level':safe(request.args.get('level'),60),'accommodation':safe(request.args.get('accommodation'),40),'gender':'','town':safe(request.args.get('town'),80),'curriculum':''}
  cond=['AND category=?']; vals=[category]
- for k in ('ownership','county'):
+ for k in ('ownership','county','sub_county','constituency'):
   if fields[k]:cond.append('AND '+k+'=?'); vals.append(fields[k])
  for k in ('level','accommodation'):
   if fields[k]:cond.append('AND '+k+' LIKE ?'); vals.append('%'+fields[k]+'%')
@@ -2322,21 +2545,168 @@ def international_schools_directory():
 
 @app.get('/<schoolKind>-schools-in-<county>')
 def county_kind(schoolKind,county):
- if schoolKind not in ('private','public','boarding'):return error_page('Page not found','The requested education category was not found.',404)
- county=next((x for x in COUNTIES if slugify(x)==county),county.replace('-',' ').title()); cond=['AND category=?','AND lower(county)=lower(?)']; vals=['school',county]
- if schoolKind in ('private','public'):cond.append('AND ownership=?'); vals.append(schoolKind.title())
- else:cond.append('AND accommodation LIKE ?'); vals.append('%Boarding%')
- label={'private':'Private schools','public':'Public schools','boarding':'Boarding schools'}[schoolKind]
- f={'category':'school','q':'','county':county,'ownership':schoolKind.title() if schoolKind!='boarding' else '', 'level':'','accommodation':'Boarding' if schoolKind=='boarding' else '','gender':'','town':'','curriculum':''}
- return page('directory',schools=active_schools(' '.join(cond),vals),filters=f,title=f'{label} in {county}',intro=f'Explore {label.lower()} in {county}, Kenya.',counties=COUNTIES)
+ allowed=('private','public','boarding','pre-primary','primary','junior','secondary','senior','day','boys','girls','mixed')
+ if schoolKind not in allowed:return error_page('Page not found','The requested education category was not found.',404)
+ national=(county=='kenya')
+ county= 'Kenya' if national else next((x for x in COUNTIES if slugify(x)==county),county.replace('-',' ').title())
+ cond=['AND category=?']; vals=['school']
+ if not national:cond.append('AND lower(county)=lower(?)'); vals.append(county)
+ ownership=''; level=''; accommodation=''; gender=''
+ if schoolKind in ('private','public'):
+  ownership=schoolKind.title();cond.append('AND ownership=?');vals.append(ownership)
+ elif schoolKind=='boarding':
+  accommodation='Boarding';cond.append('AND lower(accommodation) LIKE ?');vals.append('%boarding%')
+ elif schoolKind=='day':
+  accommodation='Day';cond.append('AND lower(accommodation) LIKE ?');vals.append('%day%')
+ elif schoolKind in ('pre-primary','primary','junior','secondary','senior'):
+  level={'pre-primary':'Pre-primary','primary':'Primary','junior':'Junior','secondary':'Secondary','senior':'Senior'}[schoolKind]
+  if schoolKind=='senior':cond.append("AND (COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%')")
+  elif schoolKind=='pre-primary':cond.append("AND (lower(levels) LIKE '%pre-primary%' OR lower(levels) LIKE '%nursery%' OR lower(levels) LIKE '%early childhood%')")
+  else:cond.append('AND lower(levels) LIKE ?');vals.append('%'+level.lower()+'%')
+ elif schoolKind in ('boys','girls','mixed'):
+  gender=schoolKind.title();cond.append('AND lower(gender) LIKE ?');vals.append('%'+gender.lower()+'%')
+ labels={'private':'Private schools','public':'Public schools','boarding':'Boarding schools','pre-primary':'Pre-primary and nursery schools','primary':'Primary schools','junior':'Junior schools','secondary':'Secondary schools','senior':'Senior schools','day':'Day schools','boys':'Boys schools','girls':'Girls schools','mixed':'Mixed schools'}
+ label=labels[schoolKind]
+ f={'category':'school','q':'','county':'' if national else county,'sub_county':'','constituency':'','ownership':ownership,'level':level,'accommodation':accommodation,'gender':gender,'town':'','curriculum':'','cluster':''}
+ records=active_schools(' '.join(cond),vals)
+ canonical=current_site()+'/'+schoolKind+'-schools-in-'+slugify(county)
+ area='Kenya' if national else county+' County, Kenya'
+ return page('directory',schools=records,filters=f,title=f'{label} in {area}',intro=f'Explore published {label.lower()} in {area}. Compare actual institution profiles and confirm school details with the institution.',counties=COUNTIES,metaTitle=f'{label} in {area} | Kenya Schools',metaDescription=f'Find {label.lower()} in {area}. Explore published school profiles, education levels, locations and contacts.',canonical=canonical,robots='index,follow' if len(records)>=3 else 'noindex,follow')
+@app.get('/schools-in-kenya')
+def schools_in_kenya():
+ results=active_schools("AND category='school'")
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ with conn() as c:
+  county_rows=[dict(x) for x in c.execute("SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county COLLATE NOCASE",(now(),)).fetchall()]
+ links=[{'name':r['county'],'count':r['count'],'href':'/schools-in-'+slugify(r['county'])} for r in county_rows]
+ return page('directory',schools=results,filters=fields,title='Schools in Kenya',intro='Discover primary, junior, secondary and senior schools across Kenya. Browse by county, constituency, sub-county, town, school type and C1–C4 cluster where records are available.',counties=COUNTIES,countyDirectoryLinks=links,metaTitle='Schools in Kenya | Primary, Junior, Secondary & Senior Schools | Kenya Schools',metaDescription='Find schools in Kenya by county, constituency, sub-county and town. Explore primary, junior, secondary, boarding, day, public and private school profiles.',canonical=current_site()+'/schools-in-kenya',robots='index,follow' if len(results)>=3 else 'noindex,follow')
+
 @app.get('/schools-in-<county>')
 def county_all(county):
- county=next((x for x in COUNTIES if slugify(x)==county),county.replace('-',' ').title()); results=active_schools('AND lower(county)=lower(?) AND category=?',[county,'school']); f={'category':'','q':'','county':county,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':''}
- return page('directory',schools=results,filters=f,title=f'Schools in {county}, Kenya',intro=f'Explore published primary, junior and secondary school profiles in {county}, Kenya. Filter by ownership, education level, boarding and locality.',counties=COUNTIES)
+ county=next((x for x in COUNTIES if slugify(x)==county),county.replace('-',' ').title()); results=active_schools('AND lower(county)=lower(?) AND category=?',[county,'school']); f={'category':'','q':'','county':county,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=results,filters=f,title=f'Schools in {county}, Kenya',intro=f'Explore published primary, junior and secondary school profiles in {county}, Kenya. Filter by ownership, education level, boarding and locality.',counties=COUNTIES,localSeoLinks=_county_local_seo_links(county),metaTitle=f'Schools in {county}, Kenya | Primary, Junior & Secondary | Kenya Schools',metaDescription=f'Find schools in {county} County, Kenya. Browse published primary, junior and secondary school profiles by location, ownership, education level and boarding options.',canonical=current_site()+'/schools-in-'+slugify(county),robots='index,follow' if len(results)>=3 else 'noindex,follow')
+def _county_local_seo_links(county_name):
+ with conn() as c:
+  towns=[dict(r) for r in c.execute("SELECT town AS label,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND COALESCE(town,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY town HAVING COUNT(*)>=3 ORDER BY count DESC,town COLLATE NOCASE LIMIT 30",(county_name,now())).fetchall()]
+  constituencies=[dict(r) for r in c.execute("SELECT constituency AS label,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND COALESCE(constituency,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY constituency HAVING COUNT(*)>=3 ORDER BY count DESC,constituency COLLATE NOCASE LIMIT 30",(county_name,now())).fetchall()]
+  sub_counties=[dict(r) for r in c.execute("SELECT sub_county AS label,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND COALESCE(sub_county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY sub_county HAVING COUNT(*)>=3 ORDER BY count DESC,sub_county COLLATE NOCASE LIMIT 30",(county_name,now())).fetchall()]
+ county_slug=slugify(county_name)
+ return ([{'label':'Schools in '+x['label'],'href':'/schools-in-town/'+county_slug+'/'+slugify(x['label']),'count':x['count']} for x in towns]+
+         [{'label':x['label']+' Constituency schools','href':'/schools-in-constituency/'+county_slug+'/'+slugify(x['label']),'count':x['count']} for x in constituencies]+
+         [{'label':'Schools in '+x['label']+' sub-county','href':'/schools-in-sub-county/'+county_slug+'/'+slugify(x['label']),'count':x['count']} for x in sub_counties])
+
+@app.get('/schools-in-sub-county/<county_slug>/<subcounty_slug>')
+def schools_in_sub_county(county_slug,subcounty_slug):
+ county_name=next((x for x in COUNTIES if slugify(x)==county_slug),None)
+ if not county_name:abort(404)
+ with conn() as c:
+  names=[r[0] for r in c.execute("SELECT DISTINCT sub_county FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND COALESCE(sub_county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY sub_county COLLATE NOCASE",(county_name,now())).fetchall()]
+ subcounty_name=next((x for x in names if slugify(x)==subcounty_slug),None)
+ if not subcounty_name:abort(404)
+ rows=active_schools("AND category='school' AND lower(county)=lower(?) AND lower(sub_county)=lower(?)",[county_name,subcounty_name])
+ fields={'category':'school','q':'','county':county_name,'sub_county':subcounty_name,'constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {subcounty_name}, {county_name}',intro=f'Find published school profiles in {subcounty_name} Sub-County, {county_name} County, Kenya. Compare school levels, locations and available contact information.',counties=COUNTIES,metaTitle=f'Schools in {subcounty_name} Sub-County, {county_name} County | Kenya Schools',metaDescription=f'Explore schools in {subcounty_name}, {county_name} County, Kenya. Find available primary, junior and secondary school profiles and locations.',canonical=current_site()+'/schools-in-sub-county/'+county_slug+'/'+subcounty_slug,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/senior-schools-in-kenya')
+def senior_schools_in_kenya():
+ rows=active_schools("AND category='school' AND (senior_school_cluster IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%')")
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':'','ownership':'','level':'Senior','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title='Senior Schools in Kenya',intro='Explore published Kenyan senior school profiles. Compare county, C1–C4 cluster where recorded, school type, boarding and campus information. Cluster and pathway information should be checked against current official placement records.',counties=COUNTIES,metaTitle='Senior Schools in Kenya | C1–C4 Directory | Kenya Schools',metaDescription='Find senior schools in Kenya by county and C1, C2, C3 or C4 cluster where published records are available. Compare school profiles and locations.',canonical=current_site()+'/senior-schools-in-kenya',robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/grade-10-schools-in-kenya')
+def grade_10_schools_in_kenya():
+ rows=active_schools("AND category='school' AND (senior_school_cluster IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%grade 10%' OR lower(levels) LIKE '%senior school%')")
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':'','ownership':'','level':'Senior','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title='Grade 10 Senior Schools in Kenya',intro='Find Kenyan schools with senior school information in the published directory. Use county and C1–C4 cluster details where recorded, then confirm current Grade 10 pathways and placement through official Ministry channels.',counties=COUNTIES,metaTitle='Grade 10 Schools in Kenya | Senior School Finder | Kenya Schools',metaDescription='Search Kenyan Grade 10 senior schools by county, school profile and C1–C4 cluster information where available. Confirm placements and pathways through official channels.',canonical=current_site()+'/grade-10-schools-in-kenya',robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/<cluster>-senior-schools-in-kenya')
+def senior_schools_by_cluster(cluster):
+ cluster=cluster.upper()
+ if cluster not in ('C1','C2','C3','C4'):abort(404)
+ rows=active_schools("AND category='school' AND senior_school_cluster=?",[cluster])
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':'','ownership':'','level':'Senior','accommodation':'','gender':'','town':'','curriculum':'','cluster':cluster}
+ return page('directory',schools=rows,filters=fields,title=f'{cluster} Senior Schools in Kenya',intro=f'Browse Kenyan schools with a published {cluster} senior school cluster record. Check the school profile and current official placement information before making a decision.',counties=COUNTIES,metaTitle=f'{cluster} Senior Schools in Kenya | Grade 10 School Directory | Kenya Schools',metaDescription=f'Find {cluster} senior schools in Kenya using published institution records. Explore school profiles and county locations, then verify current placement information.',canonical=current_site()+'/'+cluster.lower()+'-senior-schools-in-kenya',robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/<cluster>-senior-schools-in-<county>')
+def senior_schools_cluster_county(cluster,county):
+ cluster=cluster.upper()
+ if cluster not in ('C1','C2','C3','C4'):abort(404)
+ county_name=next((x for x in COUNTIES if slugify(x)==county),None)
+ if not county_name:abort(404)
+ rows=active_schools("AND category='school' AND senior_school_cluster=? AND lower(county)=lower(?)",[cluster,county_name])
+ fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':'','ownership':'','level':'Senior','accommodation':'','gender':'','town':'','curriculum':'','cluster':cluster}
+ return page('directory',schools=rows,filters=fields,title=f'{cluster} Senior Schools in {county_name}',intro=f'Explore published {cluster} senior school records in {county_name} County, Kenya. Confirm cluster, current pathways and placement details with official education sources.',counties=COUNTIES,metaTitle=f'{cluster} Senior Schools in {county_name}, Kenya | Kenya Schools',metaDescription=f'Find published {cluster} senior school profiles in {county_name} County, Kenya. Review locations and school details, then verify placement data officially.',canonical=current_site()+'/'+cluster.lower()+'-senior-schools-in-'+slugify(county_name),robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/colleges-in-<county>')
+def colleges_in_county(county):
+ county_name=next((x for x in COUNTIES if slugify(x)==county),None)
+ if not county_name:abort(404)
+ rows=active_schools("AND category='college' AND lower(county)=lower(?)",[county_name])
+ fields={'category':'college','q':'','county':county_name,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Colleges and TVET institutions in {county_name}',intro=f'Find colleges, technical institutes and TVET institutions listed in {county_name} County, Kenya. Compare available profiles, programmes and published contact details.',counties=COUNTIES,metaTitle=f'Colleges and TVET Institutions in {county_name}, Kenya | Kenya Schools',metaDescription=f'Explore colleges and TVET institutions in {county_name} County, Kenya. Search published institution profiles, programmes and contact information.',canonical=current_site()+'/colleges-in-'+slugify(county_name),robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/universities-in-<county>')
+def universities_in_county(county):
+ county_name=next((x for x in COUNTIES if slugify(x)==county),None)
+ if not county_name:abort(404)
+ rows=active_schools("AND category='university' AND lower(county)=lower(?)",[county_name])
+ fields={'category':'university','q':'','county':county_name,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Universities in {county_name}',intro=f'Explore university campuses and institutions listed in {county_name} County, Kenya. Check each profile for official programme and admissions links.',counties=COUNTIES,metaTitle=f'Universities in {county_name}, Kenya | Kenya Schools',metaDescription=f'Find university campuses and institutions in {county_name} County, Kenya, with profile information, location and official contacts.',canonical=current_site()+'/universities-in-'+slugify(county_name),robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/schools-in-constituency/<county_slug>/<constituency_slug>')
+def schools_in_constituency_in_county(county_slug,constituency_slug):
+ county_name=next((x for x in COUNTIES if slugify(x)==county_slug),None)
+ if not county_name:abort(404)
+ with conn() as c:
+  names=[r[0] for r in c.execute("SELECT DISTINCT constituency FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND COALESCE(constituency,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY constituency COLLATE NOCASE",(county_name,now())).fetchall()]
+ constituency_name=next((n for n in names if slugify(n)==constituency_slug),None)
+ if not constituency_name:abort(404)
+ rows=active_schools("AND category='school' AND lower(county)=lower(?) AND lower(constituency)=lower(?)",[county_name,constituency_name])
+ fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':constituency_name,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ canonical=current_site()+'/schools-in-constituency/'+county_slug+'/'+constituency_slug
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {constituency_name}, {county_name}',intro=f'Find school profiles in {constituency_name} Constituency, {county_name} County, Kenya. Compare verified directory details, locations and published institution contacts.',counties=COUNTIES,metaTitle=f'Schools in {constituency_name} Constituency, {county_name} County | Kenya Schools',metaDescription=f'Find schools in {constituency_name} Constituency, {county_name} County, Kenya. Explore available school profiles, education levels and contacts.',canonical=canonical,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/schools-in-town/<county_slug>/<town_slug>')
+def schools_in_town_in_county(county_slug,town_slug):
+ county_name=next((x for x in COUNTIES if slugify(x)==county_slug),None)
+ if not county_name:abort(404)
+ with conn() as c:
+  names=[r[0] for r in c.execute("SELECT DISTINCT town FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND COALESCE(town,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY town COLLATE NOCASE",(county_name,now())).fetchall()]
+ town_name=next((n for n in names if slugify(n)==town_slug),None)
+ if not town_name:abort(404)
+ rows=active_schools("AND category='school' AND lower(county)=lower(?) AND lower(town)=lower(?)",[county_name,town_name])
+ fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':town_name,'curriculum':'','cluster':''}
+ canonical=current_site()+'/schools-in-town/'+county_slug+'/'+town_slug
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {town_name}, {county_name}',intro=f'Explore school profiles in {town_name}, {county_name} County, Kenya. Compare available education levels, locations and current contact details.',counties=COUNTIES,metaTitle=f'Schools in {town_name}, {county_name} County | Kenya Schools',metaDescription=f'Find schools in {town_name}, {county_name} County, Kenya. Browse published school profiles, facilities, education levels and contacts.',canonical=canonical,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/schools-in-constituency/<constituency_slug>')
+def schools_in_constituency(constituency_slug):
+ with conn() as c:
+  names=[r[0] for r in c.execute("SELECT DISTINCT constituency FROM schools WHERE status='published' AND COALESCE(constituency,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY constituency COLLATE NOCASE",(now(),)).fetchall()]
+ constituency_name=next((n for n in names if slugify(n)==constituency_slug),None)
+ if not constituency_name:abort(404)
+ rows=active_schools("AND category='school' AND lower(constituency)=lower(?)",[constituency_name])
+ county_name=next((r.get('county','') for r in rows if r.get('county')), '')
+ fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':constituency_name,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {constituency_name} Constituency',intro=f'Browse school profiles recorded in {constituency_name} Constituency, {county_name} County, Kenya. Filter real published institutions and check each school profile for location and contact details.',counties=COUNTIES,metaTitle=f'Schools in {constituency_name} Constituency, Kenya | Kenya Schools',metaDescription=f'Find schools in {constituency_name} Constituency, {county_name} County. Explore available school profiles, education levels, locations and contacts.',canonical=current_site()+'/schools-in-constituency/'+constituency_slug,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
+@app.get('/schools-in-town/<town_slug>')
+def schools_in_town(town_slug):
+ with conn() as c:
+  names=[r[0] for r in c.execute("SELECT DISTINCT town FROM schools WHERE status='published' AND COALESCE(town,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY town COLLATE NOCASE",(now(),)).fetchall()]
+ matching=[n for n in names if slugify(n)==town_slug]
+ if not matching:abort(404)
+ placeholders=','.join('?' for _ in matching)
+ rows=active_schools(f"AND category='school' AND lower(town) IN ({placeholders})",[x.lower() for x in matching])
+ town_name=matching[0]
+ county_name=next((r.get('county','') for r in rows if r.get('county')), '')
+ fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':town_name,'curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {town_name}',intro=f'Explore published school profiles in {town_name}, Kenya. Review school levels, locations, photos and the contact details available on each profile.',counties=COUNTIES,metaTitle=f'Schools in {town_name}, Kenya | Kenya Schools',metaDescription=f'Find schools in {town_name}, Kenya. Browse published school profiles, nearby options, education levels, campus photos and contacts.',canonical=current_site()+'/schools-in-town/'+town_slug,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+
 @app.get('/shule-za-kenya')
 def shule_za_kenya():
  results=active_schools("AND category='school'")
- fields={'category':'school','q':'','county':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':''}
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
  return page('directory',schools=results,filters=fields,title='Shule za Kenya',intro='Tafuta shule nchini Kenya kwa jina, kaunti na kiwango cha masomo. Angalia taarifa za shule, eneo na mawasiliano yaliyowasilishwa. Thibitisha ada, udahili na nafasi moja kwa moja na shule.',counties=COUNTIES,metaTitle='Shule za Kenya | Orodha ya Shule Nchini Kenya',metaDescription='Tafuta shule za Kenya kwa kaunti, jina na kiwango cha masomo. Vinjari profaili za shule, maeneo, picha na mawasiliano yaliyowasilishwa.')
 
 @app.get('/shule-za-<county>')
@@ -2344,7 +2714,7 @@ def shule_za_county(county):
  match=next((x for x in COUNTIES if slugify(x)==county),None)
  if not match: abort(404)
  results=active_schools("AND category='school' AND lower(county)=lower(?)",[match])
- fields={'category':'school','q':'','county':match,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':''}
+ fields={'category':'school','q':'','county':match,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
  return page('directory',schools=results,filters=fields,title=f'Shule katika {match}',intro=f'Tafuta na vinjari shule zilizoorodheshwa katika Kaunti ya {match}, Kenya. Taarifa za ada, udahili na nafasi zinapaswa kuthibitishwa moja kwa moja na shule.',counties=COUNTIES,metaTitle=f'Shule katika {match}, Kenya | Kenya Schools',metaDescription=f'Orodha ya shule katika Kaunti ya {match}, Kenya. Tafuta profaili za shule, maeneo, picha na mawasiliano yaliyowasilishwa.')
 
 @app.get('/map')
@@ -2356,15 +2726,15 @@ def school_map():
  if county: filters.append('lower(county)=lower(?)'); filter_vals.append(county)
  if category in ('school','college','university'): filters.append('category=?'); filter_vals.append(category)
  if query:
-  filters.append('(name LIKE ? OR town LIKE ? OR county LIKE ?)')
-  filter_vals.extend([f'%{query}%']*3)
+  filters.append('(name LIKE ? OR town LIKE ? OR county LIKE ? OR sub_county LIKE ? OR constituency LIKE ?)')
+  filter_vals.extend([f'%{query}%']*5)
  filter_sql=(' AND '+' AND '.join(filters)) if filters else ''
  pin_where='latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -5.0 AND 5.5 AND longitude BETWEEN 33.5 AND 42.5'
  with conn() as c:
   total=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {pin_where}{filter_sql}",(now(),*filter_vals)).fetchone()[0]
-  rows=c.execute(f"SELECT id,name,slug,category,ownership,levels,county,town,latitude,longitude,trust_status FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {pin_where}{filter_sql} ORDER BY name COLLATE NOCASE LIMIT 2500",(now(),*filter_vals)).fetchall()
+  rows=c.execute(f"SELECT id,name,slug,category,ownership,levels,county,sub_county,constituency,town,latitude,longitude,trust_status FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {pin_where}{filter_sql} ORDER BY name COLLATE NOCASE LIMIT 2500",(now(),*filter_vals)).fetchall()
   county_rows=c.execute(f"SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) {filter_sql} GROUP BY county ORDER BY county COLLATE NOCASE",(now(),*filter_vals)).fetchall()
- exact_points=[{'id':r['id'],'kind':'school','name':r['name'],'slug':r['slug'],'category':r['category'],'ownership':r['ownership'],'levels':r['levels'],'county':r['county'],'town':r['town'],'lat':r['latitude'],'lon':r['longitude'],'trust':r['trust_status']} for r in rows]
+ exact_points=[{'id':r['id'],'kind':'school','name':r['name'],'slug':r['slug'],'category':r['category'],'ownership':r['ownership'],'levels':r['levels'],'county':r['county'],'sub_county':r['sub_county'],'constituency':r['constituency'],'town':r['town'],'lat':r['latitude'],'lon':r['longitude'],'trust':r['trust_status']} for r in rows]
  county_points=[]
  for row in county_rows:
   reference=COUNTY_MAP_REFERENCES.get(row['county'])
@@ -2763,7 +3133,7 @@ def advertise_post():
  # Only a genuinely new customer account can be attributed. Self-referrals are excluded.
  self_referral=bool(partner and (normalise_contact(partner['phone'])==normalise_contact(owner_phone) or (partner['email'] and partner['email'].lower()==owner_email.lower())))
  with conn() as c:
-  cur=c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,fees_range,address,latitude,longitude,phone,whatsapp,email,website,description,cover_path,photos_json,video_url,trust_status,promotion_tier,requested_tier,requested_duration_days,status,source_note,is_seeded,created_at,updated_at,owner_account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none',?,?,'pending','',0,?,?,?)",vals)
+  cur=c.execute("INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,fees_range,address,latitude,longitude,phone,whatsapp,email,website,description,cover_path,photos_json,video_url,trust_status,promotion_tier,requested_tier,requested_duration_days,status,source_note,is_seeded,created_at,updated_at,owner_account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none',?,?,'pending','',0,?,?,?)",vals)
   school_id=cur.lastrowid
   prior_same_partner_account=False
   if partner and existing_account:
@@ -2917,6 +3287,177 @@ def global_audit(action, record_type, record_id=None, detail=''):
   c.execute('INSERT INTO global_service_audit(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',
             (safe(action,80),safe(record_type,50),record_id,safe(detail,1000),now()))
 
+def _google_search_console_token():
+ raw=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON','').strip()
+ file_path=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE','').strip()
+ if not raw and file_path:
+  raw=Path(file_path).read_text(encoding='utf-8')
+ if not raw:raise RuntimeError('Search Console connection is not configured yet. Add the service-account JSON to the Render environment.')
+ try:info=json.loads(raw)
+ except Exception as exc:raise RuntimeError('The Search Console service-account JSON is not valid JSON.') from exc
+ try:
+  from google.oauth2 import service_account
+  from google.auth.transport.requests import Request as GoogleAuthRequest
+  credentials=service_account.Credentials.from_service_account_info(info,scopes=['https://www.googleapis.com/auth/webmasters.readonly'])
+  credentials.refresh(GoogleAuthRequest())
+  return credentials.token
+ except ImportError as exc:raise RuntimeError('Google authentication support is not installed. Deploy the updated requirements.txt first.') from exc
+ except Exception as exc:raise RuntimeError('Google could not authenticate the Search Console service account. Check its key and property access.') from exc
+
+def _gsc_http_json(url,token,method='GET',payload=None):
+ data=json.dumps(payload).encode('utf-8') if payload is not None else None
+ headers={'Authorization':'Bearer '+token,'Accept':'application/json'}
+ if data is not None:headers['Content-Type']='application/json'
+ req=urllib.request.Request(url,data=data,headers=headers,method=method)
+ try:
+  with urllib.request.urlopen(req,timeout=22) as response:return json.loads(response.read(2_000_000).decode('utf-8'))
+ except urllib.error.HTTPError as exc:
+  detail=exc.read(3000).decode('utf-8','ignore')
+  raise RuntimeError(f'Search Console API returned HTTP {exc.code}. {detail[:500]}') from exc
+ except Exception as exc:raise RuntimeError('Could not reach the Google Search Console API: '+str(exc)[:260]) from exc
+
+def _gsc_site_property():
+ return os.environ.get('GOOGLE_SEARCH_CONSOLE_PROPERTY','sc-domain:kenyanschools.co.ke').strip()
+
+def _gsc_refresh_snapshot():
+ token=_google_search_console_token(); site=_gsc_site_property(); encoded=quote_plus(site,safe='')
+ end_day=(datetime.now(timezone.utc).date()-timedelta(days=3)); start_day=end_day-timedelta(days=27)
+ body_base={'startDate':start_day.isoformat(),'endDate':end_day.isoformat(),'type':'web'}
+ base='https://www.googleapis.com/webmasters/v3/sites/'+encoded
+ aggregate=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',body_base)
+ daily=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['date'],'rowLimit':28})
+ queries=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['query'],'rowLimit':50})
+ pages=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['page'],'rowLimit':40})
+ countries_devices=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['country','device'],'rowLimit':40})
+ sitemaps=_gsc_http_json(base+'/sitemaps',token,'GET')
+ totals=(aggregate.get('rows') or [{}])[0]
+ report={'property':site,'start_date':start_day.isoformat(),'end_date':end_day.isoformat(),'refreshed_at':datetime.now(timezone.utc).isoformat(),
+  'totals':{'clicks':int(totals.get('clicks',0)),'impressions':int(totals.get('impressions',0)),'ctr':round(float(totals.get('ctr',0))*100,2),'position':round(float(totals.get('position',0)),2)},
+  'queries':[{'query':(r.get('keys') or [''])[0],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0)),'ctr':round(float(r.get('ctr',0))*100,2),'position':round(float(r.get('position',0)),2)} for r in (queries.get('rows') or [])],
+  'pages':[{'page':(r.get('keys') or [''])[0],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0)),'ctr':round(float(r.get('ctr',0))*100,2),'position':round(float(r.get('position',0)),2)} for r in (pages.get('rows') or [])],
+  'daily':[{'date':(r.get('keys') or [''])[0],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0)),'position':round(float(r.get('position',0)),2)} for r in (daily.get('rows') or [])],
+  'countries_devices':[{'country':(r.get('keys') or ['',''])[0],'device':(r.get('keys') or ['',''])[1],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0))} for r in (countries_devices.get('rows') or [])],
+  'sitemaps':sitemaps.get('sitemap',[])[:20]}
+ with conn() as c:
+  row=c.execute("SELECT value FROM site_settings WHERE key='gsc_report_history_json'").fetchone()
+  try:history=json.loads(row['value']) if row and row['value'] else []
+  except Exception:history=[]
+  snapshot={'snapshot_date':datetime.now(timezone.utc).date().isoformat(),'refreshed_at':report['refreshed_at'],'start_date':report['start_date'],'end_date':report['end_date'],**report['totals']}
+  if history and history[-1].get('snapshot_date')==snapshot['snapshot_date']:history[-1]=snapshot
+  else:history.append(snapshot)
+  history=history[-24:]
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_json',?)",(json.dumps(report,ensure_ascii=False),))
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_report_history_json',?)",(json.dumps(history,ensure_ascii=False),))
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
+ return report
+
+@app.get('/admin/search-performance')
+def admin_search_performance():
+ r=admin_required()
+ if r:return r
+ with conn() as c:
+  settings={x['key']:x['value'] for x in c.execute("SELECT key,value FROM site_settings WHERE key IN ('gsc_last_report_json','gsc_last_report_error','gsc_last_inspection_json','gsc_report_history_json')")}
+ try:report=json.loads(settings.get('gsc_last_report_json') or '{}')
+ except Exception:report={}
+ try:inspection=json.loads(settings.get('gsc_last_inspection_json') or '{}')
+ except Exception:inspection={}
+ try:history=json.loads(settings.get('gsc_report_history_json') or '[]')
+ except Exception:history=[]
+ applicant_counts=[]; source_counts=[]
+ if report.get('start_date') and report.get('end_date'):
+  try:
+   with conn() as c:
+    applicant_counts=[dict(x) for x in c.execute("SELECT pathway,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY pathway ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
+    source_counts=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(acquisition_source,''),'not_measured') AS source,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY COALESCE(NULLIF(acquisition_source,''),'not_measured') ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
+  except Exception:applicant_counts=[];source_counts=[]
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Search Visibility | Kenya Schools',activeAdminPage='search-performance',gscProperty=_gsc_site_property(),gscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),gscReport=report,gscError=settings.get('gsc_last_report_error',''),gscInspection=inspection,gscHistory=history,gscApplicantCounts=applicant_counts,gscSourceCounts=source_counts)
+ return render_template('admin-search-performance.html',**ctx)
+
+@app.post('/admin/search-performance/refresh')
+def admin_search_performance_refresh():
+ r=admin_guard()
+ if r:return r
+ try:
+  _gsc_refresh_snapshot()
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
+ except Exception as exc:
+  safe_error=safe(str(exc),700)
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",(safe_error,))
+ return redirect('/admin/search-performance?refreshed=1')
+
+@app.post('/admin/search-performance/inspect')
+def admin_search_performance_inspect():
+ r=admin_guard()
+ if r:return r
+ raw=safe(request.form.get('inspection_url'),500)
+ target=urljoin(current_site()+'/',raw)
+ expected=urlparse(current_site()); parsed=urlparse(target)
+ if parsed.scheme!='https' or parsed.hostname!=expected.hostname or parsed.username or parsed.password:
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",('Enter a Kenya Schools HTTPS page URL or a path beginning with /.',))
+  return redirect('/admin/search-performance')
+ try:
+  token=_google_search_console_token(); body={'inspectionUrl':target,'siteUrl':_gsc_site_property(),'languageCode':'en-KE'}
+  result=_gsc_http_json('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',token,'POST',body).get('inspectionResult',{})
+  inspection={'url':target,'inspected_at':datetime.now(timezone.utc).isoformat(),'index_status':result.get('indexStatusResult',{}),'mobile_usability':result.get('mobileUsabilityResult',{}),'rich_results':result.get('richResultsResult',{})}
+  with conn() as c:
+   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_inspection_json',?)",(json.dumps(inspection,ensure_ascii=False),))
+   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
+ except Exception as exc:
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",(safe(str(exc),700),))
+ return redirect('/admin/search-performance#url-inspection')
+
+@app.get('/study-abroad-for-kenyans')
+def study_abroad_for_kenyans():
+ return _study_abroad_guide('study-abroad-for-kenyans')
+
+@app.get('/scholarships-for-kenyan-students')
+def scholarships_for_kenyan_students():
+ return _study_abroad_guide('scholarships-for-kenyan-students')
+
+@app.get('/study-abroad-courses')
+def study_abroad_courses():
+ return _study_abroad_guide('study-abroad-courses')
+
+@app.get('/study-abroad-universities')
+def study_abroad_universities():
+ return _study_abroad_guide('study-abroad-universities')
+
+@app.get('/international-opportunities-for-kenyans')
+def international_opportunities_for_kenyans():
+ return _study_abroad_guide('international-opportunities-for-kenyans')
+
+@app.get('/overseas-jobs-for-kenyans')
+def overseas_jobs_for_kenyans():
+ return _study_abroad_guide('overseas-jobs-for-kenyans')
+
+def _study_abroad_guide(slug):
+ guide=GLOBAL_GUIDES[slug]
+ destinations=[dict(d) for d in GLOBAL_DESTINATIONS if d['slug']!='global-multiple-destinations']
+ resources=[]
+ if slug=='overseas-jobs-for-kenyans':
+  resources=[dict(x,country='Multiple destinations') for x in GLOBAL_EMPLOYMENT_RESOURCES]
+ else:
+  for d in destinations:
+   resources.extend([dict(x, country=d['name'], country_slug=d['slug']) for x in GLOBAL_COUNTRY_RESOURCES.get(d['slug'],[])])
+ if slug=='scholarships-for-kenyan-students':
+  resources=[x for x in resources if any(word in (x['name']+' '+x['kind']).lower() for word in ('scholarship','funding','award'))]
+ elif slug=='study-abroad-courses':
+  resources=[x for x in resources if any(word in (x['name']+' '+x['kind']).lower() for word in ('programme','program','course','study portal'))]
+ elif slug=='study-abroad-universities':
+  resources=[x for x in resources if any(word in (x['name']+' '+x['kind']).lower() for word in ('university','official study portal','programme search','study portal','education authority'))]
+ offer_type='scholarship' if slug=='scholarships-for-kenyan-students' else ('employment' if slug=='overseas-jobs-for-kenyans' else ('study' if slug in ('study-abroad-courses','study-abroad-universities') else ''))
+ guide_offers=public_global_offers(offer_type=offer_type)[:8] if offer_type else public_global_offers()[:8]
+ return page('study-abroad-guide',guide=guide,guideSlug=slug,destinations=destinations,resources=resources,guideOffers=guide_offers,canonical=current_site()+'/'+slug,robots='index,follow')
+
+@app.get('/opportunities-abroad/map')
+def global_destination_map():
+ points=[{'name':d['name'],'slug':d['slug'],'lat':d['lat'],'lon':d['lon'],'group':d['group']} for d in GLOBAL_DESTINATIONS if 'lat' in d and 'lon' in d]
+ resources={d['slug']:GLOBAL_COUNTRY_RESOURCES.get(d['slug'],[]) for d in GLOBAL_DESTINATIONS}
+ return page('global-world-map',destinations=GLOBAL_DESTINATIONS,mapPoints=points,countryResources=resources,includeLeaflet=True,
+  canonical=current_site()+'/opportunities-abroad/map',robots='index,follow',
+  metaTitle='Study Abroad Destinations Map | Countries for Kenyan Students | Kenya Schools',
+  metaDescription='Explore study abroad destinations for Kenyan students on an interactive world map. Open country guides, official education portals and scholarship resources.')
+
 @app.get('/opportunities-abroad')
 def global_opportunities_home():
  flags=global_service_flags()
@@ -2936,7 +3477,7 @@ def global_country_page(country_slug):
  destination=GLOBAL_DESTINATION_BY_SLUG.get(country_slug)
  if not destination: abort(404)
  offers=public_global_offers(country=destination['name'])
- return page('global-country',destination=destination,offers=offers,flags=global_service_flags(),
+ return page('global-country',destination=destination,offers=offers,flags=global_service_flags(),countryResources=GLOBAL_COUNTRY_RESOURCES.get(country_slug,[]),
              destinations=GLOBAL_DESTINATIONS,canonical=current_site()+'/opportunities-abroad/'+country_slug,
              robots='index,follow')
 
@@ -3000,13 +3541,15 @@ def global_applicant_submit():
   if plan not in GLOBAL_PLANS:plan='basic'
  else:plan=''
  ref=global_intake_reference('GO'); stamp=now(); account_id='KS-GO-'+secrets.token_hex(4).upper()
+ first_touch=session.get('acq_first_touch') if isinstance(session.get('acq_first_touch'),dict) else {}
+ acquisition=(safe(first_touch.get('source'),60),safe(first_touch.get('landing_path'),240),safe(first_touch.get('referrer_host'),160),safe(first_touch.get('utm_source'),100),safe(first_touch.get('utm_medium'),100),safe(first_touch.get('utm_campaign'),120),safe(first_touch.get('recorded_at'),50))
  with conn() as c:
   if c.execute('SELECT 1 FROM global_applicant_intakes WHERE email=?',(email,)).fetchone():
    return error_page('Email already registered','Sign in with your existing Global Opportunities ID, or use Forgot password.')
   c.execute('''INSERT INTO global_applicant_intakes
-   (reference,full_name,email,phone,pathway,highest_qualification,grade_or_result,budget_range,budget_comfort_kes,budget_max_kes,budget_basis,qualification_subject,target_course_or_role,experience_level,english_level,funding_need,preferred_start,preferred_countries_json,plan_interest,consent_at,status,created_at,updated_at,account_id,password_hash,security_question,security_answer_hash)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-   (ref,full_name,email,phone,pathway,qualification,grade,budget,budget_comfort,budget_max,budget_basis,subject,target,experience,english,funding,start,json.dumps(chosen,ensure_ascii=False),plan,stamp,'new',stamp,stamp,account_id,global_password_hash(password),question,global_security_answer_hash(answer)))
+   (reference,full_name,email,phone,pathway,highest_qualification,grade_or_result,budget_range,budget_comfort_kes,budget_max_kes,budget_basis,qualification_subject,target_course_or_role,experience_level,english_level,funding_need,preferred_start,preferred_countries_json,plan_interest,consent_at,status,created_at,updated_at,account_id,password_hash,security_question,security_answer_hash,acquisition_source,acquisition_landing_path,acquisition_referrer_host,acquisition_utm_source,acquisition_utm_medium,acquisition_utm_campaign,acquisition_recorded_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+   (ref,full_name,email,phone,pathway,qualification,grade,budget,budget_comfort,budget_max,budget_basis,subject,target,experience,english,funding,start,json.dumps(chosen,ensure_ascii=False),plan,stamp,'new',stamp,stamp,account_id,global_password_hash(password),question,global_security_answer_hash(answer),*acquisition))
   applicant_id=c.execute('SELECT last_insert_rowid()').fetchone()[0]
  global_audit('applicant_account_created','applicant',applicant_id,account_id+' · '+pathway)
  session['global_new_account_id']=account_id
@@ -4611,8 +5154,8 @@ def admin_directory_manager():
  except (TypeError,ValueError):page_number=1
  page_size=30; conditions=[]; params=[]
  if query:
-  conditions.append('(name LIKE ? OR slug LIKE ? OR campus_name LIKE ? OR town LIKE ? OR county LIKE ?)')
-  params.extend([f'%{query}%']*5)
+  conditions.append('(name LIKE ? OR slug LIKE ? OR campus_name LIKE ? OR town LIKE ? OR county LIKE ? OR sub_county LIKE ? OR constituency LIKE ?)')
+  params.extend([f'%{query}%']*7)
  if category:conditions.append('category=?');params.append(category)
  if status:conditions.append('status=?');params.append(status)
  where=(' WHERE '+' AND '.join(conditions)) if conditions else ''
@@ -4646,7 +5189,7 @@ def admin_school_create():
  levels=safe(request.form.get('levels'),500)
  campus_name=safe(request.form.get('campus_name'),160)
  fields={
-  'ownership':safe(request.form.get('ownership'),40),'county':safe(request.form.get('county'),80),'town':safe(request.form.get('town'),100),
+  'ownership':safe(request.form.get('ownership'),40),'county':safe(request.form.get('county'),80),'sub_county':safe(request.form.get('sub_county'),100),'constituency':safe(request.form.get('constituency'),100),'town':safe(request.form.get('town'),100),
   'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),'curriculum':safe(request.form.get('curriculum'),150),
   'address':safe(request.form.get('address'),300),'phone':safe(request.form.get('phone'),60),'whatsapp':safe(request.form.get('whatsapp'),60),
   'email':safe(request.form.get('email'),160),'website':safe_url(request.form.get('website')),'description':safe(request.form.get('description'),3000),
@@ -4677,8 +5220,8 @@ def admin_school_create():
   while c.execute('SELECT 1 FROM schools WHERE slug=?',(candidate,)).fetchone():
    candidate=f'{slug[:68]}-{suffix}';suffix+=1
   slug=candidate
-  c.execute("""INSERT INTO schools(name,slug,category,ownership,levels,county,town,accommodation,gender,curriculum,address,phone,whatsapp,email,website,description,video_url,campus_name,parent_institution_id,logo_path,cover_path,photos_json,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none','published','Administrator-created directory record. Verify the institution and campus details before marking it recognised or confirmed.',0,?,'','',?,?)""",(name,slug,category,fields['ownership'],levels,fields['county'],fields['town'],fields['accommodation'],fields['gender'],fields['curriculum'],fields['address'],fields['phone'],fields['whatsapp'],fields['email'],fields['website'],fields['description'],fields['video_url'],campus_name,parent_id,media['logo_path'],media['cover_path'],json.dumps(gallery),stamp,stamp,stamp))
+  c.execute("""INSERT INTO schools(name,slug,category,ownership,levels,county,sub_county,constituency,town,accommodation,gender,curriculum,address,phone,whatsapp,email,website,description,video_url,campus_name,parent_institution_id,logo_path,cover_path,photos_json,trust_status,promotion_tier,status,source_note,is_seeded,posted_at,expires_at,last_renewed_at,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unverified','none','published','Administrator-created directory record. Verify the institution and campus details before marking it recognised or confirmed.',0,?,'','',?,?)""",(name,slug,category,fields['ownership'],levels,fields['county'],fields['sub_county'],fields['constituency'],fields['town'],fields['accommodation'],fields['gender'],fields['curriculum'],fields['address'],fields['phone'],fields['whatsapp'],fields['email'],fields['website'],fields['description'],fields['video_url'],campus_name,parent_id,media['logo_path'],media['cover_path'],json.dumps(gallery),stamp,stamp,stamp))
   rid=c.execute('SELECT id FROM schools WHERE slug=?',(slug,)).fetchone()['id']
  # New profile media is optional; images can also be uploaded later from its Edit record form.
  audit('institution_created','school',rid,f'{name} · {category} · {campus_name}')
@@ -4739,7 +5282,7 @@ def school_edit(rid):
   'name':name,'category':category,'parent_institution_id':parent_id,
   'campus_name':safe(request.form.get('campus_name'),160),
   'ownership':safe(request.form.get('ownership'),40),'levels':safe(request.form.get('levels'),500),
-  'county':safe(request.form.get('county'),80),'town':safe(request.form.get('town'),100),
+  'county':safe(request.form.get('county'),80),'sub_county':safe(request.form.get('sub_county'),100),'constituency':safe(request.form.get('constituency'),100),'town':safe(request.form.get('town'),100),
   'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),
   'curriculum':safe(request.form.get('curriculum'),150),'senior_school_cluster':safe(request.form.get('senior_school_cluster'),2) if safe(request.form.get('senior_school_cluster'),2) in ('C1','C2','C3','C4') else '','fees_range':safe(request.form.get('fees_range'),120),
   'address':safe(request.form.get('address'),300),'latitude':safe_coordinate(request.form.get('latitude'),-5.0,5.5) if safe(request.form.get('latitude'),40) else None,'longitude':safe_coordinate(request.form.get('longitude'),33.5,42.5) if safe(request.form.get('longitude'),40) else None,'phone':safe(request.form.get('phone'),60),'whatsapp':safe(request.form.get('whatsapp'),60),
@@ -4780,7 +5323,7 @@ def school_edit(rid):
   if media_updates.get('cover_path') and media_updates['cover_path'] not in photos:photos.insert(0,media_updates['cover_path'])
   for photo in gallery_uploads:
    if photo not in photos:photos.append(photo)
-  c.execute('UPDATE schools SET name=:name,category=:category,parent_institution_id=:parent_institution_id,campus_name=:campus_name,ownership=:ownership,levels=:levels,county=:county,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
+  c.execute('UPDATE schools SET name=:name,category=:category,parent_institution_id=:parent_institution_id,campus_name=:campus_name,ownership=:ownership,levels=:levels,county=:county,sub_county=:sub_county,constituency=:constituency,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
    {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':new_cover,'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
  audit('institution_profile_edited','school',rid,name)
  return redirect('/admin/directory?q='+quote_plus(name)+'&saved=1')
@@ -5146,19 +5689,46 @@ def sitemap():
   rows=[dict(r) for r in c.execute("SELECT name,slug,updated_at,logo_path,cover_path,photos_json FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY slug",(t,)).fetchall()]
   counties=[r[0] for r in c.execute("SELECT county FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county",(t,)).fetchall()]
   county_kind_pages=[]
+  fixed_national_kind_pages=[]
+  kind_conditions=[('private',"ownership='Private'"),('public',"ownership='Public'"),('boarding',"lower(accommodation) LIKE '%boarding%'"),('pre-primary',"(lower(levels) LIKE '%pre-primary%' OR lower(levels) LIKE '%nursery%' OR lower(levels) LIKE '%early childhood%')"),('primary',"lower(levels) LIKE '%primary%'"),('junior',"lower(levels) LIKE '%junior%'"),('secondary',"lower(levels) LIKE '%secondary%'"),('senior',"(COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%')"),('day',"lower(accommodation) LIKE '%day%'"),('boys',"lower(gender) LIKE '%boys%'"),('girls',"lower(gender) LIKE '%girls%'"),('mixed',"lower(gender) LIKE '%mixed%'")]
+  for kind,condition in kind_conditions:
+   count=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {condition}",(t,)).fetchone()[0]
+   if count>=3:fixed_national_kind_pages.append(f'/{kind}-schools-in-kenya')
   for county in counties:
-   for kind,condition in [('private',"ownership='Private'"),('public',"ownership='Public'"),('boarding',"accommodation LIKE '%Boarding%'")]:
+   for kind,condition in kind_conditions:
     count=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {condition}",(county,t)).fetchone()[0]
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
- fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+ fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
  if international_count>=3:fixed.append('/international-schools-in-kenya')
  for category in ('school','college','university'):
   if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
+ if category_counts.get('school',0)>=3:fixed.append('/schools-in-kenya')
  fixed += [f'/schools-in-{slugify(x)}' for x in counties]
  fixed += [f'/shule-za-{slugify(x)}' for x in counties]
- fixed += county_kind_pages
+ fixed += county_kind_pages + fixed_national_kind_pages
+ for county in counties:
+  for category_name,category_value in (('colleges','college'),('universities','university')):
+   count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(category_value,county,t)).fetchone()[0]
+   if count>=3:fixed.append('/'+category_name+'-in-'+slugify(county))
+ # Constituency and town pages are only created in the sitemap when several
+ # real published school profiles support the locality landing page.
+ for col,url_prefix in (('constituency','/schools-in-constituency/'),('town','/schools-in-town/')):
+  localities=c.execute(f"SELECT county,{col} AS locality,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE({col},'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,{col} HAVING COUNT(*)>=3",(t,)).fetchall()
+  for locality in localities:fixed.append(url_prefix+slugify(locality['county'])+'/'+slugify(locality['locality']))
+ subcounty_pages=c.execute("SELECT county,sub_county,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE(sub_county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,sub_county HAVING COUNT(*)>=3",(t,)).fetchall()
+ for locality in subcounty_pages:fixed.append('/schools-in-sub-county/'+slugify(locality['county'])+'/'+slugify(locality['sub_county']))
+ # Grade 10 and C1-C4 pages are published only when source-backed records exist.
+ grade_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%') AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(t,)).fetchone()[0]
+ if grade_count<3:
+  fixed=[x for x in fixed if x not in ('/senior-schools-in-kenya','/grade-10-schools-in-kenya')]
+ for cluster in ('C1','C2','C3','C4'):
+  count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,t)).fetchone()[0]
+  if count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-kenya')
+  for county in counties:
+   county_cluster_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,county,t)).fetchone()[0]
+   if county_cluster_count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-'+slugify(county))
  origin=current_site(); entries=[]
  for path in fixed:
   entries.append('<url><loc>'+xml_escape(origin+path)+'</loc></url>')
@@ -5200,6 +5770,13 @@ def llms_txt():
   '## Study abroad, scholarships and overseas work information',
   '',
   f'- [Study and Work Abroad hub]({origin}/opportunities-abroad) — Kenya-focused destination guidance and private interest registration for people researching international education, scholarships and overseas work information.',
+  f'- [Study abroad for Kenyans]({origin}/study-abroad-for-kenyans) — applicant guidance for courses, university admission, funding and visas.',
+  f'- [Scholarships for Kenyan students]({origin}/scholarships-for-kenyan-students) — official scholarship discovery and funding resources.',
+  f'- [Study abroad courses]({origin}/study-abroad-courses) and [universities abroad]({origin}/study-abroad-universities) — course and institution search resources.',
+  f'- [International opportunities for Kenyans]({origin}/international-opportunities-for-kenyans) — study, scholarship, fellowship and internship discovery.',
+  f'- [Overseas jobs for Kenyans]({origin}/overseas-jobs-for-kenyans) — international vacancy and employer verification resources.',
+  f'- [Study abroad destination map]({origin}/opportunities-abroad/map) — country-level study destination reference map.',
+  f'- [Senior schools and Grade 10]({origin}/senior-schools-in-kenya) — national senior school discovery based on published records.',
   'This section is intended for Kenyan students, graduates, skilled applicants and families researching study abroad, international universities, scholarship opportunities and overseas employment information.',
   'Destination guides currently cover the United Kingdom, United States, Canada, Australia, New Zealand, Ireland, South Africa, Germany, France, Italy and Türkiye.',
   'Public opportunity listings are conditional: study and scholarship items appear only when the study-service authorisation control is active; overseas employment items appear only when the employment-service authorisation control is active. Every public listing is manually reviewed and should link to an official institution, scholarship provider, employer or government source.',

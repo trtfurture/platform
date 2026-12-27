@@ -1,0 +1,31 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="global-page global-inner-page global-world-map-page">
+  <section class="global-inner-hero"><div class="container"><a class="global-back-link" href="/opportunities-abroad">← Study and Work Abroad</a><span class="global-kicker">INTERNATIONAL DESTINATION FINDER</span><h1>Explore study destinations around the world</h1><p>Select a country to open its guide, university resources and scholarship starting points.</p></div></section>
+  <section class="container global-section">
+    <div class="global-section-heading"><div><span class="global-kicker">DESTINATION MAP</span><h2>Choose a country</h2></div><a class="global-text-link" href="/study-abroad-for-kenyans">Study abroad guide ↗</a></div>
+    <div id="global-world-map" class="global-leaflet-map" role="application" aria-label="Interactive map of study destinations"></div>
+    <p class="global-map-disclaimer">Map markers identify country-level reference locations only. They do not represent a particular university, campus or available scholarship.</p>
+    <div class="global-guide-country-grid global-map-country-grid">{% for destination in destinations if destination.slug != 'global-multiple-destinations' %}<a href="/opportunities-abroad/{{ destination.slug }}"><span>{{ destination.group }}</span><strong>{{ destination.name }}</strong><b>Open country guide ↗</b></a>{% endfor %}</div>
+  </section>
+  <section class="container global-section global-official-resources"><div class="global-section-heading"><div><span class="global-kicker">MULTI-COUNTRY ROUTES</span><h2>International programmes</h2></div></div><div class="global-resource-grid">{% for resource in countryResources.get('global-multiple-destinations',[]) %}<a class="global-resource-card" href="{{ resource.url }}" target="_blank" rel="noopener noreferrer"><span>{{ resource.kind }}</span><strong>{{ resource.name }}</strong><small>{{ resource.note }}</small><b>Open official source ↗</b></a>{% endfor %}</div></section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+document.addEventListener('DOMContentLoaded',function(){
+  const node=document.getElementById('global-world-map');
+  if(!node||!window.L)return;
+  const points={{ mapPoints|tojson }};
+  const map=L.map(node,{scrollWheelZoom:false,worldCopyJump:true}).setView([19,12],2);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:7,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+  const bounds=[];
+  points.forEach(function(point){
+    if(typeof point.lat!=='number'||typeof point.lon!=='number')return;
+    const marker=L.circleMarker([point.lat,point.lon],{radius:7,weight:2,fillOpacity:.82});
+    marker.bindPopup('<strong>'+String(point.name).replace(/[&<>"']/g,'')+'</strong><br><a href="/opportunities-abroad/'+encodeURIComponent(point.slug)+'">Open country guide</a>');
+    marker.addTo(map);bounds.push([point.lat,point.lon]);
+  });
+  if(bounds.length)map.fitBounds(bounds,{padding:[24,24],maxZoom:3});
+});
+</script>
+{% include 'partials/footer.html' %}

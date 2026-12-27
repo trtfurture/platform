@@ -537,18 +537,37 @@
   const banner = document.getElementById('cookie-banner');
   const customPanel = document.getElementById('cookie-custom-panel');
   const cookie = (name) => document.cookie.split('; ').find((item) => item.startsWith(name + '='))?.split('=').slice(1).join('=') || '';
-  const saveCookie = (name, value) => {
+  const saveCookie = (name, value, maxAge = 31536000) => {
     const secure = location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${name}=${encodeURIComponent(value)}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
+    document.cookie = `${name}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`;
+  };
+  const captureFirstTouch = () => {
+    if (cookie('schools_acq_first_touch')) return;
+    let referrerHost = '';
+    try { referrerHost = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : ''; } catch (_) {}
+    const query = new URLSearchParams(location.search);
+    const utmSource = (query.get('utm_source') || '').slice(0, 100).toLowerCase();
+    const utmMedium = (query.get('utm_medium') || '').slice(0, 100).toLowerCase();
+    const utmCampaign = (query.get('utm_campaign') || '').slice(0, 120);
+    let source = utmSource ? (utmSource.includes('google') ? 'google' : utmSource) : 'direct';
+    if (!utmSource && referrerHost.includes('google.')) source = 'google';
+    else if (!utmSource && referrerHost.includes('bing.')) source = 'bing';
+    else if (!utmSource && referrerHost.includes('yahoo.')) source = 'yahoo';
+    else if (!utmSource && referrerHost.includes('duckduckgo.')) source = 'duckduckgo';
+    else if (!utmSource && referrerHost) source = 'referral';
+    saveCookie('schools_acq_first_touch', JSON.stringify({ source, landing_path: location.pathname.slice(0, 240), referrer_host: referrerHost.slice(0, 160), utm_source: utmSource, utm_medium: utmMedium, utm_campaign: utmCampaign, recorded_at: new Date().toISOString() }), 7776000);
   };
   const analytics = document.getElementById('cookie-analytics');
   const hideCookiePanel = () => { if (banner) banner.hidden = true; if (customPanel) customPanel.hidden = true; };
   const setChoices = (allowAnalytics, mode) => {
     saveCookie('schools_analytics', allowAnalytics ? '1' : '0');
+    if (allowAnalytics) captureFirstTouch();
+    else document.cookie = `schools_acq_first_touch=; Max-Age=0; Path=/; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
     saveCookie('schools_cookie_consent', mode);
     hideCookiePanel();
     window.location.reload();
   };
+  if (cookie('schools_analytics') === '1') captureFirstTouch();
   if (banner) {
     if (!cookie('schools_cookie_consent')) banner.hidden = false;
     if (analytics) analytics.checked = cookie('schools_analytics') === '1';
@@ -566,7 +585,7 @@
   }
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-26-release-26-discovery-institutions-navigation', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-27-release-32-national-discovery', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
 
   // Admin inbox appearance: themes are local to this browser and do not alter site data.
