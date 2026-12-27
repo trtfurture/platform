@@ -2058,3 +2058,65 @@ textarea { resize: vertical; }
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media img,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media video{border-radius:50%!important}
+
+/* CORE 1.2 — living atmosphere: slow tonal light across the homepage. */
+/* The hero keeps its campus photography and contrast, but moves through restrained
+   ink, champagne and muted mineral tones rather than staying uniformly blue. */
+.hero-scrim{
+  background:
+    linear-gradient(90deg,rgba(19,31,42,.92) 0%,rgba(30,43,51,.80) 47%,rgba(45,55,58,.22) 100%),
+    linear-gradient(0deg,rgba(20,31,40,.36),transparent 55%)!important;
+}
+.hero-search::after{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse at 13% 12%,rgba(238,199,132,.27),transparent 43%),
+    radial-gradient(ellipse at 87% 79%,rgba(132,174,174,.20),transparent 46%),
+    linear-gradient(116deg,rgba(221,181,113,.10),transparent 43%,rgba(133,163,176,.11));
+  background-size:205% 205%;background-position:0% 18%;
+  mix-blend-mode:soft-light;opacity:.72;
+  animation:ks-hero-atmosphere 88s ease-in-out infinite;
+}
+.hero-content,.hero-note{z-index:1}
+
+/* Beneath the homepage's white sections, two very pale colour fields drift slowly.
+   Cards and text surfaces stay white so readability and contrast do not change. */
+.home-page-main{
+  position:relative;isolation:isolate;background:#fff;
+}
+.home-page-main::before,.home-page-main::after{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+}
+.home-page-main::before{
+  background:
+    radial-gradient(ellipse 60% 31% at 12% 28%,rgba(206,230,246,.48),transparent 74%),
+    radial-gradient(ellipse 56% 27% at 88% 77%,rgba(222,237,247,.38),transparent 76%);
+  background-size:158% 158%;background-position:0% 15%;opacity:.48;
+  animation:ks-paper-sky-drift 92s ease-in-out infinite;
+}
+.home-page-main::after{
+  background:
+    radial-gradient(ellipse 55% 28% at 86% 24%,rgba(255,235,192,.40),transparent 75%),
+    radial-gradient(ellipse 52% 24% at 19% 88%,rgba(248,242,225,.30),transparent 76%);
+  background-size:152% 152%;background-position:100% 10%;opacity:.30;
+  animation:ks-paper-warm-drift 104s ease-in-out infinite;
+}
+
+@keyframes ks-hero-atmosphere{
+  0%,100%{background-position:0% 18%;filter:hue-rotate(0deg);opacity:.60}
+  34%{background-position:100% 38%;filter:hue-rotate(7deg);opacity:.78}
+  69%{background-position:35% 100%;filter:hue-rotate(-6deg);opacity:.64}
+}
+@keyframes ks-paper-sky-drift{
+  0%,100%{background-position:0% 15%;opacity:.38}
+  48%{background-position:100% 58%;opacity:.60}
+}
+@keyframes ks-paper-warm-drift{
+  0%,100%{background-position:100% 10%;opacity:.20}
+  52%{background-position:0% 88%;opacity:.42}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .hero-search::after,.home-page-main::before,.home-page-main::after{animation:none!important}
+}
+
