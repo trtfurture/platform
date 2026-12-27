@@ -1,0 +1,20 @@
+KENYA SCHOOLS — RELEASE 38: CHARCOAL & GOLD ADVERTISING STAGE
+
+Upload the contents of this ZIP to the existing GitHub repository, preserving the platform-main/ directory structure. This release includes Release 37 and the updated homepage advertising presentation.
+
+Visual changes:
+- The existing homepage hero and navigation colours are unchanged.
+- Immediately below the hero, the advertising area now eases from the existing deep navy into a refined charcoal-grey stage.
+- The two featured placements each occupy exactly half of the horizontal layout. The oval remains vertically shaped and centred in its half; the rectangle occupies the other half.
+- Both placements use restrained, realistic gold-toned trim. Their empty interiors are quiet charcoal, with no placeholder copy or screen names.
+- No visible numbering, VIP/VVIP labels, or placement titles are added.
+- The existing advertising contact links remain within the dark stage.
+- A fine full-width gold rule cleanly ends the dark stage; the school-photo section begins on the existing white page background below it.
+- The lower basic advertising placements remain on the white page background.
+- Mobile retains the same 50/50 horizontal split for the two featured placements.
+
+Data safety:
+- Do not replace the live SQLite database, uploads, user files, environment variables or secrets.
+- Upload only into the existing platform-main/ structure; do not create a nested platform-main/platform-main folder.
+
+After deployment, inspect the homepage on desktop and mobile. Confirm the hero is unchanged, the premium stage blends into charcoal, both featured placements share the width equally, the gold rule spans the page, and the lower basic placements remain white.

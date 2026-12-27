@@ -1,0 +1,27 @@
+KENYA SCHOOLS — RELEASE 37: COMPACT PREMIUM AD LAYOUT
+
+Upload the contents of this ZIP to the existing GitHub repository, preserving
+the platform-main/ directory structure. This release is based on Release 36
+and includes its files plus the corrected homepage advertising layout.
+
+What changed:
+- Screen 01 is a compact vertical oval, not a wide horizontal capsule.
+- Screen 02 is a premium rectangular placement to its right.
+- The two premium placements sit in a restrained sky-blue / warm gold editorial
+  surround inspired by LUXHARI's refined campaign presentation.
+- Empty placements use a single calm colour field only: no demo copy, no generic
+  advert card, no invented image and no placeholder text.
+- The school photo showcase begins immediately after the two premium screens.
+- Screens 03 and 04 are compact basic placements immediately after the school
+  photo showcase.
+- All four placements remain visible when no campaign is published, ready for
+  an advertiser's creative.
+
+Data safety:
+- Do not upload or replace the live SQLite database.
+- Do not replace uploads, user files, environment variables or secrets.
+- Do not upload into the duplicate nested platform-main/platform-main folder.
+
+After deployment, check the homepage on desktop and mobile and verify that the
+oval is vertically oriented, Screen 02 is rectangular, and the school photos
+start directly beneath the premium pair.

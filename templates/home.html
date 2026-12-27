@@ -20,19 +20,19 @@
     <div class="hero-note"><span>01</span> DISCOVER WITH CONFIDENCE <small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
   </section>
 
-  <section class="container home-ad-screens home-ad-screens-primary" aria-label="Education advertising">
-    <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Screen 01 premium oval">
-      {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'SCREEN 01', 'Screen 01') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true"></div>{% endif %}
-    </article>
-    {% if sideAds['screen2'] %}
-    <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="wide" aria-label="Screen 02">
-      {{ campaign_queue(sideAds['screen2'], 'SCREEN 02', 'Screen 02') }}
-    </article>
-    {% endif %}
-  </section>
-  <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
+  <section class="home-premium-ad-stage" aria-label="Featured advertising">
+    <section class="container home-ad-screens home-ad-screens-primary" aria-label="Featured advertising placements">
+      <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Featured advertising placement">
+        {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true"></div>{% endif %}
+      </article>
+      <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="premium-rectangle" aria-label="Featured advertising placement">
+        {% if sideAds['screen2'] %}{{ campaign_queue(sideAds['screen2'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-premium-rect" aria-hidden="true"></div>{% endif %}
+      </article>
+    </section>
+    <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
     <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>
-    <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
+      <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
+    </section>
   </section>
 
   {% if photo_featured|length or photo_more|length %}
@@ -46,6 +46,15 @@
     {% set homePhotoShowcase = false %}
   </section>
   {% endif %}
+
+  <section class="container home-ad-screens home-ad-screens-secondary" aria-label="Additional education advertising">
+    <article class="home-ad-screen home-ad-screen-screen3" data-ad-tier="basic" aria-label="Screen 03">
+      {% if sideAds['screen3'] %}{{ campaign_queue(sideAds['screen3'], 'SCREEN 03', 'Screen 03') }}{% else %}<div class="home-ad-screen-empty-basic" aria-hidden="true"></div>{% endif %}
+    </article>
+    <article class="home-ad-screen home-ad-screen-screen4" data-ad-tier="basic" aria-label="Screen 04">
+      {% if sideAds['screen4'] %}{{ campaign_queue(sideAds['screen4'], 'SCREEN 04', 'Screen 04') }}{% else %}<div class="home-ad-screen-empty-basic" aria-hidden="true"></div>{% endif %}
+    </article>
+  </section>
 
   <section class="container global-opportunity-banner" aria-label="Study and work abroad opportunities">
     <div class="global-opportunity-banner-copy"><span class="global-kicker">GLOBAL OPPORTUNITIES</span><h2>Your next chapter could be abroad.</h2><p>Explore study destinations, scholarships and global career information.</p></div>
@@ -106,19 +115,5 @@
     <div class="portal-panel"><div class="eyebrow">YOUR DIGITAL FRONT DOOR</div><h2>Give your institution<br>a website of its own.</h2><p>Get a modern school website with a simple dashboard to manage news, admissions and campus information.</p><a class="button button-outline" href="/school-portal">Explore school portals</a><div class="portal-art"><div class="portal-window"><div class="portal-lines"></div><div class="portal-blocks"></div></div></div></div>
   </section>
 
-  {% if sideAds['screen3'] or sideAds['screen4'] %}
-  <section class="container home-ad-screens home-ad-screens-secondary" aria-label="Additional education advertising">
-    {% if sideAds['screen3'] %}
-    <article class="home-ad-screen home-ad-screen-screen3" data-ad-tier="wide" aria-label="Screen 03">
-      {{ campaign_queue(sideAds['screen3'], 'SCREEN 03', 'Screen 03') }}
-    </article>
-    {% endif %}
-    {% if sideAds['screen4'] %}
-    <article class="home-ad-screen home-ad-screen-screen4" data-ad-tier="wide" aria-label="Screen 04">
-      {{ campaign_queue(sideAds['screen4'], 'SCREEN 04', 'Screen 04') }}
-    </article>
-    {% endif %}
-  </section>
-  {% endif %}
 </main>
 {% include 'partials/footer.html' %}
