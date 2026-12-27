@@ -24,7 +24,20 @@
     <div class="home-ad-stage-heading"><span class="home-ad-stage-kicker">KENYA SCHOOLS · SPOTLIGHT</span><h2>{{ publicSettings.get('ad_stage_heading') or 'A brighter space for opportunity' }}</h2></div>
     <section class="container home-ad-screens home-ad-screens-primary" aria-label="Featured advertising placements">
       <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Featured advertising placement">
-        {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true"><svg class="oval-infinity-halo" viewBox="0 0 480 300" role="presentation" aria-hidden="true"><defs><linearGradient id="core1-infinity-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c8"/><stop offset=".42" stop-color="#bd9256"/><stop offset=".7" stop-color="#f9e7bb"/><stop offset="1" stop-color="#a9783e"/></linearGradient></defs><path d="M28 150 C76 38 176 38 240 150 C304 262 404 262 452 150 C404 38 304 38 240 150 C176 262 76 262 28 150" fill="none" stroke="url(#core1-infinity-gold)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="oval-light-field"></span><span class="oval-confetti"></span><span class="oval-signature">Where possibility finds its place</span><span class="oval-signature-mark">KENYA SCHOOLS</span></div>{% endif %}
+        {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true">
+          <span class="oval-orbit oval-orbit-one"></span><span class="oval-orbit oval-orbit-two"></span>
+          <span class="oval-bubble oval-bubble-one"></span><span class="oval-bubble oval-bubble-two"></span><span class="oval-bubble oval-bubble-three"></span>
+          <span class="oval-eyebrow">KENYA SCHOOLS <i></i> A TOROR INNOVATION</span>
+          <div class="oval-copy-stage">
+            <span class="oval-copy oval-copy-one">The right school<br><em>changes everything.</em></span>
+            <span class="oval-copy oval-copy-two">Every learner deserves<br><em>a clear next step.</em></span>
+            <span class="oval-copy oval-copy-three">Find your place.<br><em>Build what comes next.</em></span>
+            <span class="oval-copy oval-copy-four">Big futures begin<br><em>with better choices.</em></span>
+          </div>
+          <span class="oval-travel-line"></span>
+          <span class="oval-toror-signature">Powered by <strong>Toror Technology<br>&amp; Innovations Ltd</strong></span>
+          <span class="oval-bottom-mark">DISCOVER · CONNECT · GROW</span>
+        </div>{% endif %}
       </article>
       <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="premium-rectangle" aria-label="Featured advertising placement">
         {% if sideAds['screen2'] %}{{ campaign_queue(sideAds['screen2'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-premium-rect" aria-hidden="true"><span class="rect-welcome-kicker">WELCOME TO KENYA SCHOOLS</span><strong>Discover. Connect. Move forward.</strong><span class="rect-welcome-rule"></span><small>Your next opportunity starts here.</small></div>{% endif %}
