@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-28-core-1-8-portrait-oval-scenes'
+APP_RELEASE='ks-2026-12-27-core-1-premium-stage-social-admin-nav'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -5059,8 +5059,11 @@ def admin_ad_save():
  r=admin_guard()
  if r:return r
  title=safe(request.form.get('title'),120); subtitle=safe(request.form.get('subtitle'),180); target=safe_url(request.form.get('target_url')); placement=safe(request.form.get('placement'),12)
- if not title or not target or placement not in ('screen1','screen2','screen3','screen4'):
-  return error_page('Complete the campaign','Enter a campaign name, valid destination URL and one of the three screen positions.')
+ screen_scope=safe(request.form.get('screen_scope') or placement,12)
+ if not title or not target or placement not in ('screen1','screen2','screen3','screen4') or screen_scope not in ('screen1','screen2','screen3','screen4'):
+  return error_page('Complete the campaign','Enter a campaign name, valid destination URL and one of the four screen positions.')
+ if screen_scope != placement:
+  return error_page('Screen selection mismatch','The campaign form does not match its selected screen. Reopen the campaign from the correct screen tab before saving.')
  slot='left' if placement=='screen1' else 'right'
  try:
   sort_order=max(0,min(10000,int(request.form.get('sort_order') or 0)))
@@ -5113,6 +5116,16 @@ def admin_ad_save():
  with conn() as c:
   old=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone() if ad_id else None
   if ad_id and not old: abort(404)
+  if old:
+   stored_placement=old['placement'] or ('screen1' if old['slot']=='left' else 'screen2')
+   if stored_placement != screen_scope:
+    return error_page('Campaign belongs to another screen',f'This campaign belongs to {stored_placement.replace("screen", "Screen ")}. It has not been changed. Open that screen and edit the campaign there.')
+   # Keep an existing campaign pinned to its original screen. A save may
+   # update this one campaign's content and publish state, never move siblings.
+   placement=stored_placement
+   slot='left' if placement=='screen1' else 'right'
+  elif screen_scope != placement:
+   return error_page('Campaign screen mismatch','A new campaign must be saved to the screen where it was created.')
   old_scenes={int(x['id']):dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=?',(ad_id,)).fetchall()} if ad_id else {}
   before_snapshot=dict(old) if old else None
   if before_snapshot is not None: before_snapshot['_scene_snapshot']=[{k:v for k,v in item.items() if k not in ('ad_id','created_at','updated_at')} for item in old_scenes.values()]
@@ -5187,8 +5200,10 @@ def admin_ad_save():
   if ad_id:
    before=dict(old)
    before['scenes']=[dict(x) for x in old_scenes.values()]
-   c.execute('UPDATE site_ads SET title=?,subtitle=?,target_url=?,slot=?,placement=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=?',
-    (title,subtitle,target,slot,placement,sort_order,active,starts_at,ends_at,now(),ad_id))
+   c.execute("UPDATE site_ads SET title=?,subtitle=?,target_url=?,sort_order=?,active=?,starts_at=?,ends_at=?,updated_at=? WHERE id=? AND COALESCE(NULLIF(placement,''),CASE WHEN slot='left' THEN 'screen1' ELSE 'screen2' END)=?",
+    (title,subtitle,target,sort_order,active,starts_at,ends_at,now(),ad_id,placement))
+   if c.execute('SELECT changes()').fetchone()[0] != 1:
+    return error_page('Campaign was not saved','The selected campaign no longer belongs to this screen. No other adverts were changed. Refresh the Ad Studio and try again.')
   else:
    cur=c.execute('INSERT INTO site_ads(title,subtitle,image_path,video_path,target_url,slot,placement,sort_order,active,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
     (title,subtitle,'','',target,slot,placement,sort_order,active,starts_at,ends_at,now(),now()))
@@ -5209,7 +5224,7 @@ def admin_ad_save():
   c.execute('UPDATE site_ads SET image_path=?,video_path=?,updated_at=? WHERE id=?',(first['image_path'],first['video_path'],now(),ad_id))
   after=c.execute('SELECT * FROM site_ads WHERE id=?',(ad_id,)).fetchone()
   store_ad_version(c,ad_id,'updated' if old else 'created',before if old else None,after)
- audit('tv_ad_campaign_saved','advert',ad_id,title+' · '+placement+' · '+str(len(scene_payload))+' scenes')
+ audit('tv_ad_campaign_saved','advert',ad_id,title+' · '+placement+' · '+str(len(scene_payload))+' scenes · this campaign only')
  return redirect(f'/admin/ad-studio?tier={placement}&ad_id={ad_id}&saved=1')
 
 @app.post('/admin/ads/<int:ad_id>/delete')

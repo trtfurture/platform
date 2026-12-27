@@ -5,7 +5,7 @@
     <a class="ad-studio-brand" href="/admin"><img src="/images/kenya-schools-profile.jpg" alt="Kenya Schools"><span><strong>KENYA SCHOOLS</strong><small>AD STUDIO</small></span></a>
     <div class="ad-studio-heading"><strong>Creative workspace</strong><small>Design, preview and publish without leaving the canvas.</small></div>
     <nav class="ad-studio-quick-nav" aria-label="Admin quick access"><a href="/admin">Dashboard</a><a href="/admin/institutions">Institutions</a><a href="/admin/directory">Directory</a><a href="/admin/inbox">Inbox <span data-notification-count hidden>0</span></a><a href="/admin/reviews">Reviews</a><a href="/admin/search-performance">Search</a></nav>
-    <div class="ad-studio-top-actions"><button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save campaign</button></div>
+    <div class="ad-studio-top-actions"><button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button><span class="ad-studio-save-status" data-save-status>All changes are local until saved</span><a class="ad-studio-top-link" href="/admin">Admin dashboard</a><button class="ad-studio-save" type="button" data-studio-save>Save SCREEN 01 only</button></div>
   </header>
   <nav class="ad-studio-tierbar" aria-label="Advertising screen">
     <button type="button" class="ad-tier-tab is-active" data-tier-tab="screen1"><span>01</span><strong>SCREEN 01</strong><small>Premium oval</small></button>
@@ -20,7 +20,7 @@
       <div class="studio-panel-title"><span>01 / CAMPAIGNS</span><button type="button" data-new-campaign>＋ New</button></div>
       <div class="ad-studio-campaign-list" data-campaign-list>
         {% for ad in siteAds %}
-        <button type="button" class="ad-campaign-choice" data-campaign-select="{{ ad.id }}" data-campaign-tier="{{ ad.placement or 'screen1' }}">
+        <button type="button" class="ad-campaign-choice" data-campaign-select="{{ ad.id }}" data-campaign-tier="{{ ad.placement or ('screen1' if ad.slot == 'left' else 'screen2') }}">
           <span class="ad-campaign-choice-thumb">{% if ad.video_path %}<span>▶</span>{% elif ad.image_path %}<img src="{{ ad.image_path }}" alt="" loading="lazy">{% else %}<span>KS</span>{% endif %}</span>
           <span class="ad-campaign-choice-copy"><strong>{{ ad.title }}</strong><small>{{ ad.scenes|length }} scenes · {{ 'Live' if ad.active else 'Paused' }}</small></span>
           <span class="ad-campaign-choice-state {{ 'is-live' if ad.active else '' }}"></span>
@@ -122,7 +122,7 @@
           <p class="studio-hint">Select a layer, then drag it directly in the canvas. Scene ordering is controlled in the timeline.</p>
         </section>
       </div>
-      <div class="studio-inspector-bottom"><span>Changes preview live</span><button type="button" data-studio-save>Save campaign</button></div>
+      <div class="studio-inspector-bottom"><span data-save-scope-note>Only this screen's campaign will be saved. Other screens remain unchanged.</span><button type="button" data-studio-save>Save SCREEN 01 only</button></div>
     </aside>
   </div>
 
@@ -130,16 +130,17 @@
   <input type="file" accept="video/mp4,video/webm" data-studio-file-video hidden>
   <div class="ad-studio-models" aria-hidden="true">
     {% for ad in siteAds %}
-    <form class="ad-studio-model-form" data-model-form data-tier="{{ ad.placement or 'screen1' }}" data-model-id="{{ ad.id }}" method="post" action="/admin/ads/save" enctype="multipart/form-data">
+    <form class="ad-studio-model-form" data-model-form data-tier="{{ ad.placement or ('screen1' if ad.slot == 'left' else 'screen2') }}" data-model-id="{{ ad.id }}" method="post" action="/admin/ads/save" enctype="multipart/form-data">
       <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="{{ ad.id }}">
-      <input type="hidden" name="title" value="{{ ad.title }}"><input type="hidden" name="subtitle" value="{{ ad.subtitle }}"><input type="hidden" name="target_url" value="{{ ad.target_url }}"><input type="hidden" name="placement" value="{{ ad.placement or 'screen1' }}"><input type="hidden" name="sort_order" value="{{ ad.sort_order or 0 }}"><input type="hidden" name="active" value="{{ '1' if ad.active else '0' }}"><input type="hidden" name="starts_at" value="{{ adDatetime(ad.starts_at) }}"><input type="hidden" name="ends_at" value="{{ adDatetime(ad.ends_at) }}">
+      <input type="hidden" name="screen_scope" value="{{ ad.placement or ('screen1' if ad.slot == 'left' else 'screen2') }}">
+      <input type="hidden" name="title" value="{{ ad.title }}"><input type="hidden" name="subtitle" value="{{ ad.subtitle }}"><input type="hidden" name="target_url" value="{{ ad.target_url }}"><input type="hidden" name="placement" value="{{ ad.placement or ('screen1' if ad.slot == 'left' else 'screen2') }}"><input type="hidden" name="sort_order" value="{{ ad.sort_order or 0 }}"><input type="hidden" name="active" value="{{ '1' if ad.active else '0' }}"><input type="hidden" name="starts_at" value="{{ adDatetime(ad.starts_at) }}"><input type="hidden" name="ends_at" value="{{ adDatetime(ad.ends_at) }}">
       <div class="ad-scene-list" data-ad-scene-list>{% for scene in ad.scenes %}{{ scene_card(scene) }}{% endfor %}</div>
       <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}) }}</template>
     </form>
     {% endfor %}
     {% for tier in ['screen1','screen2','screen3','screen4'] %}
     <form class="ad-studio-model-form" data-model-form data-tier="{{ tier }}" data-model-id="new-{{ tier }}" data-new-model method="post" action="/admin/ads/save" enctype="multipart/form-data">
-      <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="0"><input type="hidden" name="title" value=""><input type="hidden" name="subtitle" value=""><input type="hidden" name="target_url" value=""><input type="hidden" name="placement" value="{{ tier }}"><input type="hidden" name="sort_order" value="0"><input type="hidden" name="active" value="1"><input type="hidden" name="starts_at" value=""><input type="hidden" name="ends_at" value="">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}"><input type="hidden" name="ad_id" value="0"><input type="hidden" name="screen_scope" value="{{ tier }}"><input type="hidden" name="title" value=""><input type="hidden" name="subtitle" value=""><input type="hidden" name="target_url" value=""><input type="hidden" name="placement" value="{{ tier }}"><input type="hidden" name="sort_order" value="0"><input type="hidden" name="active" value="1"><input type="hidden" name="starts_at" value=""><input type="hidden" name="ends_at" value="">
       <div class="ad-scene-list" data-ad-scene-list>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}) }}</div>
       <template data-ad-studio-scene-template>{{ scene_card({'id':0,'title':'','subtitle':'','target_url':'','duration_seconds':8,'transition':'fade','image_path':'','video_path':'','font_family':'modern','text_animation':'fade-up','layout_style':'overlay','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}) }}</template>
     </form>
@@ -147,5 +148,5 @@
   </div>
   <div class="ad-studio-toast" data-studio-toast role="status" aria-live="polite"></div><div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-16" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-27-release-36-site-admin-ads-polish" defer></script>
+<script src="/js/admin-workspace.js?v=ks-2026-12-24-release-16" defer></script><script src="/js/ad-studio.js?v=ks-2026-12-28-core-2-independent-screen-save" defer></script>
 </body></html>

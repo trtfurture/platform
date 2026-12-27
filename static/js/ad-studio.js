@@ -44,6 +44,17 @@
   const modelValue = (name) => activeForm?.querySelector(`[name="${name}"]`);
   const campaignList = $('[data-campaign-list]');
 
+  function updateSaveScopeLabels() {
+    const label = `Save ${tierNames[activeTier] || 'this screen'} only`;
+    $$('[data-studio-save]').forEach((button) => {
+      button.textContent = label;
+      button.setAttribute('aria-label', `${label}. Other advertising screens will not be changed.`);
+      button.title = 'Saves only the selected campaign on this screen. Other screens are unchanged.';
+    });
+    const note = $('[data-save-scope-note]');
+    if (note) note.textContent = `Only ${tierNames[activeTier] || 'this screen'} will be changed. Other screens stay as they are.`;
+  }
+
   function setTier(tier, preferredId = '') {
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
@@ -71,6 +82,7 @@
     choices.forEach((button) => button.classList.toggle('is-active', button.dataset.campaignSelect === String(id)));
     const title = modelValue('title')?.value || (form.hasAttribute('data-new-model') ? `New ${tierNames[tier]} campaign` : 'Untitled campaign');
     $('[data-active-campaign-title]').textContent = title;
+    updateSaveScopeLabels();
     bindCampaignInspector();
     renderTimeline();
     renderScene();
@@ -321,6 +333,11 @@
 
   function saveCampaign() {
     if (!activeForm) return;
+    const formTier = activeForm.dataset.tier || '';
+    if (!Object.prototype.hasOwnProperty.call(tierNames, formTier) || formTier !== activeTier) {
+      showToast('Screen selection changed. Select the campaign again before saving.');
+      return;
+    }
     const title = $('[data-campaign-name]').value.trim();
     const target = $('[data-campaign-url]').value.trim();
     if (!title) { setInspector('campaign'); $('[data-campaign-name]').focus(); showToast('Enter a campaign name first.'); return; }
@@ -341,7 +358,14 @@
     modelValue('sort_order').value = $('[data-campaign-order]').value || '0';
     modelValue('starts_at').value = $('[data-campaign-start]').value;
     modelValue('ends_at').value = $('[data-campaign-end]').value;
-    modelValue('placement').value = activeTier;
+    // The selected form owns its screen. Never infer the destination from a
+    // different tab or from another campaign's state.
+    const placementField = modelValue('placement');
+    const scopeField = modelValue('screen_scope');
+    if (!placementField || !scopeField || placementField.value !== formTier || scopeField.value !== formTier) {
+      showToast('This campaign is assigned to a different screen. Reopen it from its own screen tab.');
+      return;
+    }
     const button = $('[data-studio-save]');
     $$('[data-studio-save]').forEach((btn) => { btn.disabled = true; btn.textContent = 'Saving…'; });
     $('[data-save-status]').textContent = 'Saving campaign…';
