@@ -1764,6 +1764,33 @@ SELECTIVE_RESTORE_AD_TABLES = (
 SELECTIVE_RESTORE_MAX_BYTES = 120 * 1024 * 1024
 
 
+def preserve_live_advertising(current, staged):
+ # A full database restore may reset the directory/application records, but it
+ # must never roll back the owner's current ad campaigns or creative work.
+ # Copy every shared column (including newer scene-editor fields) and retain
+ # IDs so scene relationships, edit history and analytics remain consistent.
+ tables = ('site_ad_scenes','site_ad_versions','site_ad_clicks','site_ad_impressions','site_ads')
+ for table in tables:
+  if not (selective_restore_table_exists(current, table) and selective_restore_table_exists(staged, table)):
+   continue
+  staged.execute(f'DELETE FROM "{table}"')
+ for table in reversed(tables):
+  if not (selective_restore_table_exists(current, table) and selective_restore_table_exists(staged, table)):
+   continue
+  source_columns = selective_restore_table_columns(current, table)
+  target_columns = selective_restore_table_columns(staged, table)
+  columns = sorted(source_columns & target_columns)
+  if not columns:
+   continue
+  quoted = ','.join('"' + name.replace('"','""') + '"' for name in columns)
+  rows = current.execute(f'SELECT {quoted} FROM "{table}" ORDER BY id').fetchall()
+  if rows:
+   placeholders = ','.join('?' for _ in columns)
+   staged.executemany(f'INSERT INTO "{table}" ({quoted}) VALUES ({placeholders})', [tuple(row) for row in rows])
+ return {table: current.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+         for table in tables if selective_restore_table_exists(current, table) and selective_restore_table_exists(staged, table)}
+
+
 def selective_restore_table_exists(database, table):
  return database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone() is not None
 
@@ -5897,9 +5924,22 @@ def admin_restore():
   # the database during the short atomic replacement. Filesystem sessions and
   # the persistent signing key are deliberately not touched, so admin stays in.
   with DB_LOCK:
+   # Preserve the live advertising setup immediately before the atomic swap.
+   # This intentionally ignores ads in the uploaded backup: the owner's
+   # current campaigns/scenes remain the default advertising state after reset.
+   staged_ads=sqlite3.connect(tmp,timeout=30)
+   staged_ads.row_factory=sqlite3.Row
+   staged_ads.execute('PRAGMA foreign_keys=ON')
+   try:
+    with conn() as current:
+     preserved_ads=preserve_live_advertising(current,staged_ads)
+     current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    staged_ads.commit()
+    if staged_ads.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
+     raise ValueError('The restored database failed integrity validation after preserving current advertisements')
+   finally:
+    staged_ads.close()
    rollback=create_backup()
-   with conn() as current:
-    current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
    Path(str(DB)+'-wal').unlink(missing_ok=True)
    Path(str(DB)+'-shm').unlink(missing_ok=True)
    os.replace(tmp,DB)
@@ -5916,7 +5956,7 @@ def admin_restore():
    try:(UPLOAD/name).write_bytes(content)
    except OSError as media_error:log_error(media_error,'/admin/restore-media')
   try:
-   audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; pre-restore copy {rollback.name}')
+   audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; current advertisements preserved ({preserved_ads}); pre-restore copy {rollback.name}')
   except Exception:
    app.logger.exception('Database restored, but its audit event could not be written')
   return redirect('/admin?restored=1')
