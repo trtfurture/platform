@@ -25,14 +25,15 @@
     <section class="container home-ad-screens home-ad-screens-primary" aria-label="Featured advertising placements">
       <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Featured advertising placement">
         {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true">
-          <span class="oval-bubble oval-bubble-one"></span><span class="oval-bubble oval-bubble-two"></span><span class="oval-bubble oval-bubble-three"></span>
+          <span class="oval-bubble oval-bubble-one"></span><span class="oval-bubble oval-bubble-two"></span>
           <div class="oval-copy-stage">
-            <span class="oval-copy oval-copy-one">A brighter space<br>for opportunity</span>
-            <span class="oval-copy oval-copy-two">A clearer way<br>to choose</span>
-            <span class="oval-copy oval-copy-three">Where every next step<br>matters</span>
+            <span class="oval-copy oval-copy-black">A brighter space<br>for opportunity</span>
+            <span class="oval-copy oval-copy-white">A brighter space<br>for opportunity</span>
+            <span class="oval-copy oval-copy-red">A brighter space<br>for opportunity</span>
+            <span class="oval-copy oval-copy-brand">TOROR</span>
           </div>
           <span class="oval-copy-rule"></span>
-          <span class="oval-toror-signature">Toror Technology &amp; Innovations Ltd</span>
+          <span class="oval-toror-signature">Technology &amp; Innovations Ltd</span>
         </div>{% endif %}
       </article>
       <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="premium-rectangle" aria-label="Featured advertising placement">
