@@ -2120,3 +2120,155 @@ textarea { resize: vertical; }
   .hero-search::after,.home-page-main::before,.home-page-main::after{animation:none!important}
 }
 
+
+
+/* CORE 1.3 — a quiet five-scene oval; all motion stays inside this small screen. */
+.home-premium-ad-stage .home-ad-screens-primary .home-ad-screen-screen1{
+  width:min(100%,460px)!important;max-width:460px!important;justify-self:center!important;
+}
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval{
+  position:relative!important;display:block!important;width:100%!important;aspect-ratio:1.22/1!important;
+  overflow:hidden!important;padding:0!important;border:2px solid transparent!important;border-radius:50%!important;
+  background:linear-gradient(145deg,#202226,#17191c) padding-box,
+    linear-gradient(145deg,#f0dfbb 0%,#9e8054 44%,#d8c291 72%,#8f7044 100%) border-box!important;
+  box-shadow:0 13px 30px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.10)!important;
+  isolation:isolate!important;
+}
+.home-ad-screen-empty-oval::before{display:none!important}
+.home-ad-screen-empty-oval::after{display:none!important;animation:none!important}
+.oval-screen-surface{
+  position:absolute!important;inset:2.3%!important;overflow:hidden!important;border-radius:50%!important;
+  background:#25282c!important;contain:paint!important;isolation:isolate!important;
+}
+.oval-screen-surface::before{
+  content:"";position:absolute;z-index:6;inset:3.4%;border:1px solid rgba(226,205,165,.16);
+  border-radius:50%;pointer-events:none;
+}
+.oval-tone{position:absolute;z-index:0;inset:0;display:block;pointer-events:none;opacity:0}
+.oval-tone-white{
+  background:linear-gradient(135deg,#fffefa 0%,#f4f2ed 57%,#e9edf0 100%);
+  animation:oval-tone-white-cycle 70s linear infinite;
+}
+.oval-tone-red{
+  background:linear-gradient(135deg,#9a2534 0%,#821927 54%,#711522 100%);
+  animation:oval-tone-red-cycle 70s linear infinite;
+}
+.oval-copy-stage{position:absolute!important;z-index:3!important;inset:0!important;display:block!important;pointer-events:none!important}
+.oval-scene{
+  position:absolute!important;inset:0!important;display:flex!important;align-items:center!important;justify-content:center!important;
+  padding:0 9%!important;text-align:center!important;opacity:0!important;
+}
+.oval-typed{
+  display:inline-block!important;width:max-content!important;max-width:100%!important;overflow:hidden!important;
+  white-space:nowrap!important;clip-path:inset(0 100% 0 0)!important;
+  font-family:Manrope,Inter,Arial,sans-serif!important;font-size:clamp(21px,2.25vw,29px)!important;
+  font-weight:750!important;line-height:1.16!important;letter-spacing:-.045em!important;
+  text-shadow:none!important;border-right:1px solid currentColor;
+}
+.oval-scene-one{color:#fff!important;animation:oval-scene-one 70s linear infinite}
+.oval-typed-one{color:#fff!important;animation:oval-type-one 70s steps(19,end) infinite}
+.oval-scene-two{color:#282a2d!important;animation:oval-scene-two 70s linear infinite}
+.oval-typed-two{color:#282a2d!important;animation:oval-type-two 70s steps(22,end) infinite}
+.oval-typed-two em{color:#a32434!important;font-style:normal!important}
+.oval-scene-three{color:#fff!important;animation:oval-scene-three 70s linear infinite}
+.oval-typed-three{color:#fff!important;animation:oval-type-three 70s steps(24,end) infinite}
+.oval-scene-four{animation:oval-scene-four 70s linear infinite}
+.oval-brand{display:flex;flex-direction:column;align-items:center;gap:7px;color:#d5b574;text-align:center;opacity:0;transform:translateY(5px);animation:oval-brand-reveal 70s ease-in-out infinite}
+.oval-brand strong{display:block;color:#d8b879!important;font-family:Manrope,Inter,Arial,sans-serif!important;
+  font-size:clamp(25px,3.2vw,39px)!important;font-weight:800!important;letter-spacing:.20em!important;line-height:1!important}
+.oval-brand small{display:block;color:#e1c992!important;font-size:clamp(8px,.8vw,10px)!important;
+  font-weight:700!important;letter-spacing:.15em!important;text-transform:uppercase!important}
+.oval-scene-five{animation:oval-scene-five 70s linear infinite}
+.oval-typed-five{color:#a32434!important;font-size:clamp(22px,2.45vw,31px)!important;animation:oval-type-five 70s steps(14,end) infinite}
+.oval-bubble{
+  position:absolute!important;z-index:2!important;display:block!important;width:9px!important;height:9px!important;
+  border:1px solid rgba(255,255,255,.38)!important;border-radius:50%!important;
+  background:rgba(255,255,255,.09)!important;opacity:0!important;pointer-events:none!important;
+}
+.oval-bubble-one{left:31%;top:61%;animation:oval-bubble-rise 70s ease-in-out infinite}
+.oval-bubble-two{left:50%;top:67%;width:6px!important;height:6px!important;animation:oval-bubble-rise-two 70s ease-in-out infinite}
+.oval-bubble-three{left:65%;top:58%;width:5px!important;height:5px!important;animation:oval-bubble-rise-three 70s ease-in-out infinite}
+
+@keyframes oval-tone-white-cycle{
+  0%,19%{opacity:0}23%,38%{opacity:1}42%,79%{opacity:0}83%,98%{opacity:1}100%{opacity:0}
+}
+@keyframes oval-tone-red-cycle{
+  0%,39%{opacity:0}43%,58%{opacity:1}62%,100%{opacity:0}
+}
+@keyframes oval-scene-one{
+  0%,4%{opacity:0}6%,16%{opacity:1}19%,100%{opacity:0}
+}
+@keyframes oval-scene-two{
+  0%,20%{opacity:0}23%,37%{opacity:1}40%,100%{opacity:0}
+}
+@keyframes oval-scene-three{
+  0%,40%{opacity:0}43%,57%{opacity:1}60%,100%{opacity:0}
+}
+@keyframes oval-scene-four{
+  0%,61%{opacity:0}65%,77%{opacity:1}80%,100%{opacity:0}
+}
+@keyframes oval-scene-five{
+  0%,80%{opacity:0}83%,97%{opacity:1}100%{opacity:0}
+}
+@keyframes oval-type-one{
+  0%,5%{clip-path:inset(0 100% 0 0);border-color:currentColor}10%,16%{clip-path:inset(0 0 0 0);border-color:transparent}19%,100%{clip-path:inset(0 0 0 0);border-color:transparent}
+}
+@keyframes oval-type-two{
+  0%,22%{clip-path:inset(0 100% 0 0);border-color:currentColor}29%,37%{clip-path:inset(0 0 0 0);border-color:transparent}40%,100%{clip-path:inset(0 0 0 0);border-color:transparent}
+}
+@keyframes oval-type-three{
+  0%,42%{clip-path:inset(0 100% 0 0);border-color:currentColor}49%,57%{clip-path:inset(0 0 0 0);border-color:transparent}60%,100%{clip-path:inset(0 0 0 0);border-color:transparent}
+}
+@keyframes oval-type-five{
+  0%,82%{clip-path:inset(0 100% 0 0);border-color:currentColor}88%,97%{clip-path:inset(0 0 0 0);border-color:transparent}100%{clip-path:inset(0 0 0 0);border-color:transparent}
+}
+@keyframes oval-bubble-rise{
+  0%,.5%{opacity:0;transform:translate3d(0,14px,0)}1%,3.4%{opacity:.72;transform:translate3d(-3px,-9px,0)}4.5%,100%{opacity:0;transform:translate3d(2px,-21px,0)}
+}
+@keyframes oval-bubble-rise-two{
+  0%,.8%{opacity:0;transform:translate3d(0,12px,0)}1.4%,3.7%{opacity:.58;transform:translate3d(2px,-12px,0)}4.6%,100%{opacity:0;transform:translate3d(-2px,-22px,0)}
+}
+@keyframes oval-bubble-rise-three{
+  0%,1.1%{opacity:0;transform:translate3d(0,11px,0)}1.7%,3.9%{opacity:.5;transform:translate3d(-2px,-11px,0)}4.7%,100%{opacity:0;transform:translate3d(2px,-20px,0)}
+}
+@keyframes oval-brand-reveal{
+  0%,64%{opacity:0;transform:translateY(5px)}68%,77%{opacity:1;transform:translateY(0)}80%,100%{opacity:0;transform:translateY(-2px)}
+}
+
+/* Keep the Core 1.2 atmosphere, but do not animate giant page-sized gradients.
+   These static colour fields avoid continual repainting while preserving the soft finish. */
+.hero-search::after{
+  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:radial-gradient(ellipse at 13% 12%,rgba(238,199,132,.20),transparent 43%),
+    radial-gradient(ellipse at 87% 79%,rgba(132,174,174,.14),transparent 46%),
+    linear-gradient(116deg,rgba(221,181,113,.07),transparent 43%,rgba(133,163,176,.08));
+  background-size:auto;background-position:center;mix-blend-mode:soft-light;opacity:.68;animation:none!important;filter:none!important;
+}
+.home-page-main{position:relative;isolation:isolate;background:#fff!important}
+.home-page-main::before,.home-page-main::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;animation:none!important}
+.home-page-main::before{
+  background:radial-gradient(ellipse 60% 31% at 12% 28%,rgba(206,230,246,.34),transparent 74%),
+    radial-gradient(ellipse 56% 27% at 88% 77%,rgba(222,237,247,.27),transparent 76%);
+  opacity:.5;background-size:auto;background-position:center;
+}
+.home-page-main::after{
+  background:radial-gradient(ellipse 55% 28% at 86% 24%,rgba(255,235,192,.28),transparent 75%),
+    radial-gradient(ellipse 52% 24% at 19% 88%,rgba(248,242,225,.22),transparent 76%);
+  opacity:.35;background-size:auto;background-position:center;
+}
+@media(max-width:760px){
+  .home-premium-ad-stage .home-ad-screens-primary{grid-template-columns:minmax(0,1fr)!important;gap:21px!important}
+  .home-premium-ad-stage .home-ad-screens-primary .home-ad-screen-screen1{width:min(88vw,370px)!important;max-width:370px!important}
+  .home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval{aspect-ratio:1.18/1!important}
+  .oval-typed,.oval-typed-five{font-size:clamp(19px,5.2vw,24px)!important}
+  .oval-brand strong{font-size:clamp(24px,7vw,32px)!important}
+  .oval-brand small{font-size:8px!important;letter-spacing:.11em!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .oval-tone,.oval-scene,.oval-typed,.oval-brand,.oval-bubble{animation:none!important;transition:none!important}
+  .oval-tone-white,.oval-tone-red{opacity:0!important}
+  .oval-scene-one{opacity:1!important}
+  .oval-typed-one{clip-path:none!important;border:0!important}
+  .oval-bubble{display:none!important}
+  .hero-search::after,.home-page-main::before,.home-page-main::after{animation:none!important}
+}
