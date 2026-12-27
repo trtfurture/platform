@@ -21,19 +21,24 @@
   </section>
 
   <section class="home-premium-ad-stage" aria-label="Featured advertising">
-    <div class="home-ad-stage-heading"><h2>{{ publicSettings.get('ad_stage_heading') or 'A brighter space for opportunity' }}</h2></div>
+    <div class="home-ad-stage-heading"><span class="home-ad-stage-kicker">KENYA SCHOOLS · SPOTLIGHT</span><h2>{{ publicSettings.get('ad_stage_heading') or 'A brighter space for opportunity' }}</h2></div>
     <section class="container home-ad-screens home-ad-screens-primary" aria-label="Featured advertising placements">
       <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Featured advertising placement">
         {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true">
-          <span class="oval-bubble oval-bubble-one"></span><span class="oval-bubble oval-bubble-two"></span>
-          <div class="oval-copy-stage">
-            <span class="oval-copy oval-copy-black">A brighter space<br>for opportunity</span>
-            <span class="oval-copy oval-copy-white">A brighter space<br>for opportunity</span>
-            <span class="oval-copy oval-copy-red">A brighter space<br>for opportunity</span>
-            <span class="oval-copy oval-copy-brand">TOROR</span>
+          <div class="oval-screen-surface">
+            <span class="oval-tone oval-tone-white"></span>
+            <span class="oval-tone oval-tone-red"></span>
+            <span class="oval-bubble oval-bubble-one"></span>
+            <span class="oval-bubble oval-bubble-two"></span>
+            <span class="oval-bubble oval-bubble-three"></span>
+            <div class="oval-copy-stage">
+              <span class="oval-scene oval-scene-one"><span class="oval-typed oval-typed-one">Welcome. Find more.</span></span>
+              <span class="oval-scene oval-scene-two"><span class="oval-typed oval-typed-two">The next step <em>matters.</em></span></span>
+              <span class="oval-scene oval-scene-three"><span class="oval-typed oval-typed-three">Make every choice count.</span></span>
+              <span class="oval-scene oval-scene-four"><span class="oval-brand"><strong>TOROR</strong><small>Technology &amp; Innovations Ltd</small></span></span>
+              <span class="oval-scene oval-scene-five"><span class="oval-typed oval-typed-five">Kenya Schools.</span></span>
+            </div>
           </div>
-          <span class="oval-copy-rule"></span>
-          <span class="oval-toror-signature">Technology &amp; Innovations Ltd</span>
         </div>{% endif %}
       </article>
       <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="premium-rectangle" aria-label="Featured advertising placement">
