@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-27-release-32-national-discovery-global-search-visibility'
+APP_RELEASE='ks-2026-12-27-release-34-five-outcome-leadership-scorecard'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -358,6 +358,14 @@ SCHEMA=r'''
     curriculum TEXT DEFAULT '',
     senior_school_cluster TEXT DEFAULT '',
     fees_range TEXT DEFAULT '',
+    fees_min_kes INTEGER NOT NULL DEFAULT 0,
+    fees_max_kes INTEGER NOT NULL DEFAULT 0,
+    fee_period TEXT DEFAULT '',
+    fees_source_url TEXT DEFAULT '',
+    fees_updated_at TEXT DEFAULT '',
+    student_teacher_ratio TEXT DEFAULT '',
+    transport_routes TEXT DEFAULT '',
+    pathways TEXT DEFAULT '',
     address TEXT DEFAULT '',
     latitude REAL,
     longitude REAL,
@@ -370,6 +378,7 @@ SCHEMA=r'''
     cover_path TEXT DEFAULT '',
     video_url TEXT DEFAULT '',
     trust_status TEXT NOT NULL DEFAULT 'unverified',
+    profile_verified_at TEXT DEFAULT '',
     promotion_tier TEXT NOT NULL DEFAULT 'none',
     status TEXT NOT NULL DEFAULT 'pending',
     source_note TEXT DEFAULT '',
@@ -832,6 +841,28 @@ def migrate_schema(c):
   admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, reviewed_at TEXT DEFAULT '', published_school_id INTEGER
  );
  CREATE INDEX IF NOT EXISTS idx_institution_suggestions_status ON institution_suggestions(status,created_at);
+ CREATE TABLE IF NOT EXISTS institution_update_suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, school_id INTEGER NOT NULL, submitter_name TEXT DEFAULT '',
+  submitter_email TEXT DEFAULT '', changes_json TEXT NOT NULL, evidence_url TEXT DEFAULT '',
+  source_note TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, reviewed_at TEXT DEFAULT '',
+  FOREIGN KEY(school_id) REFERENCES schools(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_institution_update_suggestions_status ON institution_update_suggestions(status,created_at);
+ CREATE TABLE IF NOT EXISTS leadership_authority_references (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  organisation_name TEXT NOT NULL,
+  organisation_type TEXT NOT NULL CHECK(organisation_type IN ('school','university','education_organisation','publisher','other')),
+  reference_type TEXT NOT NULL CHECK(reference_type IN ('website_link','citation','partnership','media_mention','event_or_membership','other')),
+  reference_title TEXT NOT NULL,
+  reference_url TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','verified','rejected')),
+  evidence_note TEXT DEFAULT '',
+  admin_note TEXT DEFAULT '',
+  added_at TEXT NOT NULL,
+  verified_at TEXT DEFAULT ''
+ );
+ CREATE INDEX IF NOT EXISTS idx_leadership_authority_status ON leadership_authority_references(status,organisation_type,added_at);
  """)
  c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('TVETA official accredited institutions register','https://tveta.go.ke/accredited-institutions','official_register','active',migration_timestamp))
  c.execute("INSERT OR IGNORE INTO institution_discovery_sources(name,url,source_type,status,created_at) VALUES(?,?,?,?,?)",('Commission for University Education — university status register','https://www.cue.or.ke/index.php?Itemid=189&id=21&option=com_content&view=article','official_register','active',migration_timestamp))
@@ -910,10 +941,11 @@ def migrate_schema(c):
   if not c.execute('SELECT 1 FROM global_feed_sources WHERE lower(feed_url)=lower(?)',(_source[1],)).fetchone():
    c.execute("INSERT INTO global_feed_sources(source_name,feed_url,country,opportunity_type,source_category,source_kind,active,created_at) VALUES(?,?,?,?,?,'auto',1,?)",(*_source, migration_timestamp))
  school_cols=[r['name'] for r in c.execute('PRAGMA table_info(schools)')]
- for _column,_definition in (('senior_school_cluster',"TEXT DEFAULT ''"),('sub_county',"TEXT DEFAULT ''"),('constituency',"TEXT DEFAULT ''")):
+ for _column,_definition in (('senior_school_cluster',"TEXT DEFAULT ''"),('sub_county',"TEXT DEFAULT ''"),('constituency',"TEXT DEFAULT ''"),('profile_verified_at',"TEXT DEFAULT ''"),('fees_min_kes','INTEGER NOT NULL DEFAULT 0'),('fees_max_kes','INTEGER NOT NULL DEFAULT 0'),('fee_period',"TEXT DEFAULT ''"),('fees_source_url',"TEXT DEFAULT ''"),('fees_updated_at',"TEXT DEFAULT ''"),('student_teacher_ratio',"TEXT DEFAULT ''"),('transport_routes',"TEXT DEFAULT ''"),('pathways',"TEXT DEFAULT ''")):
   if _column not in school_cols:c.execute(f'ALTER TABLE schools ADD COLUMN {_column} {_definition}')
  c.execute("CREATE INDEX IF NOT EXISTS idx_schools_constituency ON schools(county,constituency,status)")
  c.execute("CREATE INDEX IF NOT EXISTS idx_schools_subcounty ON schools(county,sub_county,status)")
+ c.execute("CREATE INDEX IF NOT EXISTS idx_schools_fee_filter ON schools(fee_period,fees_max_kes,status)")
  # Recover the cluster from the existing imported C1 source records without
  # changing any school profile's other curriculum information.
  c.execute("UPDATE schools SET senior_school_cluster='C1' WHERE COALESCE(senior_school_cluster,'')='' AND (curriculum LIKE '%Senior School (C1)%' OR levels='C1 Senior Secondary')")
@@ -2154,15 +2186,26 @@ def _queue_background_discovery(query):
 
 @app.get('/schools')
 def schools():
- fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('sub_county',100),('constituency',100),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100),('cluster',4)]}
+ fields={k:safe(request.args.get(k),n) for k,n in [('q',120),('county',80),('sub_county',100),('constituency',100),('ownership',40),('level',60),('accommodation',40),('category',30),('gender',40),('town',80),('curriculum',100),('cluster',4),('fee_period',20)]}
+ try: fields['max_budget_kes']=str(max(0,min(10000000,int(request.args.get('max_budget_kes','0') or 0))))
+ except (TypeError,ValueError): fields['max_budget_kes']='0'
+ if fields['fee_period'] not in ('','term','year','month','course'):fields['fee_period']=''
  cond=[]; vals=[]; q=fields['q']
  if q:cond.append('(name LIKE ? OR description LIKE ? OR town LIKE ? OR county LIKE ? OR sub_county LIKE ? OR constituency LIKE ? OR ownership LIKE ? OR levels LIKE ? OR accommodation LIKE ? OR curriculum LIKE ? OR fees_range LIKE ? OR address LIKE ?)'); vals += [f'%{q}%']*12
  for k in ('county','ownership','category','gender'):
   if fields[k]:cond.append(k+'=?'); vals.append(fields[k])
  for k in ('sub_county','constituency','level','accommodation','town','curriculum'):
-  if fields[k]:cond.append(k+' LIKE ?'); vals.append('%'+fields[k]+'%')
+  if fields[k]:
+   column='levels' if k=='level' else k
+   cond.append(column+' LIKE ?'); vals.append('%'+fields[k]+'%')
  if fields['cluster'] in ('C1','C2','C3','C4'):
   cond.append('senior_school_cluster=?'); vals.append(fields['cluster'])
+ if int(fields['max_budget_kes'] or 0)>0:
+  if not fields['fee_period']:return error_page('Choose the fee period','Select whether your budget is per term, year, month or course so the comparison is fair.')
+  cond.append('fees_max_kes>0 AND fees_max_kes<=?'); vals.append(int(fields['max_budget_kes']))
+  cond.append('fee_period=?'); vals.append(fields['fee_period'])
+ elif fields['fee_period']:
+  cond.append('fee_period=?'); vals.append(fields['fee_period'])
  results=active_schools(('AND '+' AND '.join(cond)) if cond else '',vals)
  with conn() as county_conn:
   county_rows=[dict(x) for x in county_conn.execute("SELECT county,COUNT(*) AS count FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county COLLATE NOCASE",(now(),)).fetchall()]
@@ -2200,8 +2243,11 @@ def guided_school_finder():
  # It does not use a paid AI API and does not rank institutional quality.
  fields={key:safe(request.args.get(key),limit) for key,limit in [
   ('category',30),('county',80),('ownership',40),('level',60),('accommodation',60),
-  ('gender',40),('curriculum',100),('cluster',4),('town',80)
+  ('gender',40),('curriculum',100),('cluster',4),('town',80),('fee_period',20)
  ]}
+ try:fields['max_budget_kes']=str(max(0,min(10000000,int(request.args.get('max_budget_kes','0') or 0))))
+ except (TypeError,ValueError):fields['max_budget_kes']='0'
+ if fields['fee_period'] not in ('','term','year','month','course'):fields['fee_period']=''
  if fields['category'] not in ('','school','college','university'):fields['category']=''
  if fields['county'] not in COUNTIES:fields['county']=''
  if fields['ownership'] not in ('','Public','Private'):fields['ownership']=''
@@ -2217,6 +2263,11 @@ def guided_school_finder():
   ('curriculum','Curriculum / programme','curriculum','contains'),
   ('cluster','Senior school cluster','senior_school_cluster','exact'),('town','Town / area','town','contains')
  ]
+ if int(fields['max_budget_kes'] or 0)>0:
+  if not fields['fee_period']:return error_page('Choose the fee period','Select whether your budget is per term, year, month or course so the comparison is fair.')
+  criteria.append(('max_budget_kes','Maximum published fee','fees_max_kes','budget',fields['max_budget_kes']))
+ if fields['fee_period']:
+  criteria.append(('fee_period','Fee period','fee_period','exact',fields['fee_period']))
  for key,label,column,mode in criterion_defs:
   if fields.get(key):criteria.append((key,label,column,mode,fields[key]))
  results=[]
@@ -2229,6 +2280,11 @@ def guided_school_finder():
     actual=str(school.get(column) or '').strip()
     if not actual:
      unconfirmed.append(label)
+    elif mode=='budget':
+     try: fee_value=int(actual or 0)
+     except (TypeError,ValueError): fee_value=0
+     if fee_value>0 and fee_value<=int(wanted):matched.append(label)
+     else:different.append(label)
     elif (actual.casefold()==wanted.casefold()) if mode=='exact' else (wanted.casefold() in actual.casefold()):
      matched.append(label)
     else:
@@ -2545,7 +2601,7 @@ def international_schools_directory():
 
 @app.get('/<schoolKind>-schools-in-<county>')
 def county_kind(schoolKind,county):
- allowed=('private','public','boarding','pre-primary','primary','junior','secondary','senior','day','boys','girls','mixed')
+ allowed=('private','public','boarding','pre-primary','primary','junior','secondary','senior','day','boys','girls','mixed','igcse','ib','cambridge','british')
  if schoolKind not in allowed:return error_page('Page not found','The requested education category was not found.',404)
  national=(county=='kenya')
  county= 'Kenya' if national else next((x for x in COUNTIES if slugify(x)==county),county.replace('-',' ').title())
@@ -2565,9 +2621,17 @@ def county_kind(schoolKind,county):
   else:cond.append('AND lower(levels) LIKE ?');vals.append('%'+level.lower()+'%')
  elif schoolKind in ('boys','girls','mixed'):
   gender=schoolKind.title();cond.append('AND lower(gender) LIKE ?');vals.append('%'+gender.lower()+'%')
- labels={'private':'Private schools','public':'Public schools','boarding':'Boarding schools','pre-primary':'Pre-primary and nursery schools','primary':'Primary schools','junior':'Junior schools','secondary':'Secondary schools','senior':'Senior schools','day':'Day schools','boys':'Boys schools','girls':'Girls schools','mixed':'Mixed schools'}
+ elif schoolKind in ('igcse','ib','cambridge','british'):
+  if schoolKind=='ib':
+   cond.append("AND (lower(curriculum)='ib' OR lower(curriculum) LIKE 'ib %' OR lower(curriculum) LIKE '% ib %' OR lower(curriculum) LIKE '%international baccalaureate%' OR lower(levels) LIKE '%international baccalaureate%' OR lower(description) LIKE '%international baccalaureate%')")
+  else:
+   curriculum_term={'igcse':'%igcse%','cambridge':'%cambridge%','british':'%british%'}[schoolKind]
+   cond.append('(lower(curriculum) LIKE ? OR lower(levels) LIKE ? OR lower(description) LIKE ?)')
+   vals.extend([curriculum_term,curriculum_term,curriculum_term])
+ labels={'private':'Private schools','public':'Public schools','boarding':'Boarding schools','pre-primary':'Pre-primary and nursery schools','primary':'Primary schools','junior':'Junior schools','secondary':'Secondary schools','senior':'Senior schools','day':'Day schools','boys':'Boys schools','girls':'Girls schools','mixed':'Mixed schools','igcse':'IGCSE schools','ib':'IB schools','cambridge':'Cambridge curriculum schools','british':'British curriculum schools'}
  label=labels[schoolKind]
- f={'category':'school','q':'','county':'' if national else county,'sub_county':'','constituency':'','ownership':ownership,'level':level,'accommodation':accommodation,'gender':gender,'town':'','curriculum':'','cluster':''}
+ curriculum_filter={'igcse':'IGCSE','ib':'IB','cambridge':'Cambridge','british':'British'}.get(schoolKind,'')
+ f={'category':'school','q':'','county':'' if national else county,'sub_county':'','constituency':'','ownership':ownership,'level':level,'accommodation':accommodation,'gender':gender,'town':'','curriculum':curriculum_filter,'cluster':''}
  records=active_schools(' '.join(cond),vals)
  canonical=current_site()+'/'+schoolKind+'-schools-in-'+slugify(county)
  area='Kenya' if national else county+' County, Kenya'
@@ -2686,9 +2750,11 @@ def schools_in_constituency(constituency_slug):
  constituency_name=next((n for n in names if slugify(n)==constituency_slug),None)
  if not constituency_name:abort(404)
  rows=active_schools("AND category='school' AND lower(constituency)=lower(?)",[constituency_name])
- county_name=next((r.get('county','') for r in rows if r.get('county')), '')
- fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':constituency_name,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
- return page('directory',schools=rows,filters=fields,title=f'Schools in {constituency_name} Constituency',intro=f'Browse school profiles recorded in {constituency_name} Constituency, {county_name} County, Kenya. Filter real published institutions and check each school profile for location and contact details.',counties=COUNTIES,metaTitle=f'Schools in {constituency_name} Constituency, Kenya | Kenya Schools',metaDescription=f'Find schools in {constituency_name} Constituency, {county_name} County. Explore available school profiles, education levels, locations and contacts.',canonical=current_site()+'/schools-in-constituency/'+constituency_slug,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+ county_names=sorted({r.get('county','') for r in rows if r.get('county')})
+ county_name=county_names[0] if len(county_names)==1 else ''
+ if county_name:return redirect('/schools-in-constituency/'+slugify(county_name)+'/'+constituency_slug,code=301)
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':constituency_name,'ownership':'','level':'','accommodation':'','gender':'','town':'','curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {constituency_name} Constituency',intro=f'Browse school profiles recorded in {constituency_name} Constituency across the counties represented in the directory. Check each profile for its exact location and contact details.',counties=COUNTIES,metaTitle=f'Schools in {constituency_name} Constituency | Kenya Schools',metaDescription=f'Find school profiles recorded in {constituency_name} Constituency. Explore actual school locations, education levels and contacts.',canonical=current_site()+'/schools-in-constituency/'+constituency_slug,robots='noindex,follow')
 
 @app.get('/schools-in-town/<town_slug>')
 def schools_in_town(town_slug):
@@ -2699,9 +2765,11 @@ def schools_in_town(town_slug):
  placeholders=','.join('?' for _ in matching)
  rows=active_schools(f"AND category='school' AND lower(town) IN ({placeholders})",[x.lower() for x in matching])
  town_name=matching[0]
- county_name=next((r.get('county','') for r in rows if r.get('county')), '')
- fields={'category':'school','q':'','county':county_name,'sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':town_name,'curriculum':'','cluster':''}
- return page('directory',schools=rows,filters=fields,title=f'Schools in {town_name}',intro=f'Explore published school profiles in {town_name}, Kenya. Review school levels, locations, photos and the contact details available on each profile.',counties=COUNTIES,metaTitle=f'Schools in {town_name}, Kenya | Kenya Schools',metaDescription=f'Find schools in {town_name}, Kenya. Browse published school profiles, nearby options, education levels, campus photos and contacts.',canonical=current_site()+'/schools-in-town/'+town_slug,robots='index,follow' if len(rows)>=3 else 'noindex,follow')
+ county_names=sorted({r.get('county','') for r in rows if r.get('county')})
+ county_name=county_names[0] if len(county_names)==1 else ''
+ if county_name:return redirect('/schools-in-town/'+slugify(county_name)+'/'+town_slug,code=301)
+ fields={'category':'school','q':'','county':'','sub_county':'','constituency':'','ownership':'','level':'','accommodation':'','gender':'','town':town_name,'curriculum':'','cluster':''}
+ return page('directory',schools=rows,filters=fields,title=f'Schools in {town_name}',intro=f'Explore published school profiles in {town_name}, Kenya. Review school levels, locations, photos and the contact details available on each profile.',counties=COUNTIES,metaTitle=f'Schools in {town_name}, Kenya | Kenya Schools',metaDescription=f'Find schools in {town_name}, Kenya. Browse published school profiles, nearby options, education levels, campus photos and contacts.',canonical=current_site()+'/schools-in-town/'+town_slug,robots='noindex,follow')
 
 @app.get('/shule-za-kenya')
 def shule_za_kenya():
@@ -2849,13 +2917,24 @@ def school_owner_dashboard():
 def school_owner_profile_submit():
  r=school_owner_guard()
  if r:return r
- allowed={'description':2500,'website':500,'email':160,'phone':60,'whatsapp':60,'curriculum':200,'levels':200,'fees_range':120,'video_url':500}
- changes={key:(safe_url(request.form.get(key)) if key in ('website','video_url') else safe(request.form.get(key),limit)) for key,limit in allowed.items()}
- for key in ('website','video_url'):
+ allowed={'description':2500,'website':500,'email':160,'phone':60,'whatsapp':60,'curriculum':200,'levels':500,'fees_range':180,'fees_source_url':500,'fee_period':20,'student_teacher_ratio':40,'transport_routes':500,'pathways':500,'video_url':500}
+ changes={key:(safe_url(request.form.get(key)) if key in ('website','video_url','fees_source_url') else safe(request.form.get(key),limit)) for key,limit in allowed.items()}
+ for key in ('fee_period',):
+  if changes.get(key) not in ('','term','year','month','course'):return error_page('Invalid fee period','Choose per term, per year, per month or per course.')
+ for key in ('fees_min_kes','fees_max_kes'):
+  raw=safe(request.form.get(key),20).replace(',','').replace(' ','')
+  if key in request.form:
+   if raw and (not raw.isdigit() or int(raw)>10000000):return error_page('Invalid fee amount','Enter a valid fee amount in Kenyan shillings, up to KES 10,000,000.')
+   changes[key]=int(raw or 0)
+ if changes.get('fees_min_kes') and changes.get('fees_max_kes') and changes['fees_min_kes']>changes['fees_max_kes']:
+  return error_page('Check the fee range','The minimum fee cannot be higher than the maximum fee.')
+ for key in ('website','video_url','fees_source_url'):
   if safe(request.form.get(key),500) and not changes[key]:return error_page('Invalid website link','Enter a complete https:// or http:// address.')
  with conn() as c:
   current_school=c.execute('SELECT * FROM schools WHERE id=?',(session['schoolOwnerSchoolId'],)).fetchone()
  if not current_school:abort(404)
+ if (changes.get('fees_min_kes',0) or changes.get('fees_max_kes',0)) and not (changes.get('fee_period') or current_school['fee_period']):
+  return error_page('Choose the fee period','Choose whether the fee is per term, year, month or course.')
  changes={key:value for key,value in changes.items() if str(value or '')!=str(current_school[key] or '')}
  image=request.files.get('cover_photo')
  if image and image.filename:
@@ -2906,11 +2985,16 @@ def admin_owner_update_review(update_id):
   if item['status']!='pending':return redirect('/admin/claims')
   if decision=='approved':
    changes=json.loads(item['changes_json'] or '{}')
-   allowed={'description','website','email','phone','whatsapp','curriculum','levels','fees_range','video_url','cover_path'}
+   allowed={'description','website','email','phone','whatsapp','curriculum','levels','fees_range','fees_source_url','fee_period','fees_min_kes','fees_max_kes','student_teacher_ratio','transport_routes','pathways','video_url','cover_path'}
    changes={k:v for k,v in changes.items() if k in allowed}
    if changes:
+    if any(k in changes for k in ('fees_range','fees_source_url','fee_period','fees_min_kes','fees_max_kes')):changes['fees_updated_at']=now()
     sets=','.join(f'{k}=?' for k in changes)
-    c.execute(f'UPDATE schools SET {sets},updated_at=? WHERE id=?',(*changes.values(),now(),item['school_id']))
+    stamp=now()
+    c.execute(f'UPDATE schools SET {sets},updated_at=? WHERE id=?',(*changes.values(),stamp,item['school_id']))
+    # An approved update from an institution's authorised owner refreshes the
+    # confirmation date only when an administrator has designated the profile official.
+    c.execute("UPDATE schools SET profile_verified_at=? WHERE id=? AND trust_status='official'",(stamp,item['school_id']))
   c.execute('UPDATE school_owner_update_requests SET status=?,reviewed_at=? WHERE id=?',(decision,now(),update_id))
  audit('school_owner_update_'+decision,'school_owner_update',update_id,'Owner profile update '+decision)
  return redirect('/admin/claims')
@@ -2947,6 +3031,11 @@ def school_profile(slug):
   row=c.execute("SELECT *,CASE WHEN promotion_tier<>'none' AND promotion_expires_at>? THEN promotion_tier ELSE 'none' END AS active_promotion_tier, COALESCE((SELECT ROUND(AVG(r.rating),1) FROM institution_reviews r WHERE r.school_id=schools.id AND r.status='approved'),0) AS average_rating, (SELECT COUNT(*) FROM institution_reviews r WHERE r.school_id=schools.id AND r.status='approved') AS review_count FROM schools WHERE slug=?",(t,slug)).fetchone()
   if not row or row['status']!='published' or (not row['is_seeded'] and row['expires_at'] and row['expires_at']<=t):abort(404)
   c.execute('UPDATE schools SET views=views+1 WHERE id=?',(row['id'],)); school=dict(row)
+  if school.get('fees_min_kes') and school.get('fees_max_kes'):school['fee_display']=f"KES {int(school['fees_min_kes']):,}–{int(school['fees_max_kes']):,}"
+  elif school.get('fees_min_kes'):school['fee_display']=f"From KES {int(school['fees_min_kes']):,}"
+  elif school.get('fees_max_kes'):school['fee_display']=f"Up to KES {int(school['fees_max_kes']):,}"
+  elif school.get('fees_range'):school['fee_display']=school['fees_range']
+  else:school['fee_display']=''
   public_reviews=[dict(x) for x in c.execute("SELECT reviewer_name,relationship,rating,review_text,created_at FROM institution_reviews WHERE school_id=? AND status='approved' ORDER BY created_at DESC LIMIT 20",(row['id'],)).fetchall()]
   intake_notices=[dict(x) for x in c.execute("SELECT title,body,start_date,end_date,application_url,created_at FROM school_intake_notices WHERE school_id=? AND status='approved' AND (end_date='' OR end_date IS NULL OR end_date>=date('now')) ORDER BY id DESC LIMIT 8",(row['id'],)).fetchall()]
   campuses=[dict(x) for x in c.execute("SELECT id,name,slug,campus_name,town,county,category,trust_status FROM schools WHERE parent_institution_id=? AND status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY COALESCE(NULLIF(campus_name,''),name) COLLATE NOCASE",(row['id'],t)).fetchall()]
@@ -2985,10 +3074,11 @@ def school_profile(slug):
  entity={'@id':origin+'/school/'+slug+'#institution','@type':schema_type,'name':school['name'],'url':origin+'/school/'+slug,'description':profile_description,'address':address_schema,'telephone':school.get('phone') or None,'email':school.get('email') or None,'hasMap':map_directions_url}
  if photo_urls: entity['image']=photo_urls
  if has_exact_pin: entity['geo']={'@type':'GeoCoordinates','latitude':school['latitude'],'longitude':school['longitude']}
- webpage_schema={'@type':'WebPage','@id':origin+'/school/'+slug+'#webpage','url':origin+'/school/'+slug,'name':school['name']+' | Kenya Schools','mainEntity':{'@id':origin+'/school/'+slug+'#institution'}}
+ if school.get('website') and safe_url(school.get('website')):entity['sameAs']=[safe_url(school.get('website'))]
+ webpage_schema={'@type':'WebPage','@id':origin+'/school/'+slug+'#webpage','url':origin+'/school/'+slug,'name':school['name']+' Fees, Admissions & Reviews | Kenya Schools','dateModified':school.get('updated_at') or None,'mainEntity':{'@id':origin+'/school/'+slug+'#institution'}}
  if photo_urls: webpage_schema['primaryImageOfPage']=photo_urls[0]
  structured_profile={'@context':'https://schema.org','@graph':[entity,webpage_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':origin+'/'},{'@type':'ListItem','position':2,'name':'Schools','item':origin+'/schools'},{'@type':'ListItem','position':3,'name':school['name'],'item':origin+'/school/'+slug}]}]}
- ctx.update(metaTitle=f"{school['name']} in {profile_location or 'Kenya'} | Kenya Schools Directory",metaDescription=profile_description[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,campuses=campuses,parentInstitution=parent_institution,publicReviews=public_reviews,intakeNotices=intake_notices,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),structured_data=structured_profile)
+ ctx.update(metaTitle=f"{school['name']} Fees & Admissions | Kenya Schools",metaDescription=(f"Explore {school['name']} in {profile_location or 'Kenya'}: fees, admissions information, curriculum, campus details, contacts and visitor reviews.")[:160],canonical=origin+'/school/'+slug,school=school,related=related,photos=photos,campuses=campuses,parentInstitution=parent_institution,publicReviews=public_reviews,intakeNotices=intake_notices,enquirySent=request.args.get('enquiry')=='sent',reviewSent=request.args.get('review')=='published',reviewPending=request.args.get('review')=='check',reviewDuplicate=request.args.get('review')=='duplicate',pageImage=photo_urls[0] if photo_urls else '',pageImageAlt=f"{school['name']} campus in {profile_location}",mapEmbedUrl=map_embed_url,mapDirectionsUrl=map_directions_url,hasExactPin=has_exact_pin,schoolWhatsappUrl=school_whatsapp_url(school.get('whatsapp'),school['name']),schoolWhatsappNumber=normalise_whatsapp(school.get('whatsapp')),structured_data=structured_profile)
 
  return render_template('school.html',**ctx)
 @app.post('/school/<slug>/enquiry')
@@ -3003,6 +3093,98 @@ def enquiry(slug):
   cur=c.execute('INSERT INTO enquiries(school_id,name,email,phone,message,created_at) VALUES(?,?,?,?,?,?)',(school['id'],name,safe(request.form.get('email'),160),safe(request.form.get('phone'),60),msg,now()))
   token=issue_message_access(c,'enquiry',cur.lastrowid)
  audit('parent_enquiry_received','school',school['id'],name); return redirect('/conversation/'+token)
+
+@app.post('/school/<slug>/suggest-update')
+@limiter.limit('4 per hour')
+def suggest_school_update(slug):
+ with conn() as c:
+  school=c.execute("SELECT id,slug,name FROM schools WHERE slug=? AND status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(slug,now())).fetchone()
+ if not school:abort(404)
+ if safe(request.form.get('website_url'),200):return redirect('/school/'+slug+'#profile-update')
+ changes={}
+ text_fields={'fees_range':180,'curriculum':180,'levels':500,'accommodation':60,'gender':40,'student_teacher_ratio':40,'transport_routes':500,'pathways':500,'phone':60,'whatsapp':60,'email':160,'website':500}
+ for key,limit in text_fields.items():
+  value=safe(request.form.get(key),limit)
+  if value:
+   if key in ('website',):
+    value=safe_url(value)
+    if not value:return error_page('Invalid website link','Enter a complete public institution website URL.')
+   changes[key]=value
+ fee_period=safe(request.form.get('fee_period'),20)
+ if fee_period:
+  if fee_period not in ('term','year','month','course'):return error_page('Invalid fee period','Choose per term, per year, per month or per course.')
+  changes['fee_period']=fee_period
+ for key in ('fees_min_kes','fees_max_kes'):
+  raw=safe(request.form.get(key),20).replace(',','').replace(' ','')
+  if raw:
+   if not raw.isdigit() or int(raw)>10000000:return error_page('Invalid fee amount','Enter a fee amount in KES, up to 10,000,000.')
+   changes[key]=int(raw)
+ if (changes.get('fees_min_kes') or changes.get('fees_max_kes')) and not changes.get('fee_period'):
+  return error_page('Choose the fee period','Choose whether the submitted fee is per term, year, month or course.')
+ if changes.get('fees_min_kes') and changes.get('fees_max_kes') and changes['fees_min_kes']>changes['fees_max_kes']:
+  return error_page('Check the fee range','The minimum fee cannot be higher than the maximum fee.')
+ if not changes:return error_page('No update supplied','Enter at least one correction or new piece of information.')
+ submitter=safe(request.form.get('submitter_name'),100); email=safe(request.form.get('submitter_email'),160)
+ if email and not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$',email):return error_page('Check your email','Enter a valid email address or leave it blank.')
+ if changes.get('email') and not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$',changes['email']):return error_page('Check the institution email','Enter a valid official email address or leave it blank.')
+ evidence=safe_url(request.form.get('evidence_url'))
+ if safe(request.form.get('evidence_url'),500) and not evidence:return error_page('Invalid source link','Enter a public https:// or http:// source link.')
+ source_note=safe(request.form.get('source_note'),600)
+ with conn() as c:
+  c.execute("INSERT INTO institution_update_suggestions(school_id,submitter_name,submitter_email,changes_json,evidence_url,source_note,status,created_at) VALUES(?,?,?,?,?,?,'pending',?)",(school['id'],submitter,email,json.dumps(changes,ensure_ascii=False),evidence,source_note,now()))
+ audit('institution_update_suggested','school',school['id'],'Public profile correction submitted for '+school['name'])
+ return redirect('/school/'+slug+'?update=submitted#profile-update')
+
+@app.get('/admin/institution-updates')
+def admin_institution_updates():
+ r=admin_required()
+ if r:return r
+ with conn() as c:
+  rows=[dict(x) for x in c.execute("SELECT u.*,s.name AS school_name,s.slug AS school_slug,s.county,s.town FROM institution_update_suggestions u JOIN schools s ON s.id=u.school_id ORDER BY CASE u.status WHEN 'pending' THEN 0 ELSE 1 END,u.id DESC LIMIT 200").fetchall()]
+ labels={'fees_range':'Fee guidance','fees_min_kes':'Minimum fee (KES)','fees_max_kes':'Maximum fee (KES)','fee_period':'Fee period','curriculum':'Curriculum / programme','levels':'Education levels','accommodation':'Accommodation','gender':'Gender intake','student_teacher_ratio':'Student–teacher ratio','transport_routes':'Transport / bus routes','pathways':'Pathways / subjects','phone':'Phone','whatsapp':'WhatsApp','email':'Email','website':'Website'}
+ for item in rows:
+  try:changes=json.loads(item.get('changes_json') or '{}')
+  except Exception:changes={}
+  item['change_items']=[{'label':labels.get(k,k.replace('_',' ').title()),'value':str(v)} for k,v in changes.items() if k in labels]
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Institution Information Updates | Kenya Schools',activeAdminPage='institution-updates',suggestedInstitutionUpdates=rows)
+ return render_template('admin-institution-updates.html',**ctx)
+
+@app.post('/admin/institution-updates/<int:update_id>/review')
+def admin_institution_update_review(update_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20)
+ if decision not in ('approved','rejected'):return error_page('Choose a decision','Select approve or reject.',400)
+ note=safe(request.form.get('admin_note'),500)
+ with conn() as c:
+  item=c.execute('SELECT * FROM institution_update_suggestions WHERE id=?',(update_id,)).fetchone()
+  if not item:abort(404)
+  if item['status']!='pending':return redirect('/admin/institution-updates')
+  if decision=='approved':
+   try:changes=json.loads(item['changes_json'] or '{}')
+   except Exception:changes={}
+   allowed={'fees_range','fees_min_kes','fees_max_kes','fee_period','curriculum','levels','accommodation','gender','student_teacher_ratio','transport_routes','pathways','phone','whatsapp','email','website'}
+   changes={k:v for k,v in changes.items() if k in allowed}
+   # Validate approved values again at the trust boundary.
+   for key in ('fees_min_kes','fees_max_kes'):
+    if key in changes:
+     try:changes[key]=max(0,min(10000000,int(changes[key])))
+     except (TypeError,ValueError):changes.pop(key,None)
+   if changes.get('fees_min_kes') and changes.get('fees_max_kes') and changes['fees_min_kes']>changes['fees_max_kes']:
+    return error_page('Fee range needs review','The submitted minimum fee is higher than its maximum. Reject this suggestion or correct it before approval.')
+   for key in ('website',):
+    if key in changes:changes[key]=safe_url(changes[key])
+   if 'fee_period' in changes and changes['fee_period'] not in ('term','year','month','course'):changes.pop('fee_period',None)
+   if any(k in changes for k in ('fees_range','fees_min_kes','fees_max_kes','fee_period')):
+    changes['fees_updated_at']=now()
+    if item['evidence_url']:changes['fees_source_url']=item['evidence_url']
+   if changes:
+    sets=','.join(f'{k}=?' for k in changes)
+    c.execute(f'UPDATE schools SET {sets},updated_at=? WHERE id=?',(*changes.values(),now(),item['school_id']))
+  c.execute('UPDATE institution_update_suggestions SET status=?,admin_note=?,reviewed_at=? WHERE id=?',(decision,note,now(),update_id))
+ audit('institution_update_'+decision,'institution_update',update_id,'Public institution update '+decision)
+ return redirect('/admin/institution-updates')
+
 @app.post('/school/<slug>/review')
 @limiter.limit('3 per hour')
 def submit_review(slug):
@@ -3405,6 +3587,128 @@ def admin_search_performance_inspect():
  except Exception as exc:
   with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",(safe(str(exc),700),))
  return redirect('/admin/search-performance#url-inspection')
+
+@app.get('/admin/leadership-scorecard')
+def admin_leadership_scorecard():
+ r=admin_required()
+ if r:return r
+ since=(datetime.now(timezone.utc)-timedelta(days=30)).isoformat()
+ with conn() as c:
+  school=c.execute("""SELECT COUNT(*) AS published,
+    COUNT(DISTINCT NULLIF(TRIM(county),'')) AS counties,
+    SUM(CASE WHEN TRIM(COALESCE(county,''))<>'' AND
+      (TRIM(COALESCE(town,''))<>'' OR TRIM(COALESCE(address,''))<>'') AND
+      (TRIM(COALESCE(phone,''))<>'' OR TRIM(COALESCE(whatsapp,''))<>'' OR TRIM(COALESCE(email,''))<>'' OR TRIM(COALESCE(website,''))<>'') AND
+      LENGTH(TRIM(COALESCE(description,'')))>=40 THEN 1 ELSE 0 END) AS complete_profiles,
+    SUM(CASE WHEN LOWER(TRIM(COALESCE(trust_status,'')))='recognised' THEN 1 ELSE 0 END) AS recognised_profiles,
+    SUM(CASE WHEN LOWER(TRIM(COALESCE(trust_status,'')))='official' THEN 1 ELSE 0 END) AS official_profiles,
+    SUM(CASE WHEN TRIM(COALESCE(fees_range,''))<>'' OR COALESCE(fees_min_kes,0)>0 OR COALESCE(fees_max_kes,0)>0 THEN 1 ELSE 0 END) AS fee_profiles,
+    SUM(CASE WHEN TRIM(COALESCE(fees_updated_at,''))<>'' THEN 1 ELSE 0 END) AS dated_fee_profiles,
+    SUM(CASE WHEN TRIM(COALESCE(profile_verified_at,''))<>'' THEN 1 ELSE 0 END) AS timestamped_profiles
+    FROM schools WHERE status='published'""").fetchone()
+  categories=[dict(x) for x in c.execute("SELECT category,COUNT(*) AS count FROM schools WHERE status='published' GROUP BY category ORDER BY count DESC").fetchall()]
+  clusters=[dict(x) for x in c.execute("SELECT UPPER(TRIM(senior_school_cluster)) AS cluster,COUNT(*) AS count FROM schools WHERE status='published' AND TRIM(COALESCE(senior_school_cluster,''))<>'' GROUP BY UPPER(TRIM(senior_school_cluster)) ORDER BY cluster").fetchall()]
+  reviews=c.execute("SELECT COUNT(*) AS count,ROUND(AVG(rating),2) AS average FROM institution_reviews WHERE status='approved'").fetchone()
+  pending_updates=c.execute("SELECT COUNT(*) FROM institution_update_suggestions WHERE status='pending'").fetchone()[0]
+  owner_profiles=c.execute("SELECT COUNT(*) FROM school_owner_accounts WHERE active=1").fetchone()[0]
+  # 30-day engagement uses the site's existing pseudonymous, consent-aware analytics.
+  visits=c.execute("""SELECT COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS browsers,
+      SUM(CASE WHEN path LIKE '/compare%' THEN 1 ELSE 0 END) AS compare_pageviews
+      FROM visitor_events WHERE datetime(created_at)>=datetime(?)""",(since,)).fetchone()
+  repeat_browsers=c.execute("SELECT COUNT(*) FROM (SELECT visitor_key FROM visitor_events WHERE datetime(created_at)>=datetime(?) GROUP BY visitor_key HAVING COUNT(*)>1)",(since,)).fetchone()[0]
+  def count_recent(table, extra='1=1'):
+   return c.execute(f"SELECT COUNT(*) FROM {table} WHERE datetime(created_at)>=datetime(?) AND {extra}",(since,)).fetchone()[0]
+  school_enquiries=count_recent('enquiries',"COALESCE(deleted_at,'')=''")
+  portal_enquiries=count_recent('portal_enquiries',"COALESCE(deleted_at,'')=''")
+  contact_messages=count_recent('contact_messages',"COALESCE(deleted_at,'')=''")
+  global_applicants=count_recent('global_applicant_intakes')
+  global_applications=count_recent('global_application_requests')
+  settings={x['key']:x['value'] for x in c.execute("SELECT key,value FROM site_settings WHERE key IN ('gsc_last_report_json','gsc_report_history_json')")}
+  authority_rows=[dict(x) for x in c.execute("SELECT * FROM leadership_authority_references ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END,added_at DESC LIMIT 100").fetchall()]
+  authority_stats=c.execute("""SELECT COUNT(*) AS total,
+    SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified,
+    SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,
+    COUNT(DISTINCT CASE WHEN status='verified' THEN LOWER(TRIM(organisation_name)) END) AS verified_organisations
+    FROM leadership_authority_references""").fetchone()
+  county_values={str(x['county']).strip().casefold() for x in c.execute("SELECT DISTINCT county FROM schools WHERE status='published' AND TRIM(COALESCE(county,''))<>''").fetchall()}
+ try:gsc_report=json.loads(settings.get('gsc_last_report_json') or '{}')
+ except Exception:gsc_report={}
+ try:gsc_history=json.loads(settings.get('gsc_report_history_json') or '[]')
+ except Exception:gsc_history=[]
+ # Use the canonical county list; do not infer missing records from county population totals.
+ missing_counties=[county for county in COUNTIES if county.strip().casefold() not in county_values]
+ school_dict=dict(school)
+ published=max(0,int(school_dict.get('published') or 0))
+ complete=max(0,int(school_dict.get('complete_profiles') or 0))
+ school_dict['complete_percent']=round(complete*100/published,1) if published else 0
+ school_dict['county_target']=47
+ school_dict['county_percent']=round(min(47,int(school_dict.get('counties') or 0))*100/47,1)
+ vis_totals=gsc_report.get('totals') or {}
+ try:
+  sitemap_counts=[]
+  for sm in (gsc_report.get('sitemaps') or []):
+   for item in (sm.get('contents') or []):
+    sitemap_counts.append(item)
+  sitemap_submitted=sum(int(x.get('submitted') or 0) for x in sitemap_counts)
+  sitemap_indexed=sum(int(x.get('indexed') or 0) for x in sitemap_counts)
+ except Exception:sitemap_submitted=sitemap_indexed=0
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Leadership Scorecard | Kenya Schools',activeAdminPage='leadership-scorecard',
+  leadershipSchools=school_dict,leadershipCategories=categories,leadershipClusters=clusters,leadershipMissingCounties=missing_counties,
+  leadershipApprovedReviews=dict(reviews),leadershipPendingUpdates=pending_updates,leadershipClaimedProfiles=owner_profiles,
+  leadershipVisits=dict(visits),leadershipRepeatBrowsers=repeat_browsers,leadershipSchoolEnquiries=school_enquiries,
+  leadershipPortalEnquiries=portal_enquiries,leadershipContactMessages=contact_messages,leadershipGlobalApplicants=global_applicants,
+  leadershipGlobalApplications=global_applications,leadershipSince=since[:10],leadershipGscReport=gsc_report,
+  leadershipGscHistoryCount=len(gsc_history),leadershipGscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),leadershipGscHasReport=bool(gsc_report.get('refreshed_at') and vis_totals),leadershipSitemapSubmitted=sitemap_submitted,
+  leadershipSitemapIndexed=sitemap_indexed,leadershipAuthorityRows=authority_rows,leadershipAuthorityStats=dict(authority_stats),
+  leadershipAuthorityTypes=[('school','School'),('university','University'),('education_organisation','Education organisation'),('publisher','Publisher'),('other','Other')],
+  leadershipReferenceTypes=[('website_link','Website link'),('citation','Citation in a report or article'),('partnership','Partnership'),('media_mention','Media mention'),('event_or_membership','Event or membership reference'),('other','Other')])
+ return render_template('admin-leadership-scorecard.html',**ctx)
+
+@app.post('/admin/leadership-scorecard/authority')
+def admin_leadership_authority_add():
+ r=admin_guard()
+ if r:return r
+ organisation=safe(request.form.get('organisation_name'),180)
+ organisation_type=safe(request.form.get('organisation_type'),40)
+ reference_type=safe(request.form.get('reference_type'),40)
+ title=safe(request.form.get('reference_title'),220)
+ raw_url=safe(request.form.get('reference_url'),500)
+ url=safe_url(raw_url)
+ note=safe(request.form.get('evidence_note'),800)
+ if not organisation or not title or not url:
+  return error_page('Complete the reference details','Enter the organisation, reference title and public evidence URL.')
+ if organisation_type not in ('school','university','education_organisation','publisher','other'):
+  return error_page('Choose an organisation type','Select a valid organisation type.')
+ if reference_type not in ('website_link','citation','partnership','media_mention','event_or_membership','other'):
+  return error_page('Choose a reference type','Select a valid reference type.')
+ external_host=(urlparse(url).hostname or '').lower().strip('.')
+ own_host=(urlparse(current_site()).hostname or '').lower().strip('.')
+ if not external_host or external_host==own_host or external_host.endswith('.'+own_host):
+  return error_page('Use an external evidence page','Add a public page hosted outside Kenya Schools that demonstrates the reference.')
+ try:
+  with conn() as c:
+   cur=c.execute("INSERT INTO leadership_authority_references(organisation_name,organisation_type,reference_type,reference_title,reference_url,evidence_note,status,added_at) VALUES(?,?,?,?,?,?,'pending',?)",(organisation,organisation_type,reference_type,title,url,note,now()))
+   reference_id=cur.lastrowid
+  audit('leadership_authority_reference_added','authority_reference',reference_id,'Added evidence from '+organisation)
+ except sqlite3.IntegrityError:
+  return error_page('Reference already recorded','That external URL has already been added to the authority evidence register.')
+ return redirect('/admin/leadership-scorecard?authority=added#authority')
+
+@app.post('/admin/leadership-scorecard/authority/<int:reference_id>')
+def admin_leadership_authority_review(reference_id):
+ r=admin_guard()
+ if r:return r
+ decision=safe(request.form.get('decision'),20)
+ if decision not in ('verified','rejected'):
+  return error_page('Choose a valid decision','Select verify or reject for this reference.')
+ note=safe(request.form.get('admin_note'),600)
+ with conn() as c:
+  item=c.execute('SELECT * FROM leadership_authority_references WHERE id=?',(reference_id,)).fetchone()
+  if not item:abort(404)
+  verified_at=now() if decision=='verified' else ''
+  c.execute('UPDATE leadership_authority_references SET status=?,admin_note=?,verified_at=? WHERE id=?',(decision,note,verified_at,reference_id))
+ audit('leadership_authority_reference_'+decision,'authority_reference',reference_id,'External reference '+decision+' for '+item['organisation_name'])
+ return redirect('/admin/leadership-scorecard#authority')
 
 @app.get('/study-abroad-for-kenyans')
 def study_abroad_for_kenyans():
@@ -5023,7 +5327,8 @@ def admin_claim_review(claim_id):
  if decision=='approved':
   account_id=get_or_create_customer(claim['contact_name'],claim['phone'],claim['email'])
   with conn() as c:
-   c.execute("UPDATE schools SET owner_account_id=?,trust_status=?,updated_at=? WHERE id=?",(account_id,trust,now(),claim['school_id']))
+   stamp=now(); verified_at=stamp if trust=='official' else ''
+   c.execute("UPDATE schools SET owner_account_id=?,trust_status=?,profile_verified_at=?,updated_at=? WHERE id=?",(account_id,trust,verified_at,stamp,claim['school_id']))
    c.execute("UPDATE school_claim_requests SET status='approved',reviewed_at=? WHERE id=?",(now(),claim_id))
    credentials=c.execute('SELECT password_hash FROM school_claim_passwords WHERE claim_id=?',(claim_id,)).fetchone()
    if credentials:
@@ -5284,11 +5589,31 @@ def school_edit(rid):
   'ownership':safe(request.form.get('ownership'),40),'levels':safe(request.form.get('levels'),500),
   'county':safe(request.form.get('county'),80),'sub_county':safe(request.form.get('sub_county'),100),'constituency':safe(request.form.get('constituency'),100),'town':safe(request.form.get('town'),100),
   'accommodation':safe(request.form.get('accommodation'),60),'gender':safe(request.form.get('gender'),40),
-  'curriculum':safe(request.form.get('curriculum'),150),'senior_school_cluster':safe(request.form.get('senior_school_cluster'),2) if safe(request.form.get('senior_school_cluster'),2) in ('C1','C2','C3','C4') else '','fees_range':safe(request.form.get('fees_range'),120),
+  'curriculum':safe(request.form.get('curriculum'),150),'senior_school_cluster':safe(request.form.get('senior_school_cluster'),2) if safe(request.form.get('senior_school_cluster'),2) in ('C1','C2','C3','C4') else '','fees_range':safe(request.form.get('fees_range'),180),
+  'fee_period':safe(request.form.get('fee_period'),20) if safe(request.form.get('fee_period'),20) in ('term','year','month','course') else '',
+  'fees_source_url':safe_url(request.form.get('fees_source_url')),
+  'fees_min_kes':0,
+  'fees_max_kes':0,
+  'student_teacher_ratio':safe(request.form.get('student_teacher_ratio'),40),'transport_routes':safe(request.form.get('transport_routes'),500),'pathways':safe(request.form.get('pathways'),500),
   'address':safe(request.form.get('address'),300),'latitude':safe_coordinate(request.form.get('latitude'),-5.0,5.5) if safe(request.form.get('latitude'),40) else None,'longitude':safe_coordinate(request.form.get('longitude'),33.5,42.5) if safe(request.form.get('longitude'),40) else None,'phone':safe(request.form.get('phone'),60),'whatsapp':safe(request.form.get('whatsapp'),60),
   'email':safe(request.form.get('email'),160),'website':safe_url(request.form.get('website')),
   'description':safe(request.form.get('description'),3000),'video_url':safe_url(request.form.get('video_url'))
  }
+ raw_fee_min=safe(request.form.get('fees_min_kes'),20).replace(',','').replace(' ',''); raw_fee_max=safe(request.form.get('fees_max_kes'),20).replace(',','').replace(' ','')
+ for raw_fee in (raw_fee_min,raw_fee_max):
+  if raw_fee and (not raw_fee.isdigit() or int(raw_fee)>10000000):return error_page('Invalid fee amount','Enter a valid fee amount in KES, up to 10,000,000.')
+ fields['fees_min_kes']=int(raw_fee_min or 0); fields['fees_max_kes']=int(raw_fee_max or 0)
+ with conn() as c:
+  existing_school=c.execute('SELECT * FROM schools WHERE id=?',(rid,)).fetchone()
+ if not existing_school:return error_page('Institution not found','This institution record no longer exists.',404)
+ existing_school=dict(existing_school)
+ # Older admin forms may submit only a subset of fields; preserve omitted values.
+ for key in fields:
+  if key not in request.form and key in existing_school:
+   fields[key]=existing_school[key]
+ if (fields['fees_min_kes'] or fields['fees_max_kes']) and not fields['fee_period']:return error_page('Choose the fee period','Specify whether published fees are per term, year, month or course.')
+ if safe(request.form.get('fees_source_url'),500) and not fields['fees_source_url']:return error_page('Invalid fee source','Enter a complete public http:// or https:// source URL, or leave it blank.')
+ if fields['fees_min_kes'] and fields['fees_max_kes'] and fields['fees_min_kes']>fields['fees_max_kes']:return error_page('Check the fee range','The minimum fee cannot be higher than the maximum fee.')
  if bool(safe(request.form.get('latitude'),40)) != bool(safe(request.form.get('longitude'),40)) or (safe(request.form.get('latitude'),40) and fields['latitude'] is None) or (safe(request.form.get('longitude'),40) and fields['longitude'] is None):return error_page('Invalid map coordinates','Enter both a valid latitude and longitude for the campus, or leave both fields blank.')
  media_updates={}; allowed={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
  def save_uploaded_image(uploaded):
@@ -5310,7 +5635,7 @@ def school_edit(rid):
     gallery_uploads.append(save_uploaded_image(uploaded))
  except ValueError as exc:return error_page('Image could not be saved',str(exc))
  with conn() as c:
-  current=c.execute('SELECT photos_json,logo_path,cover_path FROM schools WHERE id=?',(rid,)).fetchone()
+  current=c.execute('SELECT photos_json,logo_path,cover_path,fees_range,fees_min_kes,fees_max_kes,fee_period,fees_source_url FROM schools WHERE id=?',(rid,)).fetchone()
   if not current:return error_page('Institution not found','This institution record no longer exists.',404)
   try:photos=json.loads(current['photos_json'] or '[]')
   except Exception:photos=[]
@@ -5323,7 +5648,10 @@ def school_edit(rid):
   if media_updates.get('cover_path') and media_updates['cover_path'] not in photos:photos.insert(0,media_updates['cover_path'])
   for photo in gallery_uploads:
    if photo not in photos:photos.append(photo)
-  c.execute('UPDATE schools SET name=:name,category=:category,parent_institution_id=:parent_institution_id,campus_name=:campus_name,ownership=:ownership,levels=:levels,county=:county,sub_county=:sub_county,constituency=:constituency,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json,updated_at=:updated_at WHERE id=:id',
+  fee_changed=any(str(current[k] or '')!=str(fields.get(k) or '') for k in ('fees_range','fees_min_kes','fees_max_kes','fee_period','fees_source_url'))
+  fields['fees_updated_at']=(now() if any((fields.get('fees_range'),fields.get('fees_min_kes'),fields.get('fees_max_kes'),fields.get('fee_period'),fields.get('fees_source_url'))) else '') if fee_changed else None
+  fee_stamp_sql=",fees_updated_at=:fees_updated_at" if fee_changed else ''
+  c.execute('UPDATE schools SET name=:name,category=:category,parent_institution_id=:parent_institution_id,campus_name=:campus_name,ownership=:ownership,levels=:levels,county=:county,sub_county=:sub_county,constituency=:constituency,town=:town,accommodation=:accommodation,gender=:gender,curriculum=:curriculum,senior_school_cluster=:senior_school_cluster,fees_range=:fees_range,fee_period=:fee_period,fees_source_url=:fees_source_url,fees_min_kes=:fees_min_kes,fees_max_kes=:fees_max_kes,student_teacher_ratio=:student_teacher_ratio,transport_routes=:transport_routes,pathways=:pathways,address=:address,phone=:phone,whatsapp=:whatsapp,email=:email,website=:website,description=:description,video_url=:video_url,latitude=:latitude,longitude=:longitude,logo_path=:logo_path,cover_path=:cover_path,photos_json=:photos_json'+fee_stamp_sql+',updated_at=:updated_at WHERE id=:id',
    {**fields,'logo_path':media_updates.get('logo_path') or current['logo_path'],'cover_path':new_cover,'photos_json':json.dumps(photos),'updated_at':now(),'id':rid})
  audit('institution_profile_edited','school',rid,name)
  return redirect('/admin/directory?q='+quote_plus(name)+'&saved=1')
@@ -5367,7 +5695,7 @@ def school_promotion(rid):
  return admin_action('UPDATE schools SET promotion_tier=?,promotion_expires_at=?,last_featured_at=?,updated_at=? WHERE id=?',(tier,exp,'',t,rid),'promotion_changed','school',rid,f'{tier} for {days if tier!="none" else 0} days')
 @app.post('/admin/schools/<int:rid>/trust')
 def school_trust(rid):
- trust=request.form.get('trust_status','unverified'); trust=trust if trust in ('unverified','recognised','official') else 'unverified'; return admin_action('UPDATE schools SET trust_status=?,updated_at=? WHERE id=?',(trust,now(),rid),'trust_status_changed','school',rid,trust)
+ trust=request.form.get('trust_status','unverified'); trust=trust if trust in ('unverified','recognised','official') else 'unverified'; stamp=now(); verified_at=stamp if trust=='official' else ''; return admin_action('UPDATE schools SET trust_status=?,profile_verified_at=?,updated_at=? WHERE id=?',(trust,verified_at,stamp,rid),'trust_status_changed','school',rid,trust)
 @app.post('/admin/reviews/<int:rid>/approve')
 def review_approve(rid):
  r=admin_guard()
@@ -5690,7 +6018,7 @@ def sitemap():
   counties=[r[0] for r in c.execute("SELECT county FROM schools WHERE status='published' AND category='school' AND county<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county HAVING COUNT(*)>=3 ORDER BY county",(t,)).fetchall()]
   county_kind_pages=[]
   fixed_national_kind_pages=[]
-  kind_conditions=[('private',"ownership='Private'"),('public',"ownership='Public'"),('boarding',"lower(accommodation) LIKE '%boarding%'"),('pre-primary',"(lower(levels) LIKE '%pre-primary%' OR lower(levels) LIKE '%nursery%' OR lower(levels) LIKE '%early childhood%')"),('primary',"lower(levels) LIKE '%primary%'"),('junior',"lower(levels) LIKE '%junior%'"),('secondary',"lower(levels) LIKE '%secondary%'"),('senior',"(COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%')"),('day',"lower(accommodation) LIKE '%day%'"),('boys',"lower(gender) LIKE '%boys%'"),('girls',"lower(gender) LIKE '%girls%'"),('mixed',"lower(gender) LIKE '%mixed%'")]
+  kind_conditions=[('private',"ownership='Private'"),('public',"ownership='Public'"),('boarding',"lower(accommodation) LIKE '%boarding%'"),('pre-primary',"(lower(levels) LIKE '%pre-primary%' OR lower(levels) LIKE '%nursery%' OR lower(levels) LIKE '%early childhood%')"),('primary',"lower(levels) LIKE '%primary%'"),('junior',"lower(levels) LIKE '%junior%'"),('secondary',"lower(levels) LIKE '%secondary%'"),('senior',"(COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%')"),('day',"lower(accommodation) LIKE '%day%'"),('boys',"lower(gender) LIKE '%boys%'"),('girls',"lower(gender) LIKE '%girls%'"),('mixed',"lower(gender) LIKE '%mixed%'"),('igcse',"(lower(curriculum) LIKE '%igcse%' OR lower(levels) LIKE '%igcse%' OR lower(description) LIKE '%igcse%')"),('ib',"(lower(curriculum)='ib' OR lower(curriculum) LIKE 'ib %' OR lower(curriculum) LIKE '% ib %' OR lower(curriculum) LIKE '%international baccalaureate%' OR lower(levels) LIKE '%international baccalaureate%')"),('cambridge',"(lower(curriculum) LIKE '%cambridge%' OR lower(levels) LIKE '%cambridge%' OR lower(description) LIKE '%cambridge%')"),('british',"(lower(curriculum) LIKE '%british%' OR lower(levels) LIKE '%british%' OR lower(description) LIKE '%british%')")]
   for kind,condition in kind_conditions:
    count=c.execute(f"SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND {condition}",(t,)).fetchone()[0]
    if count>=3:fixed_national_kind_pages.append(f'/{kind}-schools-in-kenya')

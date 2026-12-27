@@ -226,3 +226,23 @@ Application-interest counts shown alongside Search Console reports are site subm
 - Area modifiers: every county, constituency, sub-county and town recorded in verified profiles should feed the directory's search matching and its parent locality page. Never generate a page solely from an unverified place-name keyword.
 
 Search-abroad variants to monitor include: study abroad after KCSE; study abroad after diploma; undergraduate scholarships for Kenyans; masters scholarships for Kenyans; PhD scholarships for Kenyans; study in [country] from Kenya; universities accepting KCSE; international internships for Kenyans; graduate trainee programmes abroad; overseas jobs with visa sponsorship. These remain target themes until Search Console confirms real query demand.
+
+## Release 33 additions: hyperlocal, curriculum and fees intent
+
+The current application routes support these additional query families without creating a parallel URL system:
+
+| Search phrase family | Existing route pattern | Indexing rule |
+|---|---|---|
+| IGCSE schools in [county] / Kenya | `/igcse-schools-in-{county}` and `/igcse-schools-in-kenya` | At least three currently published matching profiles; curriculum must be recorded in the profile. |
+| IB schools in [county] / Kenya | `/ib-schools-in-{county}` and `/ib-schools-in-kenya` | At least three currently published matching profiles; matching looks for IB / International Baccalaureate wording rather than incidental `ib` letter sequences. |
+| Cambridge schools in [county] / Kenya | `/cambridge-schools-in-{county}` and `/cambridge-schools-in-kenya` | At least three currently published matching profiles. |
+| British curriculum schools in [county] / Kenya | `/british-schools-in-{county}` and `/british-schools-in-kenya` | At least three currently published matching profiles. |
+| Schools in [town / estate] | `/schools-in-town/{county}/{town}` | Town / estate must exist in published profiles and the page must have at least three matching records to be indexed. |
+| Schools in [sub-county] | `/schools-in-sub-county/{county}/{sub-county}` | At least three published matching profiles. |
+| Schools in [constituency] | `/schools-in-constituency/{county}/{constituency}` | At least three published matching profiles. |
+| [School name] fees / fee structure / admissions | `/school/{slug}#fees-admissions` | Use only fee values that have an explicit period and source/update context; never invent a fee. |
+| Affordable schools in [place] / within [budget] | `/schools` or `/find-school` with maximum fee and fee period filters | User supplies budget and period. Do not publish a generic “affordable” ranking without a disclosed, defensible threshold and comparable fee data. |
+
+Kilimani, Karen, Lavington, Ruaka, Syokimau and similar estate names should enter the locality directory only when an institution record is genuinely located there. The `town` field can hold a town, suburb or estate where that is the best verified locality; do not infer a school's estate from a bus route or a broad postal address.
+
+A three-record minimum is a conservative site publishing rule, not a documented Google ranking signal. It does not by itself make a page useful: the page still needs accurate locality details, real matching institutions, helpful filters and unique information. Do not create thousands of empty combinations just to increase URL count.
