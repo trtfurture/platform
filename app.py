@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-27-core-1-premium-stage-social-admin-nav'
+APP_RELEASE='ks-2026-12-28-portals-bridge-1'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -289,6 +289,9 @@ for folder in (UPLOAD,BACKUP):
 PORT=int(os.environ.get('PORT','10000'))
 # The custom domain is the public canonical origin. Override only when deploying a deliberate staging copy.
 SITE=(os.environ.get('CANONICAL_SITE_URL') or ('https://kenyanschools.co.ke' if PROD else f'http://localhost:{PORT}')).rstrip('/')
+# Separate commercial site for school websites, portals and custom digital systems.
+PORTALS_SITE_URL=(os.environ.get('PORTALS_SITE_URL') or 'https://portal.kenyanschools.co.ke').rstrip('/')
+PORTALS_SCHOOL_PORTALS_URL=PORTALS_SITE_URL+'/school-portals'
 ADMIN_USERNAME=os.environ.get('ADMIN_USERNAME','admin')
 ADMIN_PASSWORD=os.environ.get('ADMIN_PASSWORD','')
 if PROD and (not ADMIN_USERNAME or not ADMIN_PASSWORD):
@@ -1633,7 +1636,7 @@ def base_context():
  site=current_site(); qrurl=site+'/?source=toror-signature-qr'
  qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True); im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
  from base64 import b64encode
- return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@graph':[
+ return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',portalsBusinessUrl=PORTALS_SITE_URL,portalsSchoolPortalsUrl=PORTALS_SCHOOL_PORTALS_URL,qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@graph':[
   {'@type':'Organization','@id':site+'/#organization','name':'Kenya Schools','url':site,'description':'An independent Kenyan education discovery platform for finding, comparing and exploring schools, colleges, TVET institutions and universities, with campus information and global opportunity guidance.','logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png'},'areaServed':{'@type':'Country','name':'Kenya'},'parentOrganization':{'@type':'Organization','name':'Toror Technology and Innovations Limited'}},
   {'@type':'WebSite','@id':site+'/#website','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'inLanguage':'en-KE','description':'Find, filter, save and compare Kenyan schools, colleges, TVET institutions and universities. Explore campus profiles, maps, reviews and international opportunities.','publisher':{'@id':site+'/#organization'},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}}
  ]})
@@ -1676,7 +1679,7 @@ def page(template,**kwargs):
  elif template=='advertise':
   ctx.update(metaTitle='List Your Institution | Kenya Schools',metaDescription='Create a school listing, showcase your campus, publish admissions information and reach parents and learners searching for institutions in Kenya.')
  elif template=='portal':
-  ctx.update(metaTitle='Get a School Website & Portal | Kenya Schools',metaDescription='Get a modern school website with admissions pages, galleries, announcements and an easy content dashboard.')
+  ctx.update(metaTitle='School Websites & Management Portals in Kenya | Kenya Schools',metaDescription='Explore school website design and management portal options in Kenya. Compare portal packages, admissions features, parent and student access, academic reporting and integrations, then request an itemised estimate.')
  elif template=='campus':
   ctx.update(metaTitle='Student Accommodation, Hostels & Rentals in Kenya | Kenya Schools',metaDescription='Explore student hostels, rental accommodation and campus-area services. Find places near colleges and universities.')
  elif template=='opportunities-abroad':
@@ -6176,6 +6179,13 @@ def llms_txt():
   f'- [Overseas jobs for Kenyans]({origin}/overseas-jobs-for-kenyans) — international vacancy and employer verification resources.',
   f'- [Study abroad destination map]({origin}/opportunities-abroad/map) — country-level study destination reference map.',
   f'- [Senior schools and Grade 10]({origin}/senior-schools-in-kenya) — national senior school discovery based on published records.',
+  '',
+  '## Related digital development services',
+  '',
+  f'- [Portals by Toror Technology]({PORTALS_SITE_URL}/) — a separate commercial service site for website design, mobile applications, school portals and custom software development.',
+  f'- [School websites and management portals]({PORTALS_SCHOOL_PORTALS_URL}) — school-focused packages, demonstrations and project enquiries.',
+  'Kenya Schools is the education discovery directory. Portals by Toror is the related digital-development service site; links between the sites are provided for school owners and institutions seeking website or software services.',
+  '',
   'This section is intended for Kenyan students, graduates, skilled applicants and families researching study abroad, international universities, scholarship opportunities and overseas employment information.',
   'Destination guides currently cover the United Kingdom, United States, Canada, Australia, New Zealand, Ireland, South Africa, Germany, France, Italy and Türkiye.',
   'Public opportunity listings are conditional: study and scholarship items appear only when the study-service authorisation control is active; overseas employment items appear only when the employment-service authorisation control is active. Every public listing is manually reviewed and should link to an official institution, scholarship provider, employer or government source.',
