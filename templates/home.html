@@ -5,9 +5,17 @@
   <section class="hero-search">
     <div class="hero-scrim"></div>
     <div class="container hero-content">
+      <aside class="ks-earth-feature hero-earth" aria-label="A view of our connected world">
+        <div class="ks-earth-visual">
+          <span class="ks-earth-atmosphere" aria-hidden="true"></span>
+          <img src="{{ url_for('static', filename='images/kenya-schools-earth.webp') }}" alt="Photorealistic Earth with Africa prominently visible" width="900" height="900" loading="eager" fetchpriority="high">
+        </div>
+        <div class="ks-earth-caption"><span class="ks-earth-kicker">ONE WORLD · MANY POSSIBILITIES</span><strong>Learning connects us.</strong><small>From Kenya to the world.</small></div>
+      </aside>
+      <div class="hero-copy">
       <div class="eyebrow light">KENYA'S EDUCATION DISCOVERY PLATFORM</div>
       <h1>Find schools in Kenya.<br><em>Find your next step.</em></h1>
-      <p class="hero-lede">Explore schools, colleges and universities. Compare what matters and connect with the institutions that fit your next step.</p>
+      <p class="hero-lede">Explore schools, colleges and universities. Compare what matters and connect with the right institution for your next step.</p>
       <form class="hero-search-form" action="/schools" method="get">
         <label class="search-field"><span class="search-field-label">What are you looking for?</span><input type="search" name="q" placeholder="Try boarding schools, nursing, Ruiru..." aria-label="Search by institution, course or location"></label>
         <label class="search-select"><span>Where? (optional)</span><select name="county" aria-label="Choose a county, or search nationwide"><option value="">Nationwide · all counties</option>{% for county in counties %}<option value="{{ county }}">{{ county }}</option>{% endfor %}</select></label>
@@ -16,6 +24,7 @@
       <div class="search-hint">Search by school name, education level, course or town. Choose a county only when you want to narrow the results.</div>
       <a class="guided-finder-inline" href="/find-school">Not sure which institution fits? Use the Guided School Finder <span aria-hidden="true">→</span></a>
       <div class="hero-shortcuts"><span class="popular-label">Popular searches</span><a class="hero-abroad-link" href="/opportunities-abroad">Study &amp; work abroad</a><a href="/schools?category=school&amp;accommodation=Boarding">Boarding schools</a><a href="/schools?category=school&amp;ownership=Private">Private schools</a><a href="/schools?category=school&amp;ownership=Public">Public schools</a><a href="/directory/college">Colleges &amp; TVET</a><a href="/directory/university">Universities</a><a href="/schools-in-nairobi">Nairobi schools</a><a href="/map">Schools on the map</a></div>
+      </div>
     </div>
     <div class="hero-note"><span>01</span> DISCOVER WITH CONFIDENCE <small class="hero-photo-credit">Photograph: <a href="{{ heroCredit.source }}" target="_blank" rel="noopener">{{ heroCredit.author }}</a> · <a href="{{ heroCredit.licenseUrl }}" target="_blank" rel="noopener">{{ heroCredit.licenseLabel }}</a></small></div>
   </section>
@@ -41,13 +50,6 @@
           {% endif %}
         </article>
       </div>
-      <aside class="ks-earth-feature" aria-label="A view of our connected world">
-        <div class="ks-earth-visual">
-          <span class="ks-earth-atmosphere" aria-hidden="true"></span>
-          <img src="{{ url_for('static', filename='images/kenya-schools-earth.webp') }}" alt="Photorealistic Earth with Africa prominently visible" width="900" height="900" loading="eager" fetchpriority="auto">
-        </div>
-        <div class="ks-earth-caption"><span class="ks-earth-kicker">ONE WORLD · MANY POSSIBILITIES</span><strong>Learning connects us.</strong><small>From Kenya to the world.</small></div>
-      </aside>
     </section>
     <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
     <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>

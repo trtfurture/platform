@@ -2393,3 +2393,131 @@ textarea { resize: vertical; }
  .ks-earth-caption strong{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){.ks-earth-visual img,.ks-ad-screen-empty::after{animation:none!important}}
+
+
+/* Release 40 — compact left-square/right-rectangle ad row; Earth moves into the hero composition. */
+@media(min-width:761px){
+  .hero-search{min-height:620px}
+  .hero-content{display:grid!important;grid-template-columns:minmax(0,1.25fr) minmax(260px,.75fr)!important;align-items:center!important;column-gap:clamp(18px,3.2vw,54px)!important;max-width:1160px!important}
+  .hero-copy{grid-column:1;grid-row:1;min-width:0;z-index:2}
+  .hero-copy h1{max-width:760px;margin-top:21px;font-size:clamp(2.9rem,5.6vw,4.7rem);line-height:1.02}
+  .hero-copy h1 em{color:#d9b56d;font-style:normal}
+  .hero-copy .hero-search-form{max-width:890px}
+  .hero-earth{grid-column:2;grid-row:1;width:100%;max-width:350px;justify-self:center;align-self:center;padding:0!important;gap:5px!important}
+  .hero-earth .ks-earth-visual{width:min(100%,330px)!important}
+  .hero-earth .ks-earth-caption{margin-top:-13px!important}
+}
+.hero-search .hero-earth .ks-earth-kicker{color:#f0d29a}
+.hero-search .hero-earth .ks-earth-caption strong{color:#fff;font-size:clamp(15px,1.45vw,20px)}
+.hero-search .hero-earth .ks-earth-caption small{color:rgba(255,255,255,.76)}
+.home-premium-ad-stage .ks-home-feature-layout{
+  display:block!important;width:min(100% - 44px,1000px)!important;max-width:1000px!important;
+  margin:18px auto 16px!important;padding:5px 0!important
+}
+.ks-ad-display-column{
+  display:grid!important;grid-template-columns:minmax(220px,.82fr) minmax(0,1.18fr)!important;
+  align-items:center!important;gap:clamp(12px,2vw,22px)!important;width:100%;max-width:920px;margin:0 auto
+}
+.home-premium-ad-stage .ks-ad-display-column .home-ad-screen{width:100%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:0!important}
+.home-premium-ad-stage .ks-ad-main-display .home-ad-screen-rotator,
+.home-premium-ad-stage .ks-ad-secondary-display .home-ad-screen-rotator{padding:4px!important;border-radius:12px!important}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-stack,
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-link,
+.home-premium-ad-stage .ks-ad-main-display .ks-ad-screen-empty{aspect-ratio:1/1!important;width:100%!important;min-height:0!important;border-radius:8px!important;overflow:hidden!important}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-media,
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-media img,
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-media video{width:100%!important;height:100%!important;min-height:0!important;object-fit:cover!important}
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-stack,
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-link,
+.home-premium-ad-stage .home-ad-screen-empty-premium-rect{aspect-ratio:16/7.5!important;width:100%!important;min-height:0!important;border-radius:8px!important;overflow:hidden!important}
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-media,
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-media img,
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-media video{width:100%!important;height:100%!important;min-height:0!important;object-fit:cover!important}
+.ks-ad-screen-empty{aspect-ratio:1/1!important;padding:clamp(18px,2.6vw,34px)!important;gap:clamp(7px,1vw,12px)!important}
+.ks-ad-screen-empty strong{font-size:clamp(21px,2.5vw,34px)!important}
+.ks-ad-screen-empty small{font-size:clamp(9px,.85vw,12px)!important}
+.home-premium-ad-stage .home-ad-screen-empty-premium-rect{padding:clamp(14px,2vw,24px)!important}
+@media(max-width:760px){
+  .hero-content{display:flex!important;flex-direction:column!important;align-items:stretch!important;padding-top:54px!important;padding-bottom:72px!important}
+  .hero-copy{width:100%;min-width:0}
+  .hero-copy h1{max-width:760px;margin-top:17px;font-size:clamp(2.5rem,9vw,3.55rem)!important;line-height:1.03}
+  .hero-copy h1 em{color:#d9b56d;font-style:normal}
+  .hero-earth{display:grid!important;grid-template-columns:104px minmax(0,1fr)!important;align-items:center!important;gap:8px!important;width:100%;max-width:360px;margin:0 auto 14px!important;padding:0!important;text-align:left!important}
+  .hero-earth .ks-earth-visual{grid-column:1;grid-row:1;width:104px!important;max-width:104px!important}
+  .hero-earth .ks-earth-caption{grid-column:2;grid-row:1;justify-items:start!important;margin:0!important}
+  .hero-earth .ks-earth-kicker{font-size:7px!important;letter-spacing:.1em!important}
+  .hero-earth .ks-earth-caption strong{font-size:15px!important}
+  .hero-earth .ks-earth-caption small{font-size:9px!important}
+  .home-premium-ad-stage .ks-home-feature-layout{width:calc(100% - 24px)!important;margin:12px auto!important;padding:0!important}
+  .ks-ad-display-column{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)!important;gap:9px!important}
+  .home-premium-ad-stage .ks-ad-main-display .home-ad-screen-rotator,.home-premium-ad-stage .ks-ad-secondary-display .home-ad-screen-rotator{padding:3px!important;border-radius:9px!important}
+  .ks-ad-screen-empty{padding:clamp(11px,3.4vw,19px)!important;gap:6px!important}
+  .ks-ad-screen-empty::before{inset:7px!important}
+  .ks-ad-screen-kicker{font-size:7px!important;letter-spacing:.11em!important}
+  .ks-ad-screen-empty strong{font-size:clamp(15px,4vw,22px)!important}
+  .ks-ad-screen-empty small{font-size:8px!important;line-height:1.35!important}
+  .ks-ad-screen-index{right:10px!important;bottom:9px!important;font-size:6px!important;gap:4px!important}
+  .ks-ad-screen-index i{width:12px!important}
+  .home-premium-ad-stage .home-ad-screen-empty-premium-rect{aspect-ratio:16/8!important;padding:9px!important}
+  .home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-stack,.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-link{aspect-ratio:16/8!important}
+  .home-premium-ad-stage .ad-contact-strip{width:calc(100% - 24px)!important;margin-top:4px!important}
+}
+@media(max-width:390px){
+  .hero-earth{grid-template-columns:88px minmax(0,1fr)!important}
+  .hero-earth .ks-earth-visual{width:88px!important;max-width:88px!important}
+  .hero-copy h1{font-size:clamp(2.25rem,10vw,2.8rem)!important}
+  .ks-ad-display-column{gap:7px!important}
+  .ks-ad-screen-empty strong{font-size:15px!important}
+  .ks-ad-screen-empty small{font-size:7px!important}
+  .ks-ad-screen-kicker{font-size:6px!important}
+}
+@media(prefers-reduced-motion:reduce){.hero-earth .ks-earth-visual img{animation:none!important}}
+
+
+/* Release 41 — refined scale and calmer, more balanced hero/ad composition. */
+@media(min-width:761px){
+  .hero-search{min-height:570px!important}
+  .hero-content{grid-template-columns:minmax(0,1.2fr) minmax(230px,.8fr)!important;column-gap:clamp(16px,2.4vw,38px)!important;max-width:1100px!important}
+  .hero-copy h1{font-size:clamp(2.55rem,4.8vw,4.05rem)!important;line-height:1.04!important;margin-top:17px!important;max-width:690px!important}
+  .hero-copy .hero-lede{max-width:620px;font-size:clamp(14px,1.15vw,16px);line-height:1.65}
+  .hero-earth{max-width:300px!important}
+  .hero-earth .ks-earth-visual{width:min(100%,285px)!important}
+  .hero-earth .ks-earth-caption strong{font-size:clamp(14px,1.25vw,18px)!important}
+  .home-premium-ad-stage .ks-home-feature-layout{width:min(100% - 44px,900px)!important;max-width:900px!important;margin:14px auto 13px!important}
+  .ks-ad-display-column{grid-template-columns:minmax(210px,.88fr) minmax(0,1.12fr)!important;max-width:840px!important;gap:clamp(10px,1.6vw,17px)!important}
+  .home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-stack,
+  .home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-link,
+  .home-premium-ad-stage .ks-ad-main-display .ks-ad-screen-empty{aspect-ratio:1/1!important}
+  .home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-stack,
+  .home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-link,
+  .home-premium-ad-stage .home-ad-screen-empty-premium-rect{aspect-ratio:16/7.8!important}
+}
+@media(max-width:760px){
+  .hero-content{padding-top:34px!important;padding-bottom:54px!important}
+  .hero-copy h1{font-size:clamp(2.05rem,7.7vw,2.9rem)!important;line-height:1.06!important;margin-top:12px!important;letter-spacing:-.035em}
+  .hero-copy .hero-lede{font-size:13px!important;line-height:1.55!important;max-width:540px;margin-top:11px}
+  .hero-earth{grid-template-columns:88px minmax(0,1fr)!important;max-width:330px!important;gap:7px!important;margin-bottom:11px!important}
+  .hero-earth .ks-earth-visual{width:88px!important;max-width:88px!important}
+  .hero-earth .ks-earth-caption strong{font-size:14px!important;line-height:1.25}
+  .hero-earth .ks-earth-caption small{font-size:9px!important}
+  .home-premium-ad-stage .ks-home-feature-layout{width:calc(100% - 30px)!important;margin:10px auto!important}
+  .ks-ad-display-column{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)!important;gap:8px!important}
+  .home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-stack,
+  .home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-link,
+  .home-premium-ad-stage .ks-ad-main-display .ks-ad-screen-empty{aspect-ratio:1/1!important}
+  .home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-stack,
+  .home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-link,
+  .home-premium-ad-stage .home-ad-screen-empty-premium-rect{aspect-ratio:16/8.2!important}
+  .ks-ad-screen-empty{padding:10px!important;gap:5px!important}
+  .ks-ad-screen-empty strong{font-size:clamp(14px,3.7vw,20px)!important;line-height:1.12}
+  .ks-ad-screen-empty small{font-size:7px!important}
+  .home-premium-ad-stage .home-ad-screen-empty-premium-rect{padding:8px!important}
+}
+@media(max-width:390px){
+  .hero-copy h1{font-size:clamp(1.9rem,8.2vw,2.35rem)!important}
+  .hero-copy .hero-lede{font-size:12px!important}
+  .hero-earth{grid-template-columns:78px minmax(0,1fr)!important}
+  .hero-earth .ks-earth-visual{width:78px!important;max-width:78px!important}
+  .ks-ad-display-column{gap:6px!important}
+  .ks-ad-screen-empty strong{font-size:14px!important}
+}
