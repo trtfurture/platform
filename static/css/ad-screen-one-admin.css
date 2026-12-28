@@ -1,0 +1,82 @@
+/* Kenya Schools Release 44 — Admin Ad Studio mirrors the public circular Screen 01. */
+.ad-studio-stage.studio-square-screen {
+  width: min(100%, 440px) !important;
+  aspect-ratio: 1 / 1 !important;
+  max-height: min(100%, 68vh) !important;
+  box-sizing: border-box !important;
+  border: 6px solid #d0b27a;
+  border-radius: 50% !important;
+  overflow: hidden !important;
+  isolation: isolate !important;
+  background: #090a0c !important;
+  box-shadow: 0 18px 44px rgba(20, 37, 49, .24), inset 0 0 0 1px rgba(255,255,255,.25) !important;
+  animation: ks-admin-screen-one-frame 24s ease-in-out infinite !important;
+}
+
+.ad-studio-stage.studio-square-screen::after {
+  content: "";
+  position: absolute;
+  z-index: 20;
+  inset: 5px;
+  border: 1px solid rgba(255,255,255,.24);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.ad-studio-stage.studio-square-screen .ad-stage-background,
+.ad-studio-stage.studio-square-screen .ad-stage-media,
+.ad-studio-stage.studio-square-screen .ad-stage-title,
+.ad-studio-stage.studio-square-screen .ad-stage-subtitle,
+.ad-studio-stage.studio-square-screen .ad-stage-cta,
+.ad-studio-stage.studio-square-screen .ad-stage-qr {
+  border-radius: 0 !important;
+}
+
+.ad-studio-stage.studio-square-screen .ad-stage-background,
+.ad-studio-stage.studio-square-screen .ad-stage-media {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  min-height: 0 !important;
+}
+
+.ad-studio-stage.studio-square-screen .ad-stage-title,
+.ad-studio-stage.studio-square-screen .ad-stage-subtitle {
+  max-width: 100% !important;
+  overflow-wrap: anywhere !important;
+}
+
+.ad-studio-stage.studio-square-screen .ad-stage-qr {
+  max-width: 18% !important;
+}
+
+.ad-studio-page.is-fullscreen .ad-studio-stage.studio-square-screen {
+  width: min(68vh, 76vw) !important;
+  max-height: 76vh !important;
+}
+
+@keyframes ks-admin-screen-one-frame {
+  0%, 29% { border-color: #242629; }
+  34%, 61% { border-color: #f2eee6; }
+  66%, 88% { border-color: #981f2b; }
+  93%, 100% { border-color: #242629; }
+}
+
+@media (max-width: 700px) {
+  .ad-studio-stage.studio-square-screen {
+    width: min(100%, 360px) !important;
+    max-height: none !important;
+    aspect-ratio: 1 / 1 !important;
+  }
+  .ad-studio-page.is-fullscreen .ad-studio-stage.studio-square-screen {
+    width: min(86vw, 74vh) !important;
+    max-height: 74vh !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ad-studio-stage.studio-square-screen {
+    animation: none !important;
+  }
+}

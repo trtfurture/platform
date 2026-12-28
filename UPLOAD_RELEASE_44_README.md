@@ -1,49 +1,54 @@
-# Kenya Schools — Release 44: Circular Screen 01 and Homepage Ad Placement
+# Kenya Schools — Release 44: Circular Screen 01 and Homepage Ad Layout
 
-This is a patch-only update for the existing Flask project. Merge the included files into the repository root, keeping the directory structure. Do not replace the whole repository.
+This is a **selective patch**, not a replacement of the Kenya Schools project. The ZIP contains only the files listed below. Extract or copy them into the root of the existing repository, preserving their paths. Files not included in this patch should remain untouched.
 
-## What changes
+## What this update does
 
-- Removes the two institution-promotion panels from the homepage location below the school directory.
-- Places Screen 03 and Screen 04 in that location, directly after the existing Campus Living / School Travel / School Uniforms / Property Finder service strip and immediately before the footer.
-- Rebuilds Screen 01 as a true 1:1 circular placement. The outer frame, campaign scene, link, media and fallback are masked as a circle so older oval/ellipse rules cannot stretch it into an eye shape.
-- Gives the Screen 01 frame a slow black / off-white / deep-red colour cycle. Advertiser-provided media and colours remain intact; the frame does not recolour a live campaign.
-- Adds an editorial, randomly selected empty-state message set when Screen 01 has no active campaign. The empty state also transitions gently between dark, light and red treatments.
-- Reduces the Earth graphic and positions it as a translucent atmospheric layer behind the hero search content.
-- Gives Screen 01 its own homepage stylesheet, idle-state script, dedicated template partial, and matching circular Admin Ad Studio canvas styling.
-- Corrects the Type reveal animation selector for published Screen 01 campaigns and the Admin preview.
-- Preserves existing campaign records, media paths, dates, schedules, and screen assignment. No database migration is required.
+- Restores the missing `templates/partials/ad-screen-one.html` partial. The uploaded homepage already included this partial, but the file was absent from the archive; that missing include could cause the homepage to fail while rendering.
+- Makes public Screen 01 a true circular placement. The outer display, campaign scene and clickable media are clipped to a circle, with an approximately 300 px desktop display and a smaller responsive mobile size.
+- Adds a calm black / off-white / deep-red frame cycle. When there is no active Screen 01 campaign, the circular screen shows a restrained idle design with rotating editorial messages. The idle script only targets the empty state; it does not modify published campaign content.
+- Adds a separate homepage stylesheet and a small standalone idle-message script. Existing ad records, campaign schedules, media paths and the shared campaign-playback renderer are preserved.
+- Makes the Admin Ad Studio Screen 01 preview circular and updates its visible labels to say “Circular screen”. Screen 02–04 retain their existing shapes and editing flow.
+- Reduces and softens the Earth graphic in the homepage hero, placing it behind the search content with a blue atmospheric overlay.
+- Updates the application release marker to `ks-2026-12-28-release-44-circular-screen-one`.
 
-## Files in this patch
+## Homepage layout already present in the uploaded project
 
-- `templates/home.html`
-- `templates/partials/ad-screen-one.html` (new)
+The supplied `templates/home.html` already had the two requested promotional panels removed. It also already had the correct lower-page order: Campus Living, School Travel, School Uniforms and Property Finder, followed by Screen 03 and Screen 04, then the footer. I inspected and preserved that template instead of replacing an already-correct section or including an unchanged file in the patch.
+
+## Files included
+
+- `APP_RELEASE`
+- `app.py`
+- `templates/admin-ad-studio.html`
 - `templates/partials/head.html`
 - `templates/partials/footer.html`
-- `templates/partials/ad-campaign-playback.html`
-- `templates/admin-ad-studio.html`
-- `static/css/home-ad-layout.css` (new)
-- `static/css/ad-screen-one-admin.css` (new)
-- `static/js/ad-screen-one.js` (new)
+- `templates/partials/ad-screen-one.html` **(new)**
+- `static/css/home-ad-layout.css` **(new)**
+- `static/css/ad-screen-one-admin.css` **(new)**
+- `static/js/ad-screen-one.js` **(new)**
 - `static/js/ad-studio.js`
+- `UPLOAD_RELEASE_44_README.md`
 
-## Deploy
+No database file, product/school records, uploads, environment files, backups, nested legacy app copy, or other project directories are included.
 
-1. Take your normal application/database backup first.
-2. Extract this ZIP and copy its included files into the same paths in your existing GitHub repository, replacing files with matching names.
-3. Commit and push the changes so Render deploys the update.
-4. After the deployment completes, hard-refresh the homepage and Admin Ad Studio with `Ctrl + F5`.
-5. Check one active Screen 01 campaign, the empty state when no campaign is active, and Screens 03 and 04 beneath the service strip.
+## Apply the patch
 
-There are no new environment variables, dependencies, or database migrations in this patch. Existing ad content remains in the persistent database.
+1. Make your normal backup of the repository and database.
+2. Extract this ZIP into the root of the existing GitHub repository. Allow the included files to replace files at the same paths; do not delete or replace other project files.
+3. Review the changed-file list, then commit and push the update so your existing deployment pipeline can deploy it.
+4. After deployment, hard-refresh the public homepage and `/admin/ad-studio`.
+5. Check Screen 01 with an active campaign and with no active campaign. Also select Screen 01 in the Ad Studio, save a test campaign only when ready, and confirm Screen 02–04 remain unchanged. Check that Screens 03 and 04 remain below the four service links and directly above the footer.
 
-## Validation performed
+No database migration, new environment variable, or new package dependency is introduced by this patch.
 
-- Python syntax check for `app.py` passed.
-- Jinja parsing checks passed for all changed templates.
-- JavaScript syntax checks passed for both ad scripts.
-- CSS brace checks passed for both new stylesheets.
-- Browser visual checks at desktop and mobile widths confirmed Screen 01 and its active campaign media are 1:1 circles, Screen 02 remains rectangular, and Screens 03/04 appear in the new lower position.
-- Browser checks confirmed the Type reveal animation completes in the campaign preview and Admin canvas.
+## Checks performed in this workspace
 
-The Flask application was not run against the live Render database or deployment from this workspace. The live page should still be checked after deployment.
+- `python -m py_compile app.py` passed.
+- Jinja syntax parsing passed for all 66 templates, and all literal template include/import targets resolved.
+- `node --check` passed for `static/js/ad-screen-one.js` and `static/js/ad-studio.js`.
+- Both new CSS files parsed without stylesheet syntax errors.
+- The homepage source was checked for the four requested service links, the Screen 03 / Screen 04 order, their placement before the footer, and the absence of the two removed promotional messages.
+- The active ad loader was inspected and already returns all four screen placements; no ad database or rendering-query changes were needed.
+
+**Runtime limitation:** Flask is not installed in this workspace, and dependency installation was unavailable, so I could not start the full Flask application or run an integration test against the live database/Render service. A full visual browser run was also not completed here. The static/template/syntax checks above passed, but please perform the post-deployment checks in step 5 before treating the live release as verified.

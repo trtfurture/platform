@@ -219,7 +219,7 @@
     } else { qrEl.style.backgroundImage = ''; qrEl.classList.remove('is-generated-qr','is-pending-qr'); qrEl.querySelector('span').hidden = false; }
     [imageEl, videoEl, titleEl, subtitleEl, qrEl].forEach((el) => el.classList.toggle('is-selected-layer', el.dataset.stageLayer === activeLayer && !el.hidden));
     ctaEl.classList.toggle('is-selected-layer', activeLayer === 'cta' && !ctaEl.hidden);
-    $('[data-active-scene-label]').textContent = `Scene ${String(activeSceneIndex + 1).padStart(2, '0')} · ${value(card, 'scene_duration', 8)} sec · ${activeTier === 'screen1' ? 'Square screen preview' : (activeTier === 'screen2' ? 'Rectangle screen preview' : 'Wide screen preview')}`;
+    $('[data-active-scene-label]').textContent = `Scene ${String(activeSceneIndex + 1).padStart(2, '0')} · ${value(card, 'scene_duration', 8)} sec · ${activeTier === 'screen1' ? 'Circular screen preview' : (activeTier === 'screen2' ? 'Rectangle screen preview' : 'Wide screen preview')}`;
     $('[data-media-note]').textContent = chosenFile ? chosenFile.name : (imagePath || videoPath ? 'Current media retained. Upload a replacement to change it.' : 'No media selected for this scene.');
     bindInspector();
   }
