@@ -26,6 +26,9 @@
 .home-page-main .home-premium-ad-stage .home-ad-screen-screen1 {
   display: block !important;
   position: relative !important;
+  flex: 0 0 auto !important;
+  visibility: visible !important;
+  opacity: 1 !important;
   box-sizing: border-box !important;
   width: min(100%, 300px) !important;
   max-width: 300px !important;
@@ -355,42 +358,44 @@
   letter-spacing: .2em !important;
 }
 
-/* A smaller atmospheric Earth sits behind the hero search mist and blue campus tint. */
+/* A smaller atmospheric Earth sits on the same vertical horizon as the UoN hero photograph. */
 .home-page-main .hero-search::after {
   content: "";
   position: absolute;
   z-index: 0;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at 80% 48%, rgba(61, 154, 199, .28), transparent 43%), radial-gradient(ellipse at 70% 65%, rgba(31, 102, 151, .18), transparent 50%);
+  background: radial-gradient(ellipse at 80% 48%, rgba(61, 154, 199, .31), transparent 43%), radial-gradient(ellipse at 70% 65%, rgba(31, 102, 151, .2), transparent 50%);
 }
 
+/* Let the Earth position itself against the full hero section. That keeps it level
+   with the Nairobi campus photograph instead of drifting with the text height. */
 .home-page-main .hero-search .hero-content {
-  position: relative !important;
-  z-index: 1 !important;
-  isolation: isolate !important;
+  position: static !important;
+  z-index: auto !important;
+  isolation: auto !important;
 }
 
 .home-page-main .hero-search .hero-earth {
   position: absolute !important;
-  z-index: 0 !important;
+  z-index: 1 !important;
   top: 50% !important;
-  right: clamp(10px, 4vw, 62px) !important;
-  width: clamp(150px, 19vw, 230px) !important;
-  max-width: 230px !important;
+  right: max(24px, calc((100% - 1160px) / 2)) !important;
+  width: clamp(205px, 23vw, 286px) !important;
+  max-width: 286px !important;
   margin: 0 !important;
   padding: 0 !important;
   gap: 0 !important;
-  opacity: .22 !important;
+  opacity: .3 !important;
   transform: translateY(-50%) !important;
   mix-blend-mode: screen !important;
-  filter: saturate(.78) brightness(1.12) !important;
+  filter: saturate(.82) brightness(1.12) !important;
   pointer-events: none !important;
 }
 
 .home-page-main .hero-search .hero-earth .ks-earth-visual {
   width: 100% !important;
-  max-width: 230px !important;
+  max-width: 286px !important;
 }
 
 .home-page-main .hero-search .hero-earth .ks-earth-visual img {
@@ -444,15 +449,15 @@
     aspect-ratio: 16 / 7 !important;
   }
   .home-page-main .hero-search .hero-earth {
-    top: 10% !important;
+    top: 50% !important;
     right: 8px !important;
-    width: 118px !important;
-    max-width: 118px !important;
-    opacity: .13 !important;
-    transform: none !important;
+    width: clamp(104px, 25vw, 124px) !important;
+    max-width: 124px !important;
+    opacity: .18 !important;
+    transform: translateY(-50%) !important;
   }
   .home-page-main .hero-search .hero-earth .ks-earth-visual {
-    max-width: 118px !important;
+    max-width: 124px !important;
   }
 }
 

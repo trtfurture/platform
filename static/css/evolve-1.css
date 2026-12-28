@@ -1,9 +1,33 @@
-/* EVOLVE 1 — deliberate dark chrome and opportunity zone. Scoped to public site surfaces. */
-.site-header{background:#080b10!important;border-bottom:1px solid rgba(226,198,139,.22)!important;color:#f5f2eb!important}
-.site-header .brand-copy strong,.site-header .brand-copy small,.site-header .main-nav>a,.site-header .nav-toggle,.site-header .nav-service-menu>summary{color:#f5f2eb!important}
-.site-header .main-nav>a:hover,.site-header .nav-service-menu>summary:hover{color:#e3c58e!important}
-.site-header .nav-service-menu-panel{background:#111820!important;border:1px solid rgba(226,198,139,.25)!important}
-.site-header .nav-service-menu-panel a{color:#f1eee7!important}.site-header .nav-service-menu-panel a:hover{background:#202b36!important}
+/* EVOLVE 1 — deep-blue glass chrome and a restrained gold horizon. */
+.site-header{
+  position:relative!important;z-index:20!important;isolation:isolate!important;overflow:visible!important;
+  background:linear-gradient(112deg,rgba(12,34,55,.94) 0%,rgba(20,65,98,.89) 51%,rgba(17,51,80,.91) 100%)!important;
+  border-bottom:1px solid rgba(226,198,139,.24)!important;color:#f5f4ee!important;
+  -webkit-backdrop-filter:blur(18px) saturate(145%)!important;backdrop-filter:blur(18px) saturate(145%)!important;
+  box-shadow:0 8px 26px rgba(8,31,54,.13)!important
+}
+.site-header::before{
+  content:"";position:absolute;z-index:2;left:-28%;bottom:-2px;width:30%;height:5px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(218,185,119,.42),rgba(255,232,183,.96),rgba(191,148,78,.48),transparent);
+  filter:blur(.7px);animation:ks-header-horizon-travel 17s ease-in-out infinite
+}
+.site-header::after{
+  content:"";position:absolute;z-index:1;left:0;right:0;bottom:-1px;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent 0%,rgba(190,151,87,.35) 9%,#c9a96d 32%,#f0d9a8 50%,#c5a164 69%,rgba(190,151,87,.32) 92%,transparent 100%);
+  background-size:180% 100%;animation:ks-header-horizon-shimmer 14s ease-in-out infinite;
+  box-shadow:0 2px 10px rgba(218,187,123,.24)
+}
+@keyframes ks-header-horizon-travel{0%,100%{transform:translateX(0);opacity:.48}50%{transform:translateX(430%);opacity:1}}
+@keyframes ks-header-horizon-shimmer{0%,100%{background-position:0% 50%;opacity:.76}50%{background-position:100% 50%;opacity:1}}
+.site-header .brand-avatar{border:1px solid rgba(230,204,151,.55)!important;box-shadow:0 3px 12px rgba(0,0,0,.16)!important}
+.site-header .brand-copy strong,.site-header .brand-copy small,.site-header .main-nav>a,.site-header .nav-toggle,.site-header .nav-service-menu>summary{color:#f5f4ee!important}
+.site-header .brand-copy small{color:rgba(240,245,249,.7)!important}
+.site-header .main-nav>a:hover,.site-header .nav-service-menu>summary:hover{color:#f0d49b!important}
+.site-header .main-nav .nav-list-institution{background:linear-gradient(135deg,#e2c58a,#bd9657)!important;border:1px solid rgba(255,239,199,.58)!important;color:#17324d!important;box-shadow:0 5px 16px rgba(5,25,43,.18)!important}
+.site-header .main-nav .nav-list-institution:hover{background:linear-gradient(135deg,#f0d9a7,#d2ad6c)!important;color:#10283f!important}
+.site-header .nav-service-menu-panel{background:rgba(17,57,88,.98)!important;border:1px solid rgba(226,198,139,.3)!important;box-shadow:0 18px 42px rgba(5,24,40,.28)!important}
+.site-header .nav-service-menu-panel a{color:#f1f4f4!important}.site-header .nav-service-menu-panel a:hover{background:rgba(226,198,139,.13)!important;color:#f2d9a6!important}
+.site-header .nav-toggle{border:1px solid rgba(232,210,166,.28)!important;border-radius:8px!important}
 .ks-home-dark-zone{position:relative;isolation:isolate;padding:1px 0 30px;color:#f2f0eb;background:radial-gradient(ellipse at 50% 0%,rgba(30,57,77,.42),transparent 52%),#080b10}
 .ks-home-dark-zone>.section,.ks-home-dark-zone>.global-opportunity-banner,.ks-home-dark-zone>.featured-ribbon,.ks-home-dark-zone>.service-hub-strip,.ks-home-dark-zone>.home-ad-screens{color:#f2f0eb!important}
 .ks-home-dark-zone .section-heading h2,.ks-home-dark-zone .section-heading h3,.ks-home-dark-zone .section-heading p,.ks-home-dark-zone .section-heading .eyebrow,.ks-home-dark-zone .global-opportunity-banner h2,.ks-home-dark-zone .global-opportunity-banner p{color:#f2f0eb!important}
@@ -23,10 +47,11 @@
 
 /* EVOLVE 1 DARK UI FIX 2 — ensure the full lower homepage section and mobile nav follow the dark theme. */
 @media(max-width:1100px){
-  .site-header .main-nav{background:#111820!important;border-color:rgba(226,198,139,.2)!important;box-shadow:0 14px 30px rgba(0,0,0,.35)!important}
-  .site-header .main-nav>a{border-bottom-color:rgba(255,255,255,.09)!important;color:#f5f2eb!important}
-  .site-header .main-nav .nav-service-menu{color:#f5f2eb!important;border-bottom:1px solid rgba(255,255,255,.09)!important}
-  .site-header .main-nav .nav-service-menu>summary{color:#f5f2eb!important;padding:12px 4px!important}
+  .site-header .main-nav{background:rgba(15,57,89,.985)!important;border-color:rgba(226,198,139,.28)!important;box-shadow:0 16px 34px rgba(5,24,40,.32)!important;backdrop-filter:blur(18px)!important}
+  .site-header .main-nav>a{border-bottom-color:rgba(255,255,255,.1)!important;color:#f5f4ee!important}
+  .site-header .main-nav .nav-service-menu{color:#f5f4ee!important;border-bottom:1px solid rgba(255,255,255,.1)!important}
+  .site-header .main-nav .nav-service-menu>summary{color:#f5f4ee!important;padding:12px 4px!important}
+  .site-header .main-nav .nav-service-menu-panel{background:rgba(10,45,74,.96)!important;border-color:rgba(226,198,139,.24)!important}
 }
 .ks-home-dark-zone .school-card{
   background:linear-gradient(145deg,#141c25,#10161e)!important;
@@ -59,4 +84,40 @@
 .ks-home-dark-zone .school-card .card-category{background:rgba(8,11,16,.9)!important;color:#f5f2eb!important}
 .ks-home-dark-zone .home-directory-action.button-outline{
   background:#202b36!important;border-color:rgba(222,199,155,.3)!important;color:#f5f2eb!important;
+}
+
+
+/* RELEASE 45 — crisp, accessible homepage controls and editorial depth. */
+.home-page-main .hero-search-form{
+  border:1px solid rgba(231,211,171,.72)!important;
+  background:rgba(249,251,252,.965)!important;
+  box-shadow:0 18px 48px rgba(0,17,33,.24),0 0 0 4px rgba(226,198,139,.075)!important;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease
+}
+.home-page-main .hero-search-form:focus-within{
+  border-color:#d8b879!important;
+  box-shadow:0 20px 52px rgba(0,17,33,.28),0 0 0 4px rgba(226,198,139,.15)!important
+}
+.home-page-main .hero-search-form .button-primary{
+  background:linear-gradient(135deg,#2b7fb4,#1e5f8d)!important;
+  border:1px solid rgba(225,205,165,.42)!important;
+  box-shadow:0 7px 18px rgba(19,75,115,.22)!important
+}
+.home-page-main .hero-search-form .button-primary:hover{background:linear-gradient(135deg,#368fc4,#236c9e)!important;box-shadow:0 10px 22px rgba(19,75,115,.28)!important}
+.home-page-main .guided-finder-inline{color:#f1d49b!important;text-underline-offset:4px;text-decoration-color:rgba(241,212,155,.45)}
+.home-page-main .guided-finder-inline:hover{color:#fff0cf!important;text-decoration:underline}
+.home-page-main .hero-shortcuts a{transition:color .18s ease,border-color .18s ease,background .18s ease}
+.home-page-main .hero-shortcuts a:hover{color:#ffedc5!important;border-color:#e2c58a!important}
+.home-page-main .home-ad-stage-heading h2{letter-spacing:-.035em;text-shadow:0 4px 20px rgba(0,0,0,.2)}
+.home-page-main .ad-contact-strip nav a{transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+.home-page-main .ad-contact-strip nav a:hover{transform:translateY(-2px);border-color:#e2c58a!important;color:#f2d7a0!important}
+.home-page-main .ks-home-dark-zone .school-card{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.home-page-main .ks-home-dark-zone .school-card:hover{transform:translateY(-4px);border-color:rgba(224,196,139,.46)!important;box-shadow:0 18px 38px rgba(0,0,0,.26)!important}
+.home-page-main a:focus-visible,.home-page-main button:focus-visible,.site-header a:focus-visible,.site-header button:focus-visible,.site-header summary:focus-visible{
+  outline:2px solid #f0d49b!important;outline-offset:3px!important;border-radius:5px
+}
+@media(prefers-reduced-motion:reduce){
+  .site-header::before,.site-header::after{animation:none!important}
+  .home-page-main .hero-search-form,.home-page-main .hero-shortcuts a,.home-page-main .ad-contact-strip nav a,.home-page-main .ks-home-dark-zone .school-card{transition:none!important}
 }

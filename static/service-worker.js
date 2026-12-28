@@ -1,11 +1,12 @@
-const CACHE_VERSION = 'kenya-schools-pwa-core-1-8-portrait-oval-scenes';
+const CACHE_VERSION = 'kenya-schools-pwa-release-45-blue-horizon-screen-one';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/find-school', '/saved-schools', '/css/site.css?v=ks-core-1-8-portrait-oval-scenes', '/css/admin-workspace.css?v=ks-2026-12-24-release-16', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-2026-12-26-release-29-guided-finder', '/js/admin-workspace.js?v=ks-2026-12-24-release-16', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-2026-12-26-release-29-guided-finder', '/offline.html', '/llms.txt',
+  '/', '/find-school', '/saved-schools', '/css/site.css?v=ks-release-43-square-ads-and-motion', '/css/admin-workspace.css?v=ks-2026-12-24-release-16', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-release-45-blue-horizon-assets', '/js/admin-workspace.js?v=ks-2026-12-24-release-16', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-release-45-blue-horizon', '/offline.html', '/llms.txt',
   '/images/schools-icon-192.png', '/images/schools-icon-512.png',
   '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg',
+  '/css/evolve-1.css?v=ks-release-45-blue-horizon', '/css/home-ad-layout.css?v=ks-release-45-screen-one-earth', '/css/ad-screen-one-admin.css?v=ks-release-45-screen-one-admin-preview',
   '/images/ads/screen01-01.svg', '/images/ads/screen01-02.svg', '/images/ads/screen01-03.svg',
   '/images/ads/screen02-01.svg', '/images/ads/screen02-02.svg', '/images/ads/screen02-03.svg',
   '/images/ads/screen03-01.svg', '/images/ads/screen03-02.svg', '/images/ads/screen03-03.svg'
