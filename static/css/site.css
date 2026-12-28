@@ -2304,23 +2304,92 @@ textarea { resize: vertical; }
 }
 
 
-
-/* 2026-12-28: contextual bridge between the education directory and Portals by Toror. */
-.main-nav .nav-portals-business{display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border:1px solid rgba(184,143,77,.5);border-radius:8px;color:#7a5a2e;background:#fbf7ef;font-weight:800}
-.main-nav .nav-portals-business:hover{color:#5b411f;background:#f4ead8;border-color:#c7a66d}
-.portal-estimator-link{display:inline-flex;flex-direction:column;gap:3px;margin-top:13px;color:#667888;font-size:.72rem;line-height:1.4;text-decoration:none}
-.portal-estimator-link span{font-weight:800;color:#e8c47b}
-.portal-estimator-link:hover span{text-decoration:underline}
-.portal-business-bridge{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:28px;margin-bottom:10px;padding:24px 28px;border:1px solid rgba(185,145,79,.38);border-radius:15px;background:linear-gradient(110deg,#fbf7ef,#fff 72%)}
-.portal-business-bridge-copy{max-width:680px}
-.portal-business-bridge-copy .eyebrow{color:#936f3e}
-.portal-business-bridge-copy h2{margin:7px 0 8px;color:#17324d;font-family:Manrope,sans-serif;font-size:clamp(1.2rem,2vw,1.65rem);line-height:1.22}
-.portal-business-bridge-copy p{max-width:650px;margin:0;color:#637382;font-size:.86rem;line-height:1.65}
-.portal-business-bridge-actions{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:230px}
-.portal-business-bridge-actions .button{margin:0}
-.portal-business-bridge-actions .text-link{font-size:.75rem;font-weight:800}
-@media(max-width:980px){.main-nav .nav-portals-business{padding:8px 9px;font-size:.72rem}}
-@media(max-width:760px){.main-nav .nav-portals-business{display:flex;justify-content:center;margin:7px 0;padding:12px 14px;font-size:.88rem}.portal-business-bridge{align-items:flex-start;flex-direction:column;gap:17px;padding:20px}.portal-business-bridge-actions{width:100%;min-width:0}.portal-business-bridge-actions .button{width:100%;justify-content:center}}
-
-.promote-card .portal-owner-link{display:block;margin:12px 0 8px;padding:9px 11px;border:1px solid rgba(185,145,79,.42);border-radius:8px;background:#fffaf1;color:#79592d;font-size:.73rem;font-weight:850;line-height:1.4;text-decoration:none}
-.promote-card .portal-owner-link:hover{background:#f5ead5;color:#5c411f;text-decoration:underline}
+/* Release 39 — refined twin-screen advertising stage with a gently rotating Earth. */
+.home-premium-ad-stage .ks-home-feature-layout{
+  display:grid!important;
+  grid-template-columns:minmax(0,1.22fr) minmax(250px,.78fr)!important;
+  align-items:center!important;
+  gap:clamp(22px,4vw,58px)!important;
+  width:min(100% - 44px,1160px)!important;
+  max-width:1160px!important;
+  margin:22px auto 20px!important;
+  padding:8px 0!important;
+}
+.ks-ad-display-column{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.home-premium-ad-stage .ks-ad-display-column .home-ad-screen{width:100%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:0!important;background:transparent!important;box-shadow:none!important}
+.home-premium-ad-stage .ks-ad-main-display .home-ad-screen-rotator,
+.home-premium-ad-stage .ks-ad-secondary-display .home-ad-screen-rotator{
+  padding:5px!important;border:1px solid rgba(226,199,150,.72)!important;border-radius:15px!important;
+  background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(216,202,174,.88) 55%,rgba(135,157,166,.8))!important;
+  box-shadow:0 18px 38px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.9)!important;overflow:hidden!important
+}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-stack,
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-link{
+  width:100%!important;aspect-ratio:1.16/1!important;min-height:0!important;border:1px solid rgba(255,255,255,.34)!important;
+  border-radius:10px!important;overflow:hidden!important
+}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-media,
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-media img,
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-media video{width:100%!important;height:100%!important;min-height:0!important;object-fit:cover!important}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-copy{padding:clamp(18px,3vw,38px)!important}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-copy h3{font-size:clamp(22px,3vw,42px)!important;line-height:1.06!important}
+.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-copy p{font-size:clamp(12px,1.2vw,16px)!important;line-height:1.45!important}
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-stack,
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-link{width:100%!important;aspect-ratio:16/6.2!important;min-height:0!important;border-radius:9px!important;overflow:hidden!important}
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-media,
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-media img,
+.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-media video{width:100%!important;height:100%!important;min-height:0!important;object-fit:cover!important}
+.ks-ad-screen-empty{
+  position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:clamp(9px,1.3vw,16px);
+  width:100%;aspect-ratio:1.16/1;overflow:hidden;padding:clamp(22px,4vw,54px);
+  border:1px solid rgba(255,255,255,.25);border-radius:10px;
+  background:radial-gradient(ellipse at 85% 12%,rgba(180,48,56,.28),transparent 38%),radial-gradient(ellipse at 8% 92%,rgba(255,255,255,.12),transparent 45%),linear-gradient(135deg,#101c2a 0%,#172d40 56%,#263342 100%);
+  color:#fff;text-align:left;box-shadow:inset 0 0 45px rgba(0,0,0,.18)
+}
+.ks-ad-screen-empty::before{content:"";position:absolute;z-index:-1;inset:13px;border:1px solid rgba(228,202,157,.24);border-radius:5px;pointer-events:none}
+.ks-ad-screen-empty::after{content:"";position:absolute;z-index:-1;right:-30%;top:-55%;width:42%;height:210%;transform:rotate(28deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.09),transparent);animation:ks-screen-glint 12s ease-in-out infinite}
+.ks-ad-screen-kicker{color:#e8c98f;font-size:clamp(8px,.78vw,11px);font-weight:800;letter-spacing:.19em;text-transform:uppercase}
+.ks-ad-screen-empty strong{max-width:90%;color:#fff;font-size:clamp(24px,3.2vw,45px);font-weight:750;letter-spacing:-.045em;line-height:1.08}
+.ks-ad-screen-rule{width:58px;height:2px;background:linear-gradient(90deg,#d6b675,#fff0c9);margin:2px 0}
+.ks-ad-screen-empty small{max-width:78%;color:rgba(246,248,250,.78);font-size:clamp(10px,1vw,14px);line-height:1.5}
+.ks-ad-screen-index{position:absolute;right:clamp(22px,4vw,54px);bottom:clamp(20px,3vw,38px);display:flex;align-items:center;gap:8px;color:rgba(255,255,255,.55);font-size:9px;font-weight:800;letter-spacing:.15em}
+.ks-ad-screen-index i{display:block;width:24px;height:1px;background:#c7a66b}
+.home-premium-ad-stage .home-ad-screen-empty-premium-rect{aspect-ratio:16/6.2!important;border-radius:9px!important;background:radial-gradient(ellipse at 90% 20%,rgba(180,48,56,.2),transparent 36%),linear-gradient(110deg,#192a39,#273e4e 55%,#182838)!important}
+.ks-earth-feature{position:relative;display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:4px 0 8px;text-align:center}
+.ks-earth-visual{position:relative;display:grid;place-items:center;width:min(100%,390px);aspect-ratio:1;isolation:isolate}
+.ks-earth-atmosphere{position:absolute;z-index:-1;inset:13%;border-radius:50%;background:radial-gradient(circle,rgba(58,151,198,.28),rgba(27,94,139,.12) 48%,transparent 72%);filter:blur(13px)}
+.ks-earth-visual img{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 18px 28px rgba(0,0,0,.32));transform-origin:50% 50%;animation:ks-earth-gentle-spin 100s linear infinite}
+.ks-earth-caption{display:grid;gap:5px;justify-items:center;margin-top:-12px}
+.ks-earth-kicker{color:#dfc18a;font-size:9px;font-weight:800;letter-spacing:.18em}
+.ks-earth-caption strong{color:#fff7e9;font-size:clamp(16px,1.6vw,21px);font-weight:700;letter-spacing:-.025em}
+.ks-earth-caption small{color:rgba(237,243,247,.68);font-size:11px;letter-spacing:.04em}
+@keyframes ks-earth-gentle-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes ks-screen-glint{0%,64%{right:120%;opacity:0}72%{opacity:.9}100%{right:-40%;opacity:0}}
+@media(max-width:760px){
+ .home-premium-ad-stage .ks-home-feature-layout{grid-template-columns:minmax(0,1fr)!important;gap:15px!important;width:calc(100% - 24px)!important;margin:13px auto 15px!important;padding:0!important}
+ .ks-ad-display-column{gap:9px}
+ .home-premium-ad-stage .ks-ad-main-display .home-ad-screen-rotator,.home-premium-ad-stage .ks-ad-secondary-display .home-ad-screen-rotator{padding:3px!important;border-radius:11px!important}
+ .home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-stack,.home-premium-ad-stage .ks-ad-main-display .ad-tv-scene-link,.ks-ad-screen-empty{aspect-ratio:1.28/1!important}
+ .ks-ad-screen-empty{padding:clamp(18px,5vw,28px);gap:8px}
+ .ks-ad-screen-empty::before{inset:8px}
+ .ks-ad-screen-empty strong{font-size:clamp(23px,7vw,34px)}
+ .ks-ad-screen-empty small{font-size:11px}
+ .home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-stack,.home-premium-ad-stage .ks-ad-secondary-display .ad-tv-scene-link,.home-premium-ad-stage .home-ad-screen-empty-premium-rect{aspect-ratio:16/8.5!important}
+ .ks-earth-feature{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,34%);align-items:center;gap:4px;text-align:left;padding:0 4px}
+ .ks-earth-visual{grid-column:2;grid-row:1;width:100%;max-width:150px;justify-self:end}
+ .ks-earth-caption{grid-column:1;grid-row:1;justify-items:start;margin:0}
+ .ks-earth-kicker{font-size:7px;letter-spacing:.13em}
+ .ks-earth-caption strong{font-size:clamp(15px,4.5vw,19px)}
+ .ks-earth-caption small{font-size:10px}
+ .home-premium-ad-stage .ad-contact-strip{width:calc(100% - 28px)!important;margin-top:3px!important}
+}
+@media(max-width:390px){
+ .home-premium-ad-stage .ks-home-feature-layout{width:calc(100% - 18px)!important}
+ .ks-ad-screen-empty{padding:16px;gap:7px}
+ .ks-ad-screen-empty strong{font-size:22px}
+ .ks-ad-screen-kicker{font-size:7px}
+ .ks-ad-screen-empty small{font-size:10px}
+ .ks-earth-visual{max-width:124px}
+ .ks-earth-caption strong{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){.ks-earth-visual img,.ks-ad-screen-empty::after{animation:none!important}}

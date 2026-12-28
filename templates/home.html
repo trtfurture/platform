@@ -22,62 +22,32 @@
 
   <section class="home-premium-ad-stage" aria-label="Featured advertising">
     <div class="home-ad-stage-heading"><h2>{{ publicSettings.get('ad_stage_heading') or 'A brighter space for opportunity' }}</h2></div>
-    <section class="container home-ad-screens home-ad-screens-primary" aria-label="Featured advertising placements">
-      <article class="home-ad-screen home-ad-screen-screen1" data-ad-tier="premium" aria-label="Featured advertising placement">
-        {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-oval" aria-hidden="true">
-          <span class="oval-bubble oval-bubble-one"></span>
-          <span class="oval-bubble oval-bubble-two"></span>
-          <div class="oval-copy-stage">
-            <div class="oval-message oval-message-main">
-              <span class="oval-line"><span class="oval-word">A</span><span class="oval-word">brighter</span><span class="oval-word">space</span></span>
-              <span class="oval-line"><span class="oval-word">for</span><span class="oval-word">opportunity.</span></span>
-            </div>
-            <div class="oval-message oval-message-second">
-              <span class="oval-line"><span class="oval-word">Schools.</span></span>
-              <span class="oval-line"><span class="oval-word">Colleges.</span></span>
-              <span class="oval-line"><span class="oval-word">Universities.</span></span>
-            </div>
-            <div class="oval-cap-scene">
-              <svg viewBox="0 0 80 54" role="presentation" focusable="false" aria-hidden="true">
-                <path d="M5 19 40 5l35 14-35 14L5 19Z M19 25v12c12 8 30 8 42 0V25 M72 21v18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-                <circle cx="72" cy="42" r="2" fill="currentColor"/>
-              </svg>
-            </div>
-            <div class="oval-earth-scene">
-              <svg class="oval-earth-map" viewBox="0 0 320 320" role="presentation" focusable="false" aria-hidden="true">
-                <defs><clipPath id="oval-earth-clip"><circle cx="160" cy="160" r="135"/></clipPath></defs>
-                <circle class="oval-earth-outline" cx="160" cy="160" r="135" fill="none"/>
-                <g class="oval-earth-grid" clip-path="url(#oval-earth-clip)" fill="none">
-                  <ellipse cx="160" cy="160" rx="70" ry="135"/><ellipse cx="160" cy="160" rx="112" ry="135"/>
-                  <path d="M26 160h268 M38 112c70 32 174 32 244 0 M38 208c70-32 174-32 244 0 M57 72c61 26 145 26 206 0 M57 248c61-26 145-26 206 0"/>
-                </g>
-                <g class="oval-earth-continents" clip-path="url(#oval-earth-clip)">
-                  <path d="M54 91 68 70l25-9 17 8 11 15-7 13 12 9-8 13-18 5-8 17-18-4-8-15-15-6-8-16Z"/>
-                  <path d="m111 139 16 6 10 17-6 20-6 18-4 25-10 19-8-21-6-25-5-21 8-23Z"/>
-                  <path d="m141 86 13-13 19-4 12 8-3 12-14 5-7 11-15-2Z"/>
-                  <path d="m164 113 17-13 25 5 13 13 17 3 22 17-7 17-21 3-9 15-18-5-10-14-17-2-12-17-14-5Z"/>
-                  <path d="m170 145 19-8 19 11 11 20-8 22-13 19-12 24-12-7-6-24-12-17 4-21-7-11Z"/>
-                  <path d="m244 218 18-8 17 7 10 14-8 13-22 2-16-12Z"/>
-                  <path d="m88 54 10-8 13 3 3 10-11 7-12-3Z"/>
-                </g>
-              </svg>
-            </div>
-            <div class="oval-brand-scene">
-              <span class="oval-brand-word">TOROR</span>
-              <span class="oval-brand-rule"></span>
-              <span class="oval-brand-subline">Technology &amp; Innovations Ltd</span>
-            </div>
+    <section class="container home-ad-screens home-ad-screens-primary ks-home-feature-layout" aria-label="Featured advertising and global education">
+      <div class="ks-ad-display-column">
+        <article class="home-ad-screen home-ad-screen-screen1 ks-ad-main-display" data-ad-tier="premium" aria-label="Primary featured advertising placement">
+          {% if sideAds['screen1'] %}{{ campaign_queue(sideAds['screen1'], 'PREMIUM', 'Advertising') }}{% else %}
+          <div class="ks-ad-screen-empty" aria-label="Kenya Schools featured advertising space">
+            <span class="ks-ad-screen-kicker">KENYA SCHOOLS · FEATURED SPACE</span>
+            <strong>Every opportunity<br>deserves to be seen.</strong>
+            <span class="ks-ad-screen-rule"></span>
+            <small>A national platform for education discovery.</small>
+            <span class="ks-ad-screen-index">01 <i></i> FEATURED</span>
           </div>
-          <svg class="oval-light-assembly" viewBox="0 0 400 520" preserveAspectRatio="none" focusable="false" aria-hidden="true">
-            <ellipse class="oval-rim-light" cx="200" cy="260" rx="181" ry="251"/>
-            <path class="oval-equator-light" d="M28 260 C82 221 318 221 372 260 C318 299 82 299 28 260"/>
-            <ellipse class="oval-cap-light" cx="200" cy="199" rx="45" ry="28"/>
-          </svg>
-        </div>{% endif %}
-      </article>
-      <article class="home-ad-screen home-ad-screen-screen2" data-ad-tier="premium-rectangle" aria-label="Featured advertising placement">
-        {% if sideAds['screen2'] %}{{ campaign_queue(sideAds['screen2'], 'PREMIUM', 'Advertising') }}{% else %}<div class="home-ad-screen-empty-premium-rect" aria-hidden="true"><span class="rect-welcome-kicker">WELCOME TO KENYA SCHOOLS</span><strong>Discover. Connect. Move forward.</strong><span class="rect-welcome-rule"></span><small>Your next opportunity starts here.</small></div>{% endif %}
-      </article>
+          {% endif %}
+        </article>
+        <article class="home-ad-screen home-ad-screen-screen2 ks-ad-secondary-display" data-ad-tier="premium-rectangle" aria-label="Secondary featured advertising placement">
+          {% if sideAds['screen2'] %}{{ campaign_queue(sideAds['screen2'], 'PREMIUM', 'Advertising') }}{% else %}
+          <div class="home-ad-screen-empty-premium-rect" aria-hidden="true"><span class="rect-welcome-kicker">WELCOME TO KENYA SCHOOLS</span><strong>Discover. Connect. Move forward.</strong><span class="rect-welcome-rule"></span><small>Your next opportunity starts here.</small></div>
+          {% endif %}
+        </article>
+      </div>
+      <aside class="ks-earth-feature" aria-label="A view of our connected world">
+        <div class="ks-earth-visual">
+          <span class="ks-earth-atmosphere" aria-hidden="true"></span>
+          <img src="{{ url_for('static', filename='images/kenya-schools-earth.webp') }}" alt="Photorealistic Earth with Africa prominently visible" width="900" height="900" loading="eager" fetchpriority="auto">
+        </div>
+        <div class="ks-earth-caption"><span class="ks-earth-kicker">ONE WORLD · MANY POSSIBILITIES</span><strong>Learning connects us.</strong><small>From Kenya to the world.</small></div>
+      </aside>
     </section>
     <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
     <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>
@@ -162,7 +132,7 @@
 
   <section class="container partner-section">
     <div class="partner-panel"><div class="partner-symbol"><img src="/images/kenya-flag.svg" alt="Kenya" width="34" height="23"></div><div><div class="eyebrow light">FOR Kenya Schools & INSTITUTIONS</div><h2>Make your campus<br>easy to discover.</h2><p>Showcase your facilities, admissions information, photos and videos to people actively exploring education options.</p><a class="button button-light" href="/advertise">Advertise your institution</a></div></div>
-    <div class="portal-panel"><div class="eyebrow">FOR SCHOOL LEADERS &amp; INSTITUTION OWNERS</div><h2>Give your institution<br>a digital home of its own.</h2><p>Explore professionally designed school websites, parent and student portals, CBC/CBE reporting and management systems. Compare portal packages and see the dedicated demonstrations on Portals by Toror.</p><a class="button button-outline" href="{{ portalsSchoolPortalsUrl }}?utm_source=kenyanschools&amp;utm_medium=homepage&amp;utm_campaign=portal_bridge" target="_blank" rel="noopener noreferrer">Explore school portal packages ↗</a><a class="portal-estimator-link" href="/school-portal">Prefer to configure an estimate here? <span>Use the Kenya Schools calculator →</span></a><div class="portal-art"><div class="portal-window"><div class="portal-lines"></div><div class="portal-blocks"></div></div></div></div>
+    <div class="portal-panel"><div class="eyebrow">YOUR DIGITAL FRONT DOOR</div><h2>Give your institution<br>a website of its own.</h2><p>Get a modern school website with a simple dashboard to manage news, admissions and campus information.</p><a class="button button-outline" href="/school-portal">Explore school portals</a><div class="portal-art"><div class="portal-window"><div class="portal-lines"></div><div class="portal-blocks"></div></div></div></div>
   </section>
 
 </main>
