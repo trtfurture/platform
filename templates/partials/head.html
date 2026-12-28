@@ -44,6 +44,7 @@
   <link rel="stylesheet" href="/css/ad-screen-one-admin.css?v=ks-release-45-screen-one-admin-preview">
   {% endif %}
   {% if request.path.startswith('/opportunities-abroad') or request.path.startswith('/global-opportunity/') or request.path.startswith('/admin/global-opportunities') or request.path.startswith('/my-opportunities') or request.path.startswith('/study-abroad-') %}<link rel="stylesheet" href="/css/global-opportunities.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-premium-dark.css') }}?v=ks-release-46-blue-glass-dark-pages">
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
 </head>
-<body data-admin-page="{{ activeAdminPage|default('') }}">
+<body data-admin-page="{{ activeAdminPage|default('') }}" data-ks-home="{{ 'true' if request.path == '/' else 'false' }}">
