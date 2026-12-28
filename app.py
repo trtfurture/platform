@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-28-portals-bridge-1'
+APP_RELEASE='ks-2026-12-28-release-43-ad-studio-complete'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -320,7 +320,7 @@ def current_site():
 app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1,x_host=1)
 app.secret_key=load_persistent_session_key(DATA)
 referral_serializer=URLSafeTimedSerializer(app.secret_key,salt='kenya-schools-referral-v1')
-app.config.update(SESSION_TYPE='filesystem',SESSION_FILE_DIR=str(DATA/'flask_sessions'),SESSION_PERMANENT=True,PERMANENT_SESSION_LIFETIME=timedelta(hours=8),SESSION_COOKIE_NAME='schools.admin',SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=PROD,SESSION_USE_SIGNER=True,MAX_CONTENT_LENGTH=120*1024*1024)
+app.config.update(SESSION_TYPE='filesystem',SESSION_FILE_DIR=str(DATA/'flask_sessions'),SESSION_PERMANENT=True,PERMANENT_SESSION_LIFETIME=timedelta(hours=8),SESSION_COOKIE_NAME='schools.admin',SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Lax',SESSION_COOKIE_SECURE=PROD,SESSION_USE_SIGNER=True,MAX_CONTENT_LENGTH=800*1024*1024)
 Path(app.config['SESSION_FILE_DIR']).mkdir(parents=True,exist_ok=True)
 Session(app)
 limiter=Limiter(get_remote_address,app=app,default_limits=[])
@@ -680,6 +680,8 @@ def migrate_schema(c):
  migration_timestamp=datetime.now(timezone.utc).isoformat()
  c.execute('PRAGMA journal_mode=WAL')
  c.executescript(SCHEMA)
+ # One-time style uplift for the requested Screen 01 global-opportunity messages.
+ # Only legacy fade-up/default rows are changed; deliberate editor choices remain intact.
  # Global Opportunities tables are additive. Existing school, photo, advert,
  # owner and payment tables are deliberately left untouched.
  c.executescript("""
@@ -985,9 +987,10 @@ def migrate_schema(c):
   FOREIGN KEY(ad_id) REFERENCES site_ads(id) ON DELETE CASCADE)""")
  c.execute("CREATE INDEX IF NOT EXISTS idx_site_ad_scenes_order ON site_ad_scenes(ad_id,sort_order,id)")
  # Visual creative controls are additive; existing adverts keep safe defaults.
- for col,definition in [('font_family',"TEXT NOT NULL DEFAULT 'modern'"),('text_animation',"TEXT NOT NULL DEFAULT 'fade-up'"),('layout_style',"TEXT NOT NULL DEFAULT 'cinematic'"),('text_position',"TEXT NOT NULL DEFAULT 'left'"),('text_color',"TEXT NOT NULL DEFAULT '#ffffff'"),('title_size','INTEGER NOT NULL DEFAULT 38'),('subtitle_size','INTEGER NOT NULL DEFAULT 18'),('background_color',"TEXT NOT NULL DEFAULT '#10283f'"),('text_delay','INTEGER NOT NULL DEFAULT 0'),('title_x','INTEGER NOT NULL DEFAULT 8'),('title_y','INTEGER NOT NULL DEFAULT 38'),('subtitle_x','INTEGER NOT NULL DEFAULT 8'),('subtitle_y','INTEGER NOT NULL DEFAULT 57'),('qr_url',"TEXT NOT NULL DEFAULT ''"),('qr_x','INTEGER NOT NULL DEFAULT 88'),('qr_y','INTEGER NOT NULL DEFAULT 82'),('media_fit',"TEXT NOT NULL DEFAULT 'cover'"),('media_x','INTEGER NOT NULL DEFAULT 50'),('media_y','INTEGER NOT NULL DEFAULT 50'),('text_alignment',"TEXT NOT NULL DEFAULT 'left'"),('cta_text',"TEXT NOT NULL DEFAULT 'Discover this school'")]:
+ for col,definition in [('font_family',"TEXT NOT NULL DEFAULT 'modern'"),('text_animation',"TEXT NOT NULL DEFAULT 'fade-up'"),('layout_style',"TEXT NOT NULL DEFAULT 'cinematic'"),('text_position',"TEXT NOT NULL DEFAULT 'left'"),('text_color',"TEXT NOT NULL DEFAULT '#ffffff'"),('title_color',"TEXT NOT NULL DEFAULT '#ffffff'"),('subtitle_color',"TEXT NOT NULL DEFAULT '#ffffff'"),('cta_color',"TEXT NOT NULL DEFAULT '#17232d'"),('title_size','INTEGER NOT NULL DEFAULT 38'),('subtitle_size','INTEGER NOT NULL DEFAULT 18'),('background_color',"TEXT NOT NULL DEFAULT '#10283f'"),('text_delay','INTEGER NOT NULL DEFAULT 0'),('title_x','INTEGER NOT NULL DEFAULT 8'),('title_y','INTEGER NOT NULL DEFAULT 38'),('subtitle_x','INTEGER NOT NULL DEFAULT 8'),('subtitle_y','INTEGER NOT NULL DEFAULT 57'),('qr_url',"TEXT NOT NULL DEFAULT ''"),('qr_x','INTEGER NOT NULL DEFAULT 88'),('qr_y','INTEGER NOT NULL DEFAULT 82'),('media_fit',"TEXT NOT NULL DEFAULT 'cover'"),('media_x','INTEGER NOT NULL DEFAULT 50'),('media_y','INTEGER NOT NULL DEFAULT 50'),('text_alignment',"TEXT NOT NULL DEFAULT 'left'"),('cta_text',"TEXT NOT NULL DEFAULT 'Discover this school'")]:
   cols=[r['name'] for r in c.execute('PRAGMA table_info(site_ad_scenes)')]
   if col not in cols: c.execute(f'ALTER TABLE site_ad_scenes ADD COLUMN {col} {definition}')
+ c.execute("UPDATE site_ad_scenes SET text_animation='type' WHERE lower(trim(COALESCE(title,''))) IN ('global opportunities','study abroad','your next chapter','about us') AND COALESCE(text_animation,'fade-up') IN ('','fade-up')")
  # Retire legacy first-party demo campaigns from public rotation. Keep every
  # campaign row and uploaded asset for audit/history; never delete advertiser data.
  # Only known Kenya Schools sample titles that still point to the advertising page
@@ -1093,7 +1096,7 @@ def active_side_ads():
             scenes=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(row['id'],)).fetchall()]
             # Pre-studio adverts continue to play as a single scene without requiring a data rewrite.
             if not scenes:
-                scenes=[{'id':0,'title':row.get('title',''),'subtitle':row.get('subtitle',''),'image_path':row.get('image_path',''),'video_path':row.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade'}]
+                scenes=[{'id':0,'title':row.get('title',''),'subtitle':row.get('subtitle',''),'image_path':row.get('image_path',''),'video_path':row.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','text_animation':'type','layout_style':'overlay','text_color':'#ffffff','title_color':'#ffffff','subtitle_color':'#ffffff','cta_color':'#17232d'}]
             row['placement']=placement
             row['scenes']=scenes
             result[placement].append(row)
@@ -5117,6 +5120,9 @@ def admin_ad_save():
  scene_layouts=request.form.getlist('scene_layout[]')
  scene_positions=request.form.getlist('scene_position[]')
  scene_colors=request.form.getlist('scene_color[]')
+ scene_title_colors=request.form.getlist('scene_title_color[]')
+ scene_subtitle_colors=request.form.getlist('scene_subtitle_color[]')
+ scene_cta_colors=request.form.getlist('scene_cta_color[]')
  scene_title_sizes=request.form.getlist('scene_title_size[]')
  scene_subtitle_sizes=request.form.getlist('scene_subtitle_size[]')
  scene_backgrounds=request.form.getlist('scene_background[]')
@@ -5138,7 +5144,7 @@ def admin_ad_save():
  # Accept the earlier single-media form during a rolling deployment.
  legacy_upload=request.files.get('media') or request.files.get('image')
  if not scene_ids:
-  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_title_sizes=['38']; scene_subtitle_sizes=['18']; scene_backgrounds=['#10283f']; scene_delays=['0']; scene_title_x=['8']; scene_title_y=['38']; scene_subtitle_x=['8']; scene_subtitle_y=['57']; scene_qr_urls=['']; scene_qr_x=['88']; scene_qr_y=['82']; scene_fits=['cover']; scene_media_x=['50']; scene_media_y=['50']; scene_alignments=['left']; scene_ctas=['']; scene_clear_media=['0']; scene_files=[legacy_upload]
+  scene_ids=['0']; scene_titles=[title]; scene_subtitles=[subtitle]; scene_targets=['']; scene_durations=['8']; scene_transitions=['fade']; scene_fonts=['modern']; scene_animations=['fade-up']; scene_layouts=['cinematic']; scene_positions=['left']; scene_colors=['#ffffff']; scene_title_colors=['#ffffff']; scene_subtitle_colors=['#ffffff']; scene_cta_colors=['#17232d']; scene_title_sizes=['38']; scene_subtitle_sizes=['18']; scene_backgrounds=['#10283f']; scene_delays=['0']; scene_title_x=['8']; scene_title_y=['38']; scene_subtitle_x=['8']; scene_subtitle_y=['57']; scene_qr_urls=['']; scene_qr_x=['88']; scene_qr_y=['82']; scene_fits=['cover']; scene_media_x=['50']; scene_media_y=['50']; scene_alignments=['left']; scene_ctas=['']; scene_clear_media=['0']; scene_files=[legacy_upload]
  if not (1 <= len(scene_ids) <= 20):
   return error_page('Campaign scene limit','A campaign must contain between 1 and 20 scenes.')
  scene_payload=[]
@@ -5197,13 +5203,19 @@ def admin_ad_save():
    font_family=(scene_fonts[idx] if idx<len(scene_fonts) else 'modern')
    if font_family not in ('modern','editorial','rounded','condensed','classic'): font_family='modern'
    text_animation=(scene_animations[idx] if idx<len(scene_animations) else 'fade-up')
-   if text_animation not in ('fade-up','fade','zoom','type','none'): text_animation='fade-up'
+   if text_animation not in ('fade-up','fade','zoom','type','none','color-cycle'): text_animation='fade-up'
    layout_style=(scene_layouts[idx] if idx<len(scene_layouts) else 'cinematic')
    if layout_style not in ('overlay','cinematic','clean','poster','minimal'): layout_style='cinematic'
    text_position=(scene_positions[idx] if idx<len(scene_positions) else 'left')
    if text_position not in ('left','center','right'): text_position='left'
    text_color=(scene_colors[idx] if idx<len(scene_colors) else '#ffffff')
    if not re.fullmatch(r'#[0-9a-fA-F]{6}',text_color): text_color='#ffffff'
+   title_color=scene_title_colors[idx] if idx<len(scene_title_colors) else text_color
+   subtitle_color=scene_subtitle_colors[idx] if idx<len(scene_subtitle_colors) else text_color
+   cta_color=scene_cta_colors[idx] if idx<len(scene_cta_colors) else '#17232d'
+   if not re.fullmatch(r'#[0-9a-fA-F]{6}',title_color): title_color=text_color
+   if not re.fullmatch(r'#[0-9a-fA-F]{6}',subtitle_color): subtitle_color=text_color
+   if not re.fullmatch(r'#[0-9a-fA-F]{6}',cta_color): cta_color='#17232d'
    background_color=(scene_backgrounds[idx] if idx<len(scene_backgrounds) else '#10283f')
    if not re.fullmatch(r'#[0-9a-fA-F]{6}',background_color): background_color='#10283f'
    def bounded_int(values, default, low, high):
@@ -5226,7 +5238,7 @@ def admin_ad_save():
    cta_text=safe(scene_ctas[idx] if idx<len(scene_ctas) else '',60)
    if not image_path and not video_path and not any((scene_title,scene_subtitle,cta_text,qr_url)):
     return error_page('Scene is empty',f'Add an image, video, text or QR code to scene {idx+1} before saving.')
-   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition,'font_family':font_family,'text_animation':text_animation,'layout_style':layout_style,'text_position':text_position,'text_color':text_color,'title_size':title_size,'subtitle_size':subtitle_size,'background_color':background_color,'text_delay':text_delay,'title_x':title_x,'title_y':title_y,'subtitle_x':subtitle_x,'subtitle_y':subtitle_y,'qr_url':qr_url,'qr_x':qr_x,'qr_y':qr_y,'media_fit':media_fit,'media_x':media_x,'media_y':media_y,'text_alignment':text_alignment,'cta_text':cta_text})
+   scene_payload.append({'id':scene_id,'title':scene_title,'subtitle':scene_subtitle,'image_path':image_path,'video_path':video_path,'target_url':scene_target,'duration_seconds':duration,'sort_order':idx,'transition':transition,'font_family':font_family,'text_animation':text_animation,'layout_style':layout_style,'text_position':text_position,'text_color':text_color,'title_color':title_color,'subtitle_color':subtitle_color,'cta_color':cta_color,'title_size':title_size,'subtitle_size':subtitle_size,'background_color':background_color,'text_delay':text_delay,'title_x':title_x,'title_y':title_y,'subtitle_x':subtitle_x,'subtitle_y':subtitle_y,'qr_url':qr_url,'qr_x':qr_x,'qr_y':qr_y,'media_fit':media_fit,'media_x':media_x,'media_y':media_y,'text_alignment':text_alignment,'cta_text':cta_text})
   if ad_id:
    before=dict(old)
    before['scenes']=[dict(x) for x in old_scenes.values()]
@@ -5242,11 +5254,11 @@ def admin_ad_save():
   for scene in scene_payload:
    values=(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],now())
    if scene['id']:
-    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,font_family=?,text_animation=?,layout_style=?,text_position=?,text_color=?,title_size=?,subtitle_size=?,background_color=?,text_delay=?,title_x=?,title_y=?,subtitle_x=?,subtitle_y=?,qr_url=?,qr_x=?,qr_y=?,media_fit=?,media_x=?,media_y=?,text_alignment=?,cta_text=?,updated_at=? WHERE id=? AND ad_id=?',
-      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],scene['title_size'],scene['subtitle_size'],scene['background_color'],scene['text_delay'],scene['title_x'],scene['title_y'],scene['subtitle_x'],scene['subtitle_y'],scene['qr_url'],scene['qr_x'],scene['qr_y'],scene['media_fit'],scene['media_x'],scene['media_y'],scene['text_alignment'],scene['cta_text'],now(),scene['id'],ad_id))
+    c.execute('UPDATE site_ad_scenes SET title=?,subtitle=?,image_path=?,video_path=?,target_url=?,duration_seconds=?,sort_order=?,transition=?,font_family=?,text_animation=?,layout_style=?,text_position=?,text_color=?,title_color=?,subtitle_color=?,cta_color=?,title_size=?,subtitle_size=?,background_color=?,text_delay=?,title_x=?,title_y=?,subtitle_x=?,subtitle_y=?,qr_url=?,qr_x=?,qr_y=?,media_fit=?,media_x=?,media_y=?,text_alignment=?,cta_text=?,updated_at=? WHERE id=? AND ad_id=?',
+      (scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],scene['title_color'],scene['subtitle_color'],scene['cta_color'],scene['title_size'],scene['subtitle_size'],scene['background_color'],scene['text_delay'],scene['title_x'],scene['title_y'],scene['subtitle_x'],scene['subtitle_y'],scene['qr_url'],scene['qr_x'],scene['qr_y'],scene['media_fit'],scene['media_x'],scene['media_y'],scene['text_alignment'],scene['cta_text'],now(),scene['id'],ad_id))
     retained.append(scene['id'])
    else:
-    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,font_family,text_animation,layout_style,text_position,text_color,title_size,subtitle_size,background_color,text_delay,title_x,title_y,subtitle_x,subtitle_y,qr_url,qr_x,qr_y,media_fit,media_x,media_y,text_alignment,cta_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],scene['title_size'],scene['subtitle_size'],scene['background_color'],scene['text_delay'],scene['title_x'],scene['title_y'],scene['subtitle_x'],scene['subtitle_y'],scene['qr_url'],scene['qr_x'],scene['qr_y'],scene['media_fit'],scene['media_x'],scene['media_y'],scene['text_alignment'],scene['cta_text'],now(),now()))
+    cur=c.execute('INSERT INTO site_ad_scenes(ad_id,title,subtitle,image_path,video_path,target_url,duration_seconds,sort_order,transition,font_family,text_animation,layout_style,text_position,text_color,title_color,subtitle_color,cta_color,title_size,subtitle_size,background_color,text_delay,title_x,title_y,subtitle_x,subtitle_y,qr_url,qr_x,qr_y,media_fit,media_x,media_y,text_alignment,cta_text,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(ad_id,scene['title'],scene['subtitle'],scene['image_path'],scene['video_path'],scene['target_url'],scene['duration_seconds'],scene['sort_order'],scene['transition'],scene['font_family'],scene['text_animation'],scene['layout_style'],scene['text_position'],scene['text_color'],scene['title_color'],scene['subtitle_color'],scene['cta_color'],scene['title_size'],scene['subtitle_size'],scene['background_color'],scene['text_delay'],scene['title_x'],scene['title_y'],scene['subtitle_x'],scene['subtitle_y'],scene['qr_url'],scene['qr_x'],scene['qr_y'],scene['media_fit'],scene['media_x'],scene['media_y'],scene['text_alignment'],scene['cta_text'],now(),now()))
     retained.append(cur.lastrowid)
   placeholders=','.join('?' for _ in retained)
   c.execute(f'DELETE FROM site_ad_scenes WHERE ad_id=? AND id NOT IN ({placeholders})',[ad_id,*retained])
@@ -5436,7 +5448,7 @@ def admin_dashboard(section='overview'):
   for ad in site_ads:
    ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
    if not ad['scenes']:
-    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade'}]
+    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','text_animation':'type','layout_style':'overlay','text_color':'#ffffff','title_color':'#ffffff','subtitle_color':'#ffffff','cta_color':'#17232d'}]
    ad['versions']=[dict(v) for v in c.execute('SELECT action,created_at,changed_by,before_json,after_json FROM site_ad_versions WHERE ad_id=? ORDER BY id DESC LIMIT 8',(ad['id'],)).fetchall()]
    for version in ad['versions']:
     try: version['before_data']=json.loads(version.get('before_json') or '{}')
@@ -5582,7 +5594,7 @@ def admin_ad_studio():
   for ad in site_ads:
    ad['scenes']=[dict(x) for x in c.execute('SELECT * FROM site_ad_scenes WHERE ad_id=? ORDER BY sort_order,id',(ad['id'],)).fetchall()]
    if not ad['scenes']:
-    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'fade-up','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}]
+    ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'type','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}]
  ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Ad Studio | Kenya Schools',metaDescription='Create and manage Kenya Schools advertising campaigns.',siteAds=site_ads,adDatetime=ad_datetime_input,isAdStudio=True,startingTier=request.args.get('tier') if request.args.get('tier') in ('screen1','screen2','screen3','screen4') else 'screen1',startingAd=request.args.get('ad_id',''))
  return render_template('admin-ad-studio.html',**ctx)
 
@@ -5828,6 +5840,33 @@ def admin_social_settings_save():
  audit('social_profiles_updated','settings',None,'Social profile links updated: '+(', '.join(k.replace('social_','') for k,v in cleaned.items() if v) or 'all links cleared'))
  return redirect('/admin/settings#social-media')
 
+@app.post('/admin/backup/full.zip')
+def backup_full_archive_download():
+ r=admin_guard()
+ if r:return r
+ db_copy=None
+ try:
+  stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+  dest=BACKUP/f'kenya-schools-full-{stamp}-{secrets.token_hex(3)}.zip'
+  db_copy=BACKUP/f'archive-db-{secrets.token_hex(5)}.sqlite'
+  with conn() as c:
+   target=sqlite3.connect(db_copy); c.backup(target); target.close()
+  manifest={'format':'kenya-schools-full-archive','version':1,'created_at':now(),'includes':['complete SQLite database','all files in the uploads directory','advertisement images and videos','school and institution media']}
+  with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as archive:
+   archive.write(db_copy,'database.sqlite')
+   archive.writestr('manifest.json',json.dumps(manifest,ensure_ascii=False,indent=2))
+   media_count=0
+   for media in UPLOAD.rglob('*'):
+    if media.is_file():
+     archive.write(media,Path('uploads')/media.relative_to(UPLOAD)); media_count+=1
+  db_copy.unlink(missing_ok=True)
+  audit('full_archive_backup_created','database',None,f'{dest.name}; includes complete database and {media_count} uploaded media files')
+  return send_file(dest,as_attachment=True,download_name=dest.name,mimetype='application/zip')
+ except Exception as e:
+  if db_copy: db_copy.unlink(missing_ok=True)
+  log_error(e,'/admin/backup/full.zip')
+  return error_page('Full backup failed','The complete database and media archive could not be created. The error has been recorded.',500)
+
 @app.post('/admin/backup/json')
 def backup_json_download():
  r=admin_guard()
@@ -5856,15 +5895,44 @@ def admin_restore():
  r=admin_guard()
  if r:return r
  uploaded_file=request.files.get('backup_file')
- if not uploaded_file or not uploaded_file.filename:return error_page('Choose a backup','Select a SQLite or JSON backup file first.')
+ if not uploaded_file or not uploaded_file.filename:return error_page('Choose a backup','Select a complete ZIP, SQLite or JSON backup file first.')
  tmp=DATA/f'restore-{secrets.token_hex(6)}.sqlite'
  rollback=None
  swapped=False
  finalized=False
  try:
-  raw=uploaded_file.read()
   media_files=[]
-  if uploaded_file.filename.lower().endswith('.json'):
+  zip_restore=uploaded_file.filename.lower().endswith('.zip')
+  staged_media_dir=DATA/f'restore-media-{secrets.token_hex(6)}'
+  zip_tmp=DATA/f'restore-archive-{secrets.token_hex(6)}.zip'
+  if zip_restore:
+   uploaded_file.save(zip_tmp)
+   staged_media_dir.mkdir(parents=True,exist_ok=True)
+   total_uncompressed=0
+   with zipfile.ZipFile(zip_tmp,'r') as archive:
+    names=archive.namelist()
+    if 'database.sqlite' not in names: raise ValueError('The ZIP archive does not contain database.sqlite.')
+    manifest=json.loads(archive.read('manifest.json').decode('utf-8')) if 'manifest.json' in names else {}
+    if manifest.get('format')!='kenya-schools-full-archive' or manifest.get('version')!=1: raise ValueError('Unrecognised full archive format.')
+    for info in archive.infolist():
+     if info.is_dir(): continue
+     name=Path(info.filename)
+     if name.is_absolute() or '..' in name.parts or '\\' in info.filename or ':' in info.filename: raise ValueError('The archive contains an unsafe file path.')
+     total_uncompressed += info.file_size
+     if total_uncompressed > 1500*1024*1024: raise ValueError('The expanded archive exceeds the 1.5 GB safety limit.')
+     if info.filename=='database.sqlite':
+      with archive.open(info) as source_file, open(tmp,'wb') as target_file: shutil.copyfileobj(source_file,target_file)
+     elif info.filename.startswith('uploads/'):
+      relative=Path(*name.parts[1:])
+      if not relative.parts or any(part in ('','.','..') for part in relative.parts): raise ValueError('The archive contains an invalid media path.')
+      destination=staged_media_dir/relative
+      destination.parent.mkdir(parents=True,exist_ok=True)
+      with archive.open(info) as source_file, open(destination,'wb') as target_file: shutil.copyfileobj(source_file,target_file)
+   for media in staged_media_dir.rglob('*'):
+    if media.is_file(): media_files.append((media.relative_to(staged_media_dir),media))
+  else:
+   raw=uploaded_file.read()
+  if not zip_restore and uploaded_file.filename.lower().endswith('.json'):
    from base64 import b64decode
    payload=json.loads(raw.decode('utf-8'))
    if payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:raise ValueError('Unrecognised backup format')
@@ -5874,7 +5942,7 @@ def admin_restore():
     if safe_name and len(safe_name)<180:
      content=b64decode(encoded,validate=True)
      if len(content)<=12*1024*1024:media_files.append((safe_name,content))
-  else:
+  elif not zip_restore:
    tmp.write_bytes(raw)
 
   # Validate the uploaded source before touching the live database.
@@ -5934,9 +6002,13 @@ def admin_restore():
    staged_ads.row_factory=sqlite3.Row
    staged_ads.execute('PRAGMA foreign_keys=ON')
    try:
-    with conn() as current:
-     preserved_ads=preserve_live_advertising(current,staged_ads)
-     current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    if zip_restore:
+     preserved_ads='restored from full ZIP archive'
+     with conn() as current: current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    else:
+     with conn() as current:
+      preserved_ads=preserve_live_advertising(current,staged_ads)
+      current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
     staged_ads.commit()
     if staged_ads.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
      raise ValueError('The restored database failed integrity validation after preserving current advertisements')
@@ -5955,9 +6027,19 @@ def admin_restore():
 
   # The database is now committed. Media is restored separately; a failed
   # optional media copy must never undo a sound database restore.
-  for name,content in media_files:
-   try:(UPLOAD/name).write_bytes(content)
+  for media_item in media_files:
+   try:
+    if zip_restore:
+     relative,source_path=media_item
+     destination=UPLOAD/relative
+     destination.parent.mkdir(parents=True,exist_ok=True)
+     shutil.copy2(source_path,destination)
+    else:
+     name,content=media_item
+     (UPLOAD/name).write_bytes(content)
    except OSError as media_error:log_error(media_error,'/admin/restore-media')
+  zip_tmp.unlink(missing_ok=True)
+  shutil.rmtree(staged_media_dir,ignore_errors=True)
   try:
    audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; current advertisements preserved ({preserved_ads}); pre-restore copy {rollback.name}')
   except Exception:
@@ -5965,6 +6047,10 @@ def admin_restore():
   return redirect('/admin?restored=1')
  except Exception as e:
   tmp.unlink(missing_ok=True)
+  try: zip_tmp.unlink(missing_ok=True)
+  except Exception: pass
+  try: shutil.rmtree(staged_media_dir,ignore_errors=True)
+  except Exception: pass
   # Never leave the service on a failed replacement. Restore the pre-restore
   # database file and keep the existing upload directory and admin session.
   if swapped and not finalized and rollback and rollback.exists():

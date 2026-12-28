@@ -2522,57 +2522,130 @@ textarea { resize: vertical; }
   .ks-ad-screen-empty strong{font-size:14px!important}
 }
 
-/* Release 42 — public Screen 01 is a true square, never an oval; blend Earth into the hero atmosphere. */
-.home-premium-ad-stage .home-ad-screen-screen1,
-.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
+
+/* RELEASE 43 — published ad geometry and restored secondary screens. */
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-stack,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media img,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media video,
-.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval,
-.home-premium-ad-stage .home-ad-screen-screen1 .ks-ad-screen-empty {
-  aspect-ratio:1/1!important;
-  border-radius:8px!important;
-  clip-path:none!important;
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-copy {
+  border-radius: 0 !important;
+  clip-path: none !important;
+  -webkit-clip-path: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
 }
-.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
 .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-stack,
-.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link,
-.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media {
-  width:100%!important;max-width:none!important;overflow:hidden!important;
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  border-radius: 10px !important;
 }
-.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval {
-  width:100%!important;min-height:0!important;max-width:none!important;
-  border:1px solid rgba(221,190,132,.65)!important;
-  background:linear-gradient(145deg,#101c2a,#172d40 56%,#263342)!important;
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media img,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media video {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  object-fit: cover !important;
 }
-.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval::before {
-  border-radius:4px!important;inset:9px!important;
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link {
+  position: absolute !important;
+  inset: 0 !important;
+  display: block !important;
 }
-.home-premium-ad-stage .home-ad-screen-screen1 .oval-orbit,
-.home-premium-ad-stage .home-ad-screen-screen1 .oval-eyebrow,
-.home-premium-ad-stage .home-ad-screen-screen1 .oval-travel-line,
-.home-premium-ad-stage .home-ad-screen-screen1 .oval-bottom-mark {display:none!important}
+.home-ad-screens-secondary {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  position: relative !important;
+  z-index: 1 !important;
+}
+.home-ad-screens-secondary > .home-ad-screen-screen3,
+.home-ad-screens-secondary > .home-ad-screen-screen4 {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+.home-ad-screens-secondary .home-ad-screen-rotator,
+.home-ad-screens-secondary .ad-tv-scene-stack,
+.home-ad-screens-secondary .ad-tv-scene-link {
+  width: 100% !important;
+  border-radius: 10px !important;
+  overflow: hidden !important;
+}
+.home-ad-screens-secondary .home-ad-screen-empty-basic {
+  display: block !important;
+  min-height: 110px !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+@media (max-width: 760px) {
+  .home-ad-screens-secondary { grid-template-columns: 1fr !important; }
+}
 
-/* Earth remains in the right hero column, but visually belongs to the blue-tinted campus backdrop. */
-.hero-search .hero-earth{position:relative!important;z-index:0!important}
-.hero-search .hero-earth .ks-earth-visual{position:relative;isolation:isolate}
-.hero-search .hero-earth .ks-earth-visual img{
-  opacity:.68!important;
-  mix-blend-mode:screen!important;
-  filter:saturate(.78) brightness(.88) contrast(1.04) drop-shadow(0 10px 28px rgba(3,18,34,.42))!important;
+
+/* RELEASE 43 — modern motion presets, mirrored in the live editor preview. */
+.ad-motion-type .ad-tv-scene-copy h3 {
+  overflow: hidden;
+  clip-path: inset(0 100% 0 0);
+  animation: ksAdTypeReveal 2.1s steps(30,end) .15s forwards !important;
 }
-.hero-search .hero-earth .ks-earth-atmosphere{
-  z-index:-1!important;
-  inset:8%!important;
-  background:radial-gradient(circle,rgba(91,169,210,.34),rgba(42,113,158,.18) 48%,rgba(20,59,91,.04) 70%,transparent 76%)!important;
-  filter:blur(18px)!important;
+.ad-motion-type .ad-tv-scene-copy p {
+  clip-path: inset(0 100% 0 0);
+  animation: ksAdTypeReveal 2.1s steps(48,end) 1.35s forwards !important;
 }
-.hero-search .hero-earth .ks-earth-caption{position:relative;z-index:1}
-@media(max-width:760px){
-  .home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
-  .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-stack,
-  .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link,
-  .home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval{aspect-ratio:1/1!important;border-radius:7px!important}
+.ad-motion-color-cycle .ad-tv-scene-copy {
+  width: min(88%, 900px);
+  padding: clamp(18px,3vw,38px);
+  border-radius: 8px;
+  animation: ksAdSurfaceCycle 10s ease-in-out infinite;
+}
+.ad-motion-color-cycle .ad-tv-scene-copy h3,
+.ad-motion-color-cycle .ad-tv-scene-copy p {
+  animation: ksAdTextCycle 10s ease-in-out infinite;
+}
+@keyframes ksAdTypeReveal { to { clip-path: inset(0 0 0 0); } }
+@keyframes ksAdSurfaceCycle {
+  0%,28% { background:rgba(3,5,8,.96); }
+  33%,60% { background:rgba(247,247,244,.97); }
+  65%,84% { background:rgba(194,25,43,.97); }
+  89%,100% { background:rgba(3,5,8,.96); }
+}
+@keyframes ksAdTextCycle {
+  0%,28% { color:#fff; }
+  33%,60% { color:#111; text-shadow:none; }
+  65%,84% { color:#fff; }
+  89%,100% { color:#fff; }
+}
+
+.ad-tv-scene-copy h3 { color:var(--ad-title-color,var(--ad-copy-color,#fff)); }
+.ad-tv-scene-copy p { color:var(--ad-subtitle-color,var(--ad-copy-color,#fff)); }
+.ad-tv-scene-copy .home-ad-cta { color:var(--ad-cta-color,#17232d); }
+
+/* Final override for the legacy oval shell around Screen 01 — the eye frame was on the rotator itself. */
+.home-premium-ad-stage .home-ad-screen-screen1,
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator::before,
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator::after {
+  border-radius: 10px !important;
+  clip-path: none !important;
+  -webkit-clip-path: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  height: auto !important;
+  overflow: hidden !important;
 }

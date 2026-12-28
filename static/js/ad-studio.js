@@ -119,13 +119,15 @@
     assign('[data-prop="cta"]', savedCta === 'Discover this school' ? '' : savedCta);
     assign('[data-prop="title_size"]', value(card, 'scene_title_size', 38));
     assign('[data-prop="subtitle_size"]', value(card, 'scene_subtitle_size', 18));
-    assign('[data-prop="color"]', value(card, 'scene_color', '#ffffff'));
+    assign('[data-prop="title_color"]', value(card, 'scene_title_color', value(card, 'scene_color', '#ffffff')));
+    assign('[data-prop="subtitle_color"]', value(card, 'scene_subtitle_color', value(card, 'scene_color', '#ffffff')));
+    assign('[data-prop="cta_color"]', value(card, 'scene_cta_color', '#17232d'));
     assign('[data-prop="font"]', value(card, 'scene_font', 'modern'));
     assign('[data-prop="fit"]', value(card, 'scene_media_fit', 'cover'));
     assign('[data-prop="alignment"]', value(card, 'scene_alignment', 'left'));
     assign('[data-prop="background"]', value(card, 'scene_background', '#10283f'));
     assign('[data-prop="layout"]', value(card, 'scene_layout', 'overlay'));
-    assign('[data-prop="animation"]', value(card, 'scene_animation', 'fade-up'));
+    assign('[data-prop="animation"]', value(card, 'scene_animation', 'type'));
     assign('[data-prop="transition"]', value(card, 'scene_transition', 'fade'));
     assign('[data-prop="delay"]', value(card, 'scene_text_delay', 0));
     assign('[data-prop="duration"]', value(card, 'scene_duration', 8));
@@ -178,13 +180,19 @@
     ctaEl.textContent = sceneCta; ctaEl.hidden = !sceneCta;
     if (emptyEl) emptyEl.hidden = true;
     stage.style.setProperty('--ad-copy-color', value(card, 'scene_color', '#ffffff'));
+    stage.style.setProperty('--ad-title-color', value(card, 'scene_title_color', value(card, 'scene_color', '#ffffff')));
+    stage.style.setProperty('--ad-subtitle-color', value(card, 'scene_subtitle_color', value(card, 'scene_color', '#ffffff')));
+    stage.style.setProperty('--ad-cta-color', value(card, 'scene_cta_color', '#17232d'));
+    titleEl.style.color = value(card, 'scene_title_color', value(card, 'scene_color', '#ffffff'));
+    subtitleEl.style.color = value(card, 'scene_subtitle_color', value(card, 'scene_color', '#ffffff'));
+    ctaEl.style.color = value(card, 'scene_cta_color', '#17232d');
     stage.style.setProperty('--ad-bg', bg);
     stage.style.setProperty('--ad-title-size', `${value(card, 'scene_title_size', 38)}px`);
     stage.style.setProperty('--ad-subtitle-size', `${value(card, 'scene_subtitle_size', 18)}px`);
     stage.style.setProperty('--ad-font', fontStack(value(card, 'scene_font', 'modern')));
-    stage.classList.remove('studio-layout-overlay','studio-layout-cinematic','studio-layout-clean','studio-layout-poster','studio-layout-minimal','studio-motion-fade-up','studio-motion-fade','studio-motion-zoom','studio-motion-type','studio-motion-none');
+    stage.classList.remove('studio-layout-overlay','studio-layout-cinematic','studio-layout-clean','studio-layout-poster','studio-layout-minimal','studio-motion-fade-up','studio-motion-fade','studio-motion-zoom','studio-motion-type','studio-motion-color-cycle','studio-motion-none');
     stage.classList.add(`studio-layout-${value(card, 'scene_layout', 'overlay')}`);
-    const motion = value(card, 'scene_animation', 'fade-up');
+    const motion = value(card, 'scene_animation', 'type');
     stage.classList.add(`studio-motion-${motion}`);
     titleEl.style.animationDelay = `${value(card, 'scene_text_delay', 0)}s`;
     subtitleEl.style.animationDelay = `${value(card, 'scene_text_delay', 0)}s`;
@@ -247,7 +255,7 @@
 
   function updateCurrentProperty(key, next) {
     const card = currentCard(); if (!card) return;
-    const map = { title: 'scene_title', subtitle: 'scene_subtitle', cta: 'scene_cta', title_size: 'scene_title_size', subtitle_size: 'scene_subtitle_size', color: 'scene_color', font: 'scene_font', fit: 'scene_media_fit', alignment: 'scene_alignment', background: 'scene_background', layout: 'scene_layout', animation: 'scene_animation', transition: 'scene_transition', delay: 'scene_text_delay', duration: 'scene_duration', qr_url: 'scene_qr_url' };
+    const map = { title: 'scene_title', subtitle: 'scene_subtitle', cta: 'scene_cta', title_size: 'scene_title_size', subtitle_size: 'scene_subtitle_size', color: 'scene_color', title_color: 'scene_title_color', subtitle_color: 'scene_subtitle_color', cta_color: 'scene_cta_color', font: 'scene_font', fit: 'scene_media_fit', alignment: 'scene_alignment', background: 'scene_background', layout: 'scene_layout', animation: 'scene_animation', transition: 'scene_transition', delay: 'scene_text_delay', duration: 'scene_duration', qr_url: 'scene_qr_url' };
     put(card, map[key], next);
     if (key === 'alignment') put(card, 'scene_position', next);
     if (key === 'title' || key === 'subtitle') renderTimeline();

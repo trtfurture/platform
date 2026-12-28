@@ -72,3 +72,21 @@ body:has(.ad-studio-page){margin:0;font-family:Inter,"DM Sans",system-ui,sans-se
   .ad-studio-stage.studio-square-screen{width:min(100%,480px)!important;aspect-ratio:1/1!important}
   .ad-studio-stage.studio-rectangle-screen{width:100%!important;aspect-ratio:16/7.5!important}
 }
+
+
+/* RELEASE 43 — editor preview mirrors the published typewriter and colour-cycle presets. */
+.ad-studio-stage.studio-motion-type .ad-stage-title {
+  clip-path: inset(0 100% 0 0);
+  animation: ksAdTypeReveal 2.1s steps(30,end) .15s forwards !important;
+}
+.ad-studio-stage.studio-motion-type .ad-stage-subtitle {
+  clip-path: inset(0 100% 0 0);
+  animation: ksAdTypeReveal 2.1s steps(48,end) 1.35s forwards !important;
+}
+.ad-studio-stage.studio-motion-color-cycle .ad-stage-background {
+  animation: ksAdSurfaceCycle 10s ease-in-out infinite;
+}
+.ad-studio-stage.studio-motion-color-cycle .ad-stage-title,
+.ad-studio-stage.studio-motion-color-cycle .ad-stage-subtitle {
+  animation: ksAdTextCycle 10s ease-in-out infinite;
+}

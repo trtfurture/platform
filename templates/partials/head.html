@@ -31,11 +31,11 @@
   <link rel="preconnect" href="https://upload.wikimedia.org">
   <link rel="preload" as="image" href="https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/University_of_Nairobi_Entrance.jpg/1280px-University_of_Nairobi_Entrance.jpg">
   {% if includeLeaflet %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">{% endif %}
-  <link rel="stylesheet" href="/css/site.css?v=ks-release-42-square-screen-earth-blend">
+  <link rel="stylesheet" href="/css/site.css?v=ks-release-43-square-ads-and-motion">
   {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-workspace.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   {% if request.path.startswith("/admin/inbox") %}<link rel="stylesheet" href="/css/admin-inbox.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   {% if isScreenRecorder %}<link rel="stylesheet" href="/css/screen-recorder.css?v=ks-2026-12-25-release-20-editor-fix">{% endif %}
-  {% if isAdStudio %}<link rel="stylesheet" href="/css/ad-studio.css?v=ks-2026-12-28-square-ad-studio">{% endif %}
+  {% if isAdStudio %}<link rel="stylesheet" href="/css/ad-studio.css?v=ks-2026-12-28-release-43-motion-colour">{% endif %}
   {% if request.path.startswith('/opportunities-abroad') or request.path.startswith('/global-opportunity/') or request.path.startswith('/admin/global-opportunities') or request.path.startswith('/my-opportunities') or request.path.startswith('/study-abroad-') %}<link rel="stylesheet" href="/css/global-opportunities.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
 </head>
