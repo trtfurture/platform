@@ -28,11 +28,6 @@ body:has(.ad-studio-page){margin:0;font-family:Inter,"DM Sans",system-ui,sans-se
 .studio-timeline-actions{display:flex;gap:6px;align-items:center}.studio-timeline-actions .studio-remove-scene{border:1px solid #dce3e8;background:#fff;color:#71808c}.ad-studio-stage.studio-motion-fade-up .ad-stage-title,.ad-studio-stage.studio-motion-fade-up .ad-stage-subtitle,.ad-studio-stage.studio-motion-fade-up .ad-stage-cta{animation:studioMotionUp .65s cubic-bezier(.2,.8,.2,1) both}.ad-studio-stage.studio-motion-fade .ad-stage-title,.ad-studio-stage.studio-motion-fade .ad-stage-subtitle,.ad-studio-stage.studio-motion-fade .ad-stage-cta{animation:studioMotionFade .65s ease both}.ad-studio-stage.studio-motion-zoom .ad-stage-title,.ad-studio-stage.studio-motion-zoom .ad-stage-subtitle,.ad-studio-stage.studio-motion-zoom .ad-stage-cta{animation:studioMotionZoom .65s ease both}.ad-studio-stage.studio-motion-type .ad-stage-title{animation:studioMotionFade .9s steps(12,end) both}.ad-studio-stage.studio-motion-none .ad-stage-title,.ad-studio-stage.studio-motion-none .ad-stage-subtitle,.ad-studio-stage.studio-motion-none .ad-stage-cta{animation:none!important}@keyframes studioMotionUp{from{opacity:0;transform:translateY(13px)}to{opacity:1;transform:translateY(0)}}@keyframes studioMotionFade{from{opacity:0}to{opacity:1}}@keyframes studioMotionZoom{from{opacity:0;scale:.94}to{opacity:1;scale:1}}
 
 
-/* Release 36 — the preview mirrors the premium oval public Screen 01. */
-.ad-studio-stage.studio-premium-oval{width:min(100%,calc((100dvh - 290px)*2.35));aspect-ratio:2.35/1;border-radius:50% / 50%;border:7px solid #d6bd8e;box-shadow:0 15px 36px #20364628,inset 0 0 0 2px #fff3;background:#10283f}
-.ad-studio-stage.studio-premium-oval .ad-stage-background,.ad-studio-stage.studio-premium-oval .ad-stage-media{border-radius:50% / 50%;overflow:hidden}
-.ad-studio-stage.studio-premium-oval .ad-stage-title{max-width:70%;left:max(14%,var(--ad-title-x,8%))}
-.ad-studio-stage.studio-premium-oval .ad-stage-subtitle{max-width:62%;left:max(14%,var(--ad-subtitle-x,8%))}
 .ad-stage-title[hidden],.ad-stage-subtitle[hidden],.ad-stage-cta[hidden]{display:none!important}
 .ad-stage-title.is-selected-layer,.ad-stage-subtitle.is-selected-layer,.ad-stage-cta.is-selected-layer,.ad-stage-media.is-selected-layer,.ad-stage-qr.is-selected-layer{outline:2px solid #e3bf79;outline-offset:3px}
 .canvas-toolbar-actions button[data-clear-selected]{border-color:#e8d3af;background:#fbf6ea;color:#76572c;font-weight:800}
@@ -42,9 +37,38 @@ body:has(.ad-studio-page){margin:0;font-family:Inter,"DM Sans",system-ui,sans-se
 .ad-studio-quick-nav a{padding:6px 8px;border:1px solid #e5eaee;border-radius:7px;color:#536572;text-decoration:none;font-size:.59rem;font-weight:800}
 .ad-studio-quick-nav a:hover{background:#f5f8f9;color:#20394c}
 @media(max-width:1180px){.ad-studio-topbar{height:auto;min-height:58px;flex:0 0 auto;flex-wrap:wrap;padding:9px 14px;gap:8px}.ad-studio-quick-nav{display:flex;order:3;flex:1 1 100%;width:100%;justify-content:flex-start}.ad-studio-top-actions{order:4;margin-left:0;flex:1 1 100%;justify-content:flex-start;flex-wrap:wrap}}
-@media(max-width:700px){.ad-studio-stage.studio-premium-oval{width:100%;aspect-ratio:2.05/1;border-width:5px;border-radius:50% / 50%}.canvas-toolbar-actions button[data-clear-selected]{padding:6px 7px;font-size:.56rem}.ad-studio-quick-nav{order:4;flex:1 1 100%;width:100%}.ad-studio-top-actions{order:3;flex:1 1 100%;width:100%}}
+@media(max-width:700px){.canvas-toolbar-actions button[data-clear-selected]{padding:6px 7px;font-size:.56rem}.ad-studio-quick-nav{order:4;flex:1 1 100%;width:100%}.ad-studio-top-actions{order:3;flex:1 1 100%;width:100%}}
 
-.ad-studio-stage.studio-premium-oval .ad-stage-media{inset:0!important;width:100%!important;height:100%!important;right:0!important;border-radius:50% / 50%!important}
-.ad-studio-stage.studio-premium-oval .ad-stage-background{right:0!important}
-.ad-studio-stage.studio-premium-oval .ad-stage-title{width:72%!important;max-width:72%!important}
-.ad-studio-stage.studio-premium-oval .ad-stage-subtitle{width:64%!important;max-width:64%!important}
+
+
+/* Release 42 — Ad Studio now mirrors the updated public ad screens. */
+.ad-studio-stage.studio-square-screen{
+  width:min(100%,calc(100dvh - 300px));
+  aspect-ratio:1/1;
+  max-height:100%;
+  border:1px solid #d6bd8e;
+  border-radius:10px;
+  box-shadow:0 15px 36px #20364628,inset 0 0 0 2px #fff3;
+}
+.ad-studio-stage.studio-rectangle-screen{
+  width:min(100%,calc((100dvh - 330px)*2.133333));
+  aspect-ratio:16/7.5;
+  max-height:100%;
+  border:1px solid #d6bd8e;
+  border-radius:10px;
+  box-shadow:0 15px 36px #20364628,inset 0 0 0 2px #fff3;
+}
+.ad-studio-stage.studio-square-screen .ad-stage-media,
+.ad-studio-stage.studio-rectangle-screen .ad-stage-media{inset:0!important;width:100%!important;height:100%!important;border-radius:0!important}
+.ad-studio-stage.studio-square-screen .ad-stage-background,
+.ad-studio-stage.studio-rectangle-screen .ad-stage-background{right:0!important}
+.ad-studio-stage.studio-square-screen .ad-stage-title,
+.ad-studio-stage.studio-square-screen .ad-stage-subtitle,
+.ad-studio-stage.studio-rectangle-screen .ad-stage-title,
+.ad-studio-stage.studio-rectangle-screen .ad-stage-subtitle{max-width:none!important}
+.ad-studio-page.is-fullscreen .ad-studio-stage.studio-square-screen{width:min(100%,calc(100dvh - 120px))}
+.ad-studio-page.is-fullscreen .ad-studio-stage.studio-rectangle-screen{width:min(100%,calc((100dvh - 120px)*2.133333))}
+@media(max-width:700px){
+  .ad-studio-stage.studio-square-screen{width:min(100%,480px)!important;aspect-ratio:1/1!important}
+  .ad-studio-stage.studio-rectangle-screen{width:100%!important;aspect-ratio:16/7.5!important}
+}

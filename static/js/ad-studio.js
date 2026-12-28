@@ -58,7 +58,8 @@
   function setTier(tier, preferredId = '') {
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
-    stage.classList.toggle('studio-premium-oval', tier === 'screen1');
+    stage.classList.toggle('studio-square-screen', tier === 'screen1');
+    stage.classList.toggle('studio-rectangle-screen', tier === 'screen2');
     choices.forEach((button) => { button.hidden = button.dataset.campaignTier !== tier; });
     const visible = choices.filter((button) => button.dataset.campaignTier === tier);
     const noCampaigns = $('[data-no-campaigns]');
@@ -78,7 +79,8 @@
     const tier = form.dataset.tier || activeTier;
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
-    stage.classList.toggle('studio-premium-oval', tier === 'screen1');
+    stage.classList.toggle('studio-square-screen', tier === 'screen1');
+    stage.classList.toggle('studio-rectangle-screen', tier === 'screen2');
     choices.forEach((button) => button.classList.toggle('is-active', button.dataset.campaignSelect === String(id)));
     const title = modelValue('title')?.value || (form.hasAttribute('data-new-model') ? `New ${tierNames[tier]} campaign` : 'Untitled campaign');
     $('[data-active-campaign-title]').textContent = title;
@@ -209,7 +211,7 @@
     } else { qrEl.style.backgroundImage = ''; qrEl.classList.remove('is-generated-qr','is-pending-qr'); qrEl.querySelector('span').hidden = false; }
     [imageEl, videoEl, titleEl, subtitleEl, qrEl].forEach((el) => el.classList.toggle('is-selected-layer', el.dataset.stageLayer === activeLayer && !el.hidden));
     ctaEl.classList.toggle('is-selected-layer', activeLayer === 'cta' && !ctaEl.hidden);
-    $('[data-active-scene-label]').textContent = `Scene ${String(activeSceneIndex + 1).padStart(2, '0')} · ${value(card, 'scene_duration', 8)} sec · ${activeTier === 'screen1' ? 'Premium oval preview' : 'Wide screen preview'}`;
+    $('[data-active-scene-label]').textContent = `Scene ${String(activeSceneIndex + 1).padStart(2, '0')} · ${value(card, 'scene_duration', 8)} sec · ${activeTier === 'screen1' ? 'Square screen preview' : (activeTier === 'screen2' ? 'Rectangle screen preview' : 'Wide screen preview')}`;
     $('[data-media-note]').textContent = chosenFile ? chosenFile.name : (imagePath || videoPath ? 'Current media retained. Upload a replacement to change it.' : 'No media selected for this scene.');
     bindInspector();
   }
