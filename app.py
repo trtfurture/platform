@@ -19,7 +19,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-28-release-44-circular-screen-one'
+APP_RELEASE='ks-2026-12-28-evolve-1'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1632,7 +1632,7 @@ def base_context():
  if not path.startswith('/admin') and path!='/':
   with conn() as c: rows=[dict(x) for x in c.execute("SELECT * FROM schools WHERE status='published' AND promotion_tier='vvip' AND promotion_expires_at>? AND (expires_at='' OR expires_at IS NULL OR expires_at>?) ORDER BY COALESCE(last_featured_at,'') ASC LIMIT 8",(t,t)).fetchall()]
   promos=feature_rotation(rows,3)
- with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address','screen_recorder_enabled','ad_stage_heading','social_facebook','social_instagram','social_tiktok','social_youtube','social_x','social_linkedin','social_threads')")}
+ with conn() as c: public_settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key IN ('business_name','contact_email','contact_phone','whatsapp','payment_instructions','mpesa_paybill','mpesa_till','mpesa_account','public_address','screen_recorder_enabled','ad_stage_heading','screen1_mode','social_facebook','social_instagram','social_tiktok','social_youtube','social_x','social_linkedin','social_threads')")}
  screen_recorder_value=str(public_settings.pop('screen_recorder_enabled','0') or '0').strip().lower()
  screen_recorder_enabled=screen_recorder_value in ('1','true','yes','on','enabled')
  if not public_settings.get('contact_email'):public_settings['contact_email']='tororinnovations@gmail.com'
@@ -5597,6 +5597,18 @@ def admin_ad_studio():
     ad['scenes']=[{'id':0,'title':ad.get('title',''),'subtitle':ad.get('subtitle',''),'image_path':ad.get('image_path',''),'video_path':ad.get('video_path',''),'target_url':'','duration_seconds':8,'sort_order':0,'transition':'fade','font_family':'modern','text_animation':'type','layout_style':'cinematic','text_position':'left','text_color':'#ffffff','title_size':38,'subtitle_size':18,'background_color':'#10283f','text_delay':0,'title_x':8,'title_y':38,'subtitle_x':8,'subtitle_y':57,'qr_url':'','qr_x':88,'qr_y':82,'media_fit':'cover','media_x':50,'media_y':50,'text_alignment':'left','cta_text':''}]
  ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Ad Studio | Kenya Schools',metaDescription='Create and manage Kenya Schools advertising campaigns.',siteAds=site_ads,adDatetime=ad_datetime_input,isAdStudio=True,startingTier=request.args.get('tier') if request.args.get('tier') in ('screen1','screen2','screen3','screen4') else 'screen1',startingAd=request.args.get('ad_id',''))
  return render_template('admin-ad-studio.html',**ctx)
+
+@app.post('/admin/ad-studio/screen-one-mode')
+def admin_ad_studio_screen_one_mode_save():
+ r=admin_guard()
+ if r:return r
+ mode=safe(request.form.get('screen1_mode'),24).strip().lower()
+ if mode not in ('default','campaigns'):
+  return error_page('Invalid Screen 01 mode','Choose either the default experience or published campaigns.')
+ with conn() as c:
+  c.execute("INSERT INTO site_settings(key,value) VALUES('screen1_mode',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(mode,))
+ audit('screen_one_mode_updated','settings',None,'Screen 01 set to '+mode)
+ return redirect('/admin/ad-studio?tier=screen1&mode_saved=1')
 
 @app.get('/ad-qr/<int:ad_id>/<int:scene_id>.png')
 def ad_scene_qr(ad_id,scene_id):

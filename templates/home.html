@@ -47,6 +47,7 @@
     </section>
   </section>
 
+  <div class="ks-home-dark-zone">
   {% if photo_featured|length or photo_more|length %}
   <section class="container section photo-first-section">
     <div class="section-heading"><div><h2>Take a look around.</h2><p>Browse institution profiles, campus photographs, locations and contact information from across Kenya.</p></div><a href="/schools" class="text-link">Browse all institutions</a></div>
@@ -115,12 +116,13 @@
 
   <section class="container home-ad-screens home-ad-screens-secondary ks-lower-ad-stage" aria-label="Additional education advertising screens">
     <article class="home-ad-screen home-ad-screen-screen3" data-ad-tier="basic" aria-label="Screen 03 advertising placement">
-      {% if sideAds['screen3'] %}{{ campaign_queue(sideAds['screen3'], 'SCREEN 03', 'Screen 03') }}{% else %}<div class="home-ad-screen-empty-basic ks-lower-ad-empty" aria-label="Screen 03 advertising space"><span>SCREEN 03</span></div>{% endif %}
+      {% if sideAds['screen3'] %}{{ campaign_queue(sideAds['screen3'], 'SCREEN 03', 'Screen 03') }}{% else %}{% include 'partials/ad-screen-three-default.html' %}{% endif %}
     </article>
     <article class="home-ad-screen home-ad-screen-screen4" data-ad-tier="basic" aria-label="Screen 04 advertising placement">
-      {% if sideAds['screen4'] %}{{ campaign_queue(sideAds['screen4'], 'SCREEN 04', 'Screen 04') }}{% else %}<div class="home-ad-screen-empty-basic ks-lower-ad-empty" aria-label="Screen 04 advertising space"><span>SCREEN 04</span></div>{% endif %}
+      {% if sideAds['screen4'] %}{{ campaign_queue(sideAds['screen4'], 'SCREEN 04', 'Screen 04') }}{% else %}{% include 'partials/ad-screen-four-default.html' %}{% endif %}
     </article>
   </section>
 
+  </div>
 </main>
 {% include 'partials/footer.html' %}

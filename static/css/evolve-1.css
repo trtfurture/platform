@@ -1,0 +1,21 @@
+/* EVOLVE 1 — deliberate dark chrome and opportunity zone. Scoped to public site surfaces. */
+.site-header{background:#080b10!important;border-bottom:1px solid rgba(226,198,139,.22)!important;color:#f5f2eb!important}
+.site-header .brand-copy strong,.site-header .brand-copy small,.site-header .main-nav>a,.site-header .nav-toggle,.site-header .nav-service-menu>summary{color:#f5f2eb!important}
+.site-header .main-nav>a:hover,.site-header .nav-service-menu>summary:hover{color:#e3c58e!important}
+.site-header .nav-service-menu-panel{background:#111820!important;border:1px solid rgba(226,198,139,.25)!important}
+.site-header .nav-service-menu-panel a{color:#f1eee7!important}.site-header .nav-service-menu-panel a:hover{background:#202b36!important}
+.ks-home-dark-zone{position:relative;isolation:isolate;padding:1px 0 30px;color:#f2f0eb;background:radial-gradient(ellipse at 50% 0%,rgba(30,57,77,.42),transparent 52%),#080b10}
+.ks-home-dark-zone>.section,.ks-home-dark-zone>.global-opportunity-banner,.ks-home-dark-zone>.featured-ribbon,.ks-home-dark-zone>.service-hub-strip,.ks-home-dark-zone>.home-ad-screens{color:#f2f0eb!important}
+.ks-home-dark-zone .section-heading h2,.ks-home-dark-zone .section-heading h3,.ks-home-dark-zone .section-heading p,.ks-home-dark-zone .section-heading .eyebrow,.ks-home-dark-zone .global-opportunity-banner h2,.ks-home-dark-zone .global-opportunity-banner p{color:#f2f0eb!important}
+.ks-home-dark-zone .section-heading p{color:#aeb9c4!important}.ks-home-dark-zone .text-link,.ks-home-dark-zone .county-browse-swahili a{color:#e5c98f!important}
+.ks-home-dark-zone .category-button,.ks-home-dark-zone .home-directory-row,.ks-home-dark-zone .county-browse-grid>a,.ks-home-dark-zone .service-hub-strip>a{background:linear-gradient(145deg,#141c25,#10161e)!important;color:#f2f0eb!important;border:1px solid rgba(222,199,155,.19)!important;box-shadow:0 12px 30px rgba(0,0,0,.18)!important}
+.ks-home-dark-zone .category-button strong,.ks-home-dark-zone .home-directory-row h3 a,.ks-home-dark-zone .county-browse-grid strong,.ks-home-dark-zone .service-hub-strip strong{color:#f6f2e9!important}
+.ks-home-dark-zone .category-button small,.ks-home-dark-zone .home-directory-row p,.ks-home-dark-zone .county-browse-grid span,.ks-home-dark-zone .service-hub-strip small{color:#aeb9c4!important}
+.ks-home-dark-zone .home-ad-screen{background:#111820!important;border:1px solid rgba(222,199,155,.18)!important;box-shadow:0 12px 32px rgba(0,0,0,.24)!important}
+.ks-home-dark-zone .global-opportunity-banner{background:linear-gradient(120deg,#111c28,#172b3c)!important;border:1px solid rgba(222,199,155,.2)!important}
+.site-footer{background:#070a0e!important;color:#e9e7e1!important;border-top:1px solid rgba(222,199,155,.2)!important}
+.site-footer h4,.site-footer .brand-copy strong,.site-footer .brand-copy small,.site-footer p,.site-footer a,.site-footer .footer-bottom,.site-footer .footer-bottom strong{color:#e9e7e1!important}
+.site-footer a:hover{color:#e5c98f!important}.site-footer .footer-bottom{border-color:rgba(222,199,155,.17)!important}.site-footer .footer-signature small{color:#aeb9c4!important}
+.ks-global-ad-flag{transform-origin:50% 50%;backface-visibility:hidden;animation:evolve-flag-sway 5.8s ease-in-out infinite;filter:drop-shadow(0 12px 20px rgba(0,0,0,.22))}.ks-flag-uk{animation-delay:-2.4s}
+@keyframes evolve-flag-sway{0%,100%{transform:perspective(700px) rotateY(-5deg) rotateZ(-.5deg)}50%{transform:perspective(700px) rotateY(6deg) rotateZ(.5deg)}}
+@media(prefers-reduced-motion:reduce){.ks-global-ad-flag{animation:none!important}}
