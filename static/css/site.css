@@ -2521,3 +2521,58 @@ textarea { resize: vertical; }
   .ks-ad-display-column{gap:6px!important}
   .ks-ad-screen-empty strong{font-size:14px!important}
 }
+
+/* Release 42 — public Screen 01 is a true square, never an oval; blend Earth into the hero atmosphere. */
+.home-premium-ad-stage .home-ad-screen-screen1,
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-stack,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media img,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media video,
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval,
+.home-premium-ad-stage .home-ad-screen-screen1 .ks-ad-screen-empty {
+  aspect-ratio:1/1!important;
+  border-radius:8px!important;
+  clip-path:none!important;
+}
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-stack,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link,
+.home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-media {
+  width:100%!important;max-width:none!important;overflow:hidden!important;
+}
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval {
+  width:100%!important;min-height:0!important;max-width:none!important;
+  border:1px solid rgba(221,190,132,.65)!important;
+  background:linear-gradient(145deg,#101c2a,#172d40 56%,#263342)!important;
+}
+.home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval::before {
+  border-radius:4px!important;inset:9px!important;
+}
+.home-premium-ad-stage .home-ad-screen-screen1 .oval-orbit,
+.home-premium-ad-stage .home-ad-screen-screen1 .oval-eyebrow,
+.home-premium-ad-stage .home-ad-screen-screen1 .oval-travel-line,
+.home-premium-ad-stage .home-ad-screen-screen1 .oval-bottom-mark {display:none!important}
+
+/* Earth remains in the right hero column, but visually belongs to the blue-tinted campus backdrop. */
+.hero-search .hero-earth{position:relative!important;z-index:0!important}
+.hero-search .hero-earth .ks-earth-visual{position:relative;isolation:isolate}
+.hero-search .hero-earth .ks-earth-visual img{
+  opacity:.68!important;
+  mix-blend-mode:screen!important;
+  filter:saturate(.78) brightness(.88) contrast(1.04) drop-shadow(0 10px 28px rgba(3,18,34,.42))!important;
+}
+.hero-search .hero-earth .ks-earth-atmosphere{
+  z-index:-1!important;
+  inset:8%!important;
+  background:radial-gradient(circle,rgba(91,169,210,.34),rgba(42,113,158,.18) 48%,rgba(20,59,91,.04) 70%,transparent 76%)!important;
+  filter:blur(18px)!important;
+}
+.hero-search .hero-earth .ks-earth-caption{position:relative;z-index:1}
+@media(max-width:760px){
+  .home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-rotator,
+  .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-stack,
+  .home-premium-ad-stage .home-ad-screen-screen1 .ad-tv-scene-link,
+  .home-premium-ad-stage .home-ad-screen-screen1 .home-ad-screen-empty-oval{aspect-ratio:1/1!important;border-radius:7px!important}
+}

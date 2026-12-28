@@ -1,0 +1,13 @@
+KENYA SCHOOLS — RELEASE 42 PATCH
+
+Fixes:
+- Public homepage Screen 01 is forced to a genuine 1:1 square across desktop and mobile.
+- Removes the oval/pill radius from the Screen 01 campaign frame, media, empty creative, and legacy oval creative.
+- Keeps the rotating Earth in the right-hand hero column, but softens and blends it into the blue campus hero atmosphere rather than making it look like a separate floating object.
+- Bumps the public stylesheet version so browsers fetch the updated CSS.
+
+Files to merge into the existing project:
+- static/css/site.css
+- templates/partials/head.html
+
+Deploy the two files, then hard-refresh the homepage (Ctrl+F5). No database or environment-variable changes are required.
