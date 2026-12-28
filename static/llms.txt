@@ -42,7 +42,9 @@ An interest profile is not a university, employer or visa application. No admiss
 - [Colleges and TVET](https://kenyanschools.co.ke/directory/college) — college and technical training directory.
 - [Universities](https://kenyanschools.co.ke/directory/university) — university directory.
 - [Advertise with Kenya Schools](https://kenyanschools.co.ke/advertise) — institution advertising information.
-- [School portals](https://kenyanschools.co.ke/school-portal) — institution website and portal services.
+- [Kenya Schools portal estimator](https://kenyanschools.co.ke/school-portal) — configure an institution website or portal request within the directory.
+- [Portals by Toror Technology](https://portal.kenyanschools.co.ke/) — separate commercial service site for websites, mobile apps, school portals and custom software development.
+- [School portal packages](https://portal.kenyanschools.co.ke/school-portals) — Basic, VIP and VVIP school portal information and demonstrations.
 
 ## Discovery and data
 - [XML sitemap](https://kenyanschools.co.ke/sitemap.xml) — published canonical pages and image references.
