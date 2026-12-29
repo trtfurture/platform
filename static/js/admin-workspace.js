@@ -1,7 +1,7 @@
 (() => {
   const root = document.querySelector('[data-admin-inbox],[data-admin-site]');
   if (root) {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v=ks-2026-12-26-release-26-discovery-institutions-navigation', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {});
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v=ks-brand-20261229', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {});
     const endpoint = root.dataset.notificationEndpoint || '/admin/notifications';
     const toast = root.querySelector('[data-admin-toast]');
     const countNodes = [...document.querySelectorAll('[data-notification-count]')];
@@ -18,7 +18,7 @@
         try {
           navigator.serviceWorker?.ready.then((registration) => registration.showNotification('New Kenya Schools message', {
             body: `${item.name || 'Visitor'}: ${item.snippet || 'Open inbox to reply'}`,
-            icon: '/images/schools-icon-192.png',
+            icon: '/images/schools-icon-192.png?v=ks-brand-20261229',
             data: { url: item.url || '/admin/inbox' }
           })).catch(() => {});
         } catch (_) {}
