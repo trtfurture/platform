@@ -1,11 +1,12 @@
-const CACHE_VERSION = 'kenya-schools-pwa-20261224-v8';
+const CACHE_VERSION = 'kenya-schools-pwa-release-48-original-brand-20261229';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
   '/', '/saved-schools', '/css/site.css?v=ks-2026-12-24-release-08', '/js/app.js?v=ks-2026-12-24-release-08', '/manifest.webmanifest?v=ks-2026-12-24-release-08', '/offline.html',
-  '/images/schools-icon-192.png', '/images/schools-icon-512.png',
-  '/images/schools-mark.svg', '/images/kenya-schools-profile.jpg', '/images/kenya-flag.svg'
+  '/images/schools-icon-192.png?v=ks-brand-original-20261229', '/images/schools-icon-512.png?v=ks-brand-original-20261229',
+  '/images/apple-touch-icon.png?v=ks-brand-original-20261229', '/images/favicon-48.png?v=ks-brand-original-20261229', '/images/favicon-32.png?v=ks-brand-original-20261229',
+  '/images/schools-mark.svg?v=ks-brand-original-20261229', '/images/kenya-schools-profile.jpg?v=ks-brand-original-20261229', '/images/kenya-flag.webp?v=ks-brand-original-20261229'
 ];
 const PRIVATE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/uploads/private'];
 const NEVER_CACHE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/api', '/payment', '/checkout', '/sponsored'];

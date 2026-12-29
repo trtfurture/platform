@@ -1,12 +1,12 @@
-const CACHE_VERSION = 'kenya-schools-pwa-release-47-brand-assets-20261229';
+const CACHE_VERSION = 'kenya-schools-pwa-release-48-original-brand-20261229';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
-  '/', '/find-school', '/saved-schools', '/css/site.css?v=ks-release-47-brand-assets', '/css/admin-workspace.css?v=ks-release-47-brand-assets', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-release-47-brand-assets', '/js/admin-workspace.js?v=ks-release-47-brand-assets', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-brand-20261229', '/offline.html', '/llms.txt',
-  '/images/schools-icon-192.png?v=ks-brand-20261229', '/images/schools-icon-512.png?v=ks-brand-20261229',
-  '/images/apple-touch-icon.png?v=ks-brand-20261229', '/images/favicon-48.png?v=ks-brand-20261229', '/images/favicon-32.png?v=ks-brand-20261229',
-  '/images/schools-mark.svg?v=ks-brand-20261229', '/images/kenya-schools-profile.jpg?v=ks-brand-20261229', '/images/kenya-flag.svg?v=ks-brand-20261229',
+  '/', '/find-school', '/saved-schools', '/css/site.css?v=ks-release-48-original-brand', '/css/admin-workspace.css?v=ks-release-48-original-brand', '/css/admin-inbox.css?v=ks-2026-12-24-release-16', '/js/app.js?v=ks-release-48-original-brand', '/js/admin-workspace.js?v=ks-release-48-original-brand', '/css/screen-recorder.css?v=ks-2026-12-25-release-19-video-editor', '/js/screen-recorder.js?v=ks-2026-12-25-release-19-video-editor', '/js/video-editor.js?v=ks-2026-12-25-release-19-video-editor', '/manifest.webmanifest?v=ks-brand-original-20261229', '/offline.html', '/llms.txt',
+  '/images/schools-icon-192.png?v=ks-brand-original-20261229', '/images/schools-icon-512.png?v=ks-brand-original-20261229',
+  '/images/apple-touch-icon.png?v=ks-brand-original-20261229', '/images/favicon-48.png?v=ks-brand-original-20261229', '/images/favicon-32.png?v=ks-brand-original-20261229',
+  '/images/schools-mark.svg?v=ks-brand-original-20261229', '/images/kenya-schools-profile.jpg?v=ks-brand-original-20261229', '/images/kenya-flag.webp?v=ks-brand-original-20261229',
   '/css/evolve-1.css?v=ks-release-45-blue-horizon', '/css/home-ad-layout.css?v=ks-release-45-screen-one-earth', '/css/ad-screen-one-admin.css?v=ks-release-45-screen-one-admin-preview', '/css/site-premium-dark.css?v=ks-release-46-blue-glass-dark-pages',
   '/images/ads/screen01-01.svg', '/images/ads/screen01-02.svg', '/images/ads/screen01-03.svg',
   '/images/ads/screen02-01.svg', '/images/ads/screen02-02.svg', '/images/ads/screen02-03.svg',
