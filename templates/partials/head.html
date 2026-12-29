@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#16476a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=ks-brand-original-20261229">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=ks-brand-20261229">
   <title>{{ metaTitle }}</title>
   <meta name="description" content="{{ metaDescription }}">
   <meta name="robots" content="{{ robots or 'index,follow' }}">
@@ -23,9 +23,9 @@
   <meta name="twitter:card" content="summary_large_image">
   {% if pageImage %}<meta name="twitter:image" content="{{ pageImage }}">
   <meta name="twitter:image:alt" content="{{ pageImageAlt or 'Kenya Schools education directory' }}">{% endif %}
-  <link rel="manifest" href="/manifest.webmanifest?v=ks-brand-original-20261229">
-  <link rel="icon" type="image/png" sizes="48x48" href="/images/favicon-48.png?v=ks-brand-original-20261229">
-  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png?v=ks-brand-original-20261229">
+  <link rel="manifest" href="/manifest.webmanifest?v=ks-brand-20261229">
+  <link rel="icon" type="image/png" sizes="48x48" href="/images/favicon-48.png?v=ks-brand-20261229">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png?v=ks-brand-20261229">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -41,11 +41,12 @@
   {% if request.path.startswith("/admin/inbox") %}<link rel="stylesheet" href="/css/admin-inbox.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   {% if isScreenRecorder %}<link rel="stylesheet" href="/css/screen-recorder.css?v=ks-2026-12-25-release-20-editor-fix">{% endif %}
   {% if isAdStudio %}
-  <link rel="stylesheet" href="/css/ad-studio.css?v=ks-2026-12-28-release-43-motion-colour">
-  <link rel="stylesheet" href="/css/ad-screen-one-admin.css?v=ks-release-45-screen-one-admin-preview">
+  <link rel="stylesheet" href="/css/ad-studio.css?v=ks-2026-12-29-admin-refit-1">
+  <link rel="stylesheet" href="/css/ad-screen-one-admin.css?v=ks-release-47-screen-one-circle-preview">
   {% endif %}
   {% if request.path.startswith('/opportunities-abroad') or request.path.startswith('/global-opportunity/') or request.path.startswith('/admin/global-opportunities') or request.path.startswith('/my-opportunities') or request.path.startswith('/study-abroad-') %}<link rel="stylesheet" href="/css/global-opportunities.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site-premium-dark.css') }}?v=ks-release-46-blue-glass-dark-pages">
+  {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-dark-overrides.css?v=ks-admin-dark-20261229-zero-white-4">{% endif %}
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
 </head>
 <body data-admin-page="{{ activeAdminPage|default('') }}" data-ks-home="{{ 'true' if request.path == '/' else 'false' }}">

@@ -45,21 +45,21 @@
   const campaignList = $('[data-campaign-list]');
 
   function updateSaveScopeLabels() {
-    const label = `Save ${tierNames[activeTier] || 'this screen'} only`;
+    const label = `Save ${tierNames[activeTier] || 'this screen'}`;
     $$('[data-studio-save]').forEach((button) => {
       button.textContent = label;
-      button.setAttribute('aria-label', `${label}. Other advertising screens will not be changed.`);
-      button.title = 'Saves only the selected campaign on this screen. Other screens are unchanged.';
+      button.setAttribute('aria-label', `${label}. Only this screen is changed; enabled campaigns are served on the public website.`);
+      button.title = 'Saves only the selected campaign on this screen. Enabled campaigns within their schedule appear on the matching public advertising screen.';
     });
     const note = $('[data-save-scope-note]');
-    if (note) note.textContent = `Only ${tierNames[activeTier] || 'this screen'} will be changed. Other screens stay as they are.`;
+    if (note) note.textContent = activeTier === 'screen1' ? 'Saving updates the public homepage Screen 01 playlist. Keep Campaign enabled and its schedule current for it to display.' : `Only ${tierNames[activeTier] || 'this screen'} will be changed. Its enabled campaigns appear on that public screen.`;
   }
 
   function setTier(tier, preferredId = '') {
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
     stage.classList.toggle('studio-square-screen', tier === 'screen1');
-    stage.classList.toggle('studio-rectangle-screen', tier === 'screen2');
+    stage.classList.toggle('studio-rectangle-screen', tier !== 'screen1');
     choices.forEach((button) => { button.hidden = button.dataset.campaignTier !== tier; });
     const visible = choices.filter((button) => button.dataset.campaignTier === tier);
     const noCampaigns = $('[data-no-campaigns]');
@@ -80,7 +80,7 @@
     activeTier = tier;
     $$('[data-tier-tab]').forEach((button) => button.classList.toggle('is-active', button.dataset.tierTab === tier));
     stage.classList.toggle('studio-square-screen', tier === 'screen1');
-    stage.classList.toggle('studio-rectangle-screen', tier === 'screen2');
+    stage.classList.toggle('studio-rectangle-screen', tier !== 'screen1');
     choices.forEach((button) => button.classList.toggle('is-active', button.dataset.campaignSelect === String(id)));
     const title = modelValue('title')?.value || (form.hasAttribute('data-new-model') ? `New ${tierNames[tier]} campaign` : 'Untitled campaign');
     $('[data-active-campaign-title]').textContent = title;
@@ -178,7 +178,6 @@
     titleEl.textContent = sceneTitle; titleEl.hidden = !sceneTitle;
     subtitleEl.textContent = sceneSubtitle; subtitleEl.hidden = !sceneSubtitle;
     ctaEl.textContent = sceneCta; ctaEl.hidden = !sceneCta;
-    if (emptyEl) emptyEl.hidden = true;
     stage.style.setProperty('--ad-copy-color', value(card, 'scene_color', '#ffffff'));
     stage.style.setProperty('--ad-title-color', value(card, 'scene_title_color', value(card, 'scene_color', '#ffffff')));
     stage.style.setProperty('--ad-subtitle-color', value(card, 'scene_subtitle_color', value(card, 'scene_color', '#ffffff')));
@@ -205,6 +204,7 @@
     ctaEl.style.background = bg.toLowerCase() === '#ffffff' ? '#d7ad62' : '#d7ad62';
     const qrUrl = value(card, 'scene_qr_url').trim();
     qrEl.hidden = !qrUrl;
+    if (emptyEl) emptyEl.hidden = activeTier !== 'screen1' || Boolean(imagePath || videoPath || sceneTitle || sceneSubtitle || sceneCta || qrUrl);
     if (qrUrl) {
       const adId = activeForm.dataset.modelId;
       const sceneId = field(card, 'scene_id')?.value || '0';

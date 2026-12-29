@@ -185,3 +185,360 @@ body[data-admin-page="recording-studio"] .ks-video-editor-output,
 body[data-admin-page="recording-studio"] .ks-video-editor-source {background:#102438 !important;color:#eaf2f8 !important;border-color:#29445d !important}
 body[data-admin-page="recording-studio"] .ks-recorder-page :is(h1,h2,h3,h4,p,strong,label,small,span) {color:inherit}
 body[data-admin-page="recording-studio"] .ks-recorder-page :is(input,select,textarea) {background:#0a1b2b !important;color:#f2f7fb !important;border-color:#35516a !important;color-scheme:dark}
+
+
+/* ================================================================
+   ADMIN DARK REFINEMENT — consistent low-glare surfaces everywhere
+   Public pages are not affected. Loaded only on /admin routes.
+   ================================================================ */
+body[data-admin-page]:not([data-admin-page=""]) {
+  --ks-admin-bg:#0b1723;
+  --ks-admin-surface:#122334;
+  --ks-admin-surface-2:#172b3d;
+  --ks-admin-surface-3:#0e1d2b;
+  --ks-admin-surface-4:#1c3347;
+  --ks-admin-border:#2a4053;
+  --ks-admin-text:#e5edf4;
+  --ks-admin-muted:#a4b3c0;
+  --ks-admin-gold:#d9b66e;
+  background:var(--ks-admin-bg) !important;
+  color:var(--ks-admin-text) !important;
+}
+
+/* Remove legacy white fills from every nested admin component, not only
+   the handful of panels that were previously named in the override. */
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) * {
+  background-color:transparent !important;
+  background-image:none !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) {
+  color:var(--ks-admin-text) !important;
+}
+
+/* Shared cards, empty states, record lists, summaries and pricing blocks. */
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  .admin-welcome,.admin-panel,.admin-inbox-card,.institution-suggestions-panel,
+  .admin-management,.admin-price-summary,.admin-price-summary>div,
+  .admin-price-summary>p,.restore-panel,.backup-actions,.admin-table-wrap,
+  .admin-stats>div,.admin-stat-card,.admin-card,.admin-subpanel,
+  .admin-section-card,.admin-form-panel,.admin-list-card,.admin-result-card,
+  .admin-search-panel,.admin-content-scroll,.admin-list-scroll,
+  .admin-traffic-strip,.admin-traffic-metrics>div,.admin-traffic-top-pages>div>span,
+  .error-log-list details,.directory-record,.directory-editor-form,
+  .directory-gallery-manager,.directory-gallery-item,.search-performance-panel,
+  .search-performance-toolbar,.search-performance-metrics article,.search-inspection-result,
+  .empty-inline,.empty-state,.empty-card,.admin-empty,.admin-empty-state,
+  .global-admin-heading,.global-admin-section,.global-admin-overview,
+  .global-admin-tabs,.global-admin-stats>div,.global-admin-overview-bottom>div,
+  .global-admin-traffic-columns>div,.global-admin-traffic-row,.global-admin-empty,
+  .global-compliance-status,.global-compliance-form,.global-admin-create-form,
+  .global-admin-record,.global-admin-record-body,.global-admin-offer-row,
+  .global-admin-section-heading,.global-admin-count,.global-admin-offer-list,
+  .global-admin-table-wrap,.global-admin-partner-fee-card,.global-admin-partner-fee-row,
+  .global-admin-review-form,.global-admin-person-grid,.global-admin-source-card,
+  .global-admin-applicant-card,.global-admin-list-item,.global-source-disclosure,
+  .global-source-disclosure>summary,.global-resource-card,.global-resource-grid>article
+) {
+  background:var(--ks-admin-surface) !important;
+  color:var(--ks-admin-text) !important;
+  border-color:var(--ks-admin-border) !important;
+  box-shadow:0 8px 24px rgba(0,0,0,.13) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  .admin-management>summary,.global-admin-section-heading,.global-admin-heading,
+  .admin-panel-heading,.admin-subheading,.admin-inbox-card-heading,.admin-row-actions,
+  .admin-form-row,.admin-section-heading,.global-admin-tabs,.global-admin-overview-bottom
+) {
+  background:var(--ks-admin-surface-2) !important;
+  color:var(--ks-admin-text) !important;
+  border-color:var(--ks-admin-border) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  h1,h2,h3,h4,h5,strong,b,summary,label,th,dt,.eyebrow,.global-kicker,
+  .global-admin-section-heading span,.admin-panel-heading .eyebrow
+) {color:var(--ks-admin-text) !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  p,small,em,.admin-muted,.admin-field-help,.admin-legend,.global-admin-hint,
+  .global-admin-section-heading p,.global-admin-record-body p,.studio-hint
+) {color:var(--ks-admin-muted) !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) a:not(.button):not(.mini-button) {
+  color:#9fcce7 !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) a:not(.button):not(.mini-button):hover {
+  color:#f0cf91 !important;
+}
+
+/* Inputs stay distinct from the cards without reverting to white. */
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  input:not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea
+) {
+  background:#0b1a28 !important;
+  background-image:none !important;
+  color:#e8f0f6 !important;
+  border:1px solid #344b60 !important;
+  color-scheme:dark;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(input,textarea)::placeholder {
+  color:#8297a8 !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  button,.button,.mini-button,.button-outline,.button-dark
+) {
+  background:#1a344a !important;
+  color:#e9f0f5 !important;
+  border:1px solid #3a566d !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  button,.button,.mini-button,.button-outline,.button-dark
+):hover {background:#24445c !important;color:#fff !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  .button-dark,.mini-primary,.button-primary,[type=submit].primary
+) {background:linear-gradient(135deg,#e1c17c,#bd914b) !important;color:#172331 !important;border-color:#e2c17d !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  .status-pill,.global-status,.global-admin-count,.admin-nav-count,.global-admin-count span
+) {background:#233d51 !important;color:#d9e8f2 !important;border-color:#3b566c !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(
+  table,thead,tbody,tr,td,th,.admin-table-wrap,.global-admin-table-wrap
+) {border-color:var(--ks-admin-border) !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(td,th) {
+  color:var(--ks-admin-text) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) tr:nth-child(even) {
+  background:rgba(255,255,255,.025) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) hr,
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) .divider {
+  border-color:var(--ks-admin-border) !important;
+}
+
+/* A few forms use fieldsets/summary as cards without a named panel class. */
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(fieldset,details) {
+  border-color:var(--ks-admin-border) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) :is(.empty-inline,.empty-state,.empty-card,.admin-empty,.admin-empty-state,.global-admin-empty) {
+  padding:14px 16px !important;
+  border:1px solid var(--ks-admin-border) !important;
+  border-radius:10px !important;
+  background:#102234 !important;
+  color:var(--ks-admin-muted) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) .admin-price-summary>div {
+  background:#152b3e !important;border:1px solid #30495d !important;border-radius:12px !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) .admin-price-summary>p {
+  background:#102234 !important;border:1px solid #30495d !important;border-radius:10px !important;padding:13px !important;
+}
+
+/* Ad Studio — low-glare control panels; keep only the actual advert creative
+   preview in its user-selected colours. */
+body[data-admin-page="ad-studio"] .ad-studio-page {
+  --studio-ink:#e5edf4;--studio-muted:#a4b3c0;--studio-line:#2a4053;
+  --studio-panel:#122334;--studio-dark:#0b1a28;--studio-gold:#d9b66e;
+  background:#0b1723 !important;color:#e5edf4 !important;
+}
+body[data-admin-page="ad-studio"] :is(
+  .ad-studio-topbar,.ad-studio-tierbar,.ad-studio-workspace,.ad-studio-left-panel,
+  .ad-studio-canvas-panel,.ad-studio-right-panel,.ad-studio-canvas-toolbar,
+  .ad-studio-canvas-help,.ad-studio-timeline,.studio-timeline-head,
+  .studio-inspector-head,.studio-property-scroll,.studio-property-group,
+  .studio-inspector-bottom,.ad-studio-campaign-list,.ad-studio-tools,
+  .studio-panel-title,.ad-studio-empty-list,.studio-property-group.is-current
+) {background:#122334 !important;color:#e5edf4 !important;border-color:#2a4053 !important;}
+body[data-admin-page="ad-studio"] :is(.ad-studio-canvas-panel,.ad-studio-left-panel,.ad-studio-right-panel) {
+  box-shadow:none !important;
+}
+body[data-admin-page="ad-studio"] :is(
+  .ad-studio-heading,.ad-studio-heading strong,.ad-studio-brand,.ad-studio-brand strong,
+  .ad-studio-top-link,.ad-studio-save-status,.studio-panel-title,.studio-inspector-head,
+  .studio-inspector-head strong,.studio-group-heading,.studio-property-group label,
+  .studio-timeline-head strong,.ad-campaign-choice-copy strong,.studio-scene-chip-copy strong
+) {color:#e5edf4 !important;}
+body[data-admin-page="ad-studio"] :is(
+  .ad-studio-heading small,.ad-studio-brand small,.ad-studio-tier-note,.studio-panel-title small,
+  .studio-timeline-head small,.studio-hint,.studio-current-media-note,.studio-group-heading~p,
+  .ad-studio-canvas-help,.ad-campaign-choice-copy small,.studio-scene-chip-copy small,
+  .studio-inspector-bottom,.studio-property-group output
+) {color:#a4b3c0 !important;}
+body[data-admin-page="ad-studio"] :is(
+  .ad-tier-tab,.ad-campaign-choice,.ad-studio-tools button,.studio-upload-button,
+  .studio-layer-choice,.studio-scene-chip,.studio-remove-scene,
+  .canvas-toolbar-actions button,.ad-studio-quick-nav a,.ad-studio-top-actions button,
+  .studio-timeline-actions button
+) {background:#1a344a !important;color:#e5edf4 !important;border:1px solid #355168 !important;}
+body[data-admin-page="ad-studio"] :is(.ad-tier-tab.is-active,.ad-campaign-choice.is-active,.studio-scene-chip.is-active,.ad-studio-tools button.is-active) {
+  background:#253f54 !important;color:#f0d59e !important;border-color:#c6a15f !important;
+}
+body[data-admin-page="ad-studio"] .ad-studio-page :is(input:not([type=checkbox]):not([type=range]):not([type=color]),select,textarea) {
+  background:#0b1a28 !important;color:#edf4f8 !important;border:1px solid #355168 !important;color-scheme:dark;
+}
+body[data-admin-page="ad-studio"] .ad-studio-page :is(input,textarea)::placeholder {color:#8297a8 !important;}
+body[data-admin-page="ad-studio"] .ad-studio-save,
+body[data-admin-page="ad-studio"] .studio-inspector-bottom button {
+  background:linear-gradient(135deg,#e1c17c,#bd914b) !important;color:#172331 !important;border:1px solid #e2c17d !important;
+}
+body[data-admin-page="ad-studio"] .studio-inspector-bottom {background:#0e1d2b !important;}
+body[data-admin-page="ad-studio"] .ad-studio-stage-wrap {background:transparent !important;}
+body[data-admin-page="ad-studio"] .ad-studio-publish-confirmation {
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 16px 0;padding:11px 14px;
+  border:1px solid #49644f;border-radius:10px;background:#142c29;color:#e0f0e6;
+}
+body[data-admin-page="ad-studio"] .ad-studio-publish-confirmation strong {color:#f0d7a0;}
+body[data-admin-page="ad-studio"] .ad-studio-publish-confirmation span {color:#b9d0c5;}
+body[data-admin-page="ad-studio"] .ad-studio-publish-confirmation a {color:#e4c27d;font-weight:850;}
+
+/* Do not let nested admin components bring back white inline fills. */
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) [style*="background:#fff"],
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) [style*="background: #fff"],
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) [style*="background:white"],
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) [style*="background: white"],
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) [style*="background:#f"],
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-content,.global-admin-content) [style*="background: #f"] {
+  background:var(--ks-admin-surface) !important;color:var(--ks-admin-text) !important;border-color:var(--ks-admin-border) !important;
+}
+
+
+/* ================================================================
+   ADMIN ZERO-WHITE SAFETY NET — final layer for every admin route.
+   Legacy templates and imported workspaces sometimes apply inline
+   white backgrounds to nested boxes. Reset those across the full
+   admin document, then rebuild intentional dark surfaces below.
+   ================================================================ */
+body[data-admin-page]:not([data-admin-page=""]) {
+  background:#0b1723 !important;
+  color:#e7edf3 !important;
+  color-scheme:dark;
+}
+body[data-admin-page]:not([data-admin-page=""]) *:not(:where(.ad-studio-stage,.ad-studio-stage *)),
+body[data-admin-page]:not([data-admin-page=""]) *:not(:where(.ad-studio-stage,.ad-studio-stage *))::before,
+body[data-admin-page]:not([data-admin-page=""]) *:not(:where(.ad-studio-stage,.ad-studio-stage *))::after {
+  background-color:transparent !important;
+  background-image:none !important;
+  color:inherit !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(
+  .admin-shell,.admin-topbar,.admin-sidebar,.admin-content,.admin-welcome,
+  .admin-panel,.admin-stats>div,.admin-traffic-strip,.admin-inbox-card,
+  .admin-price-summary,.admin-price-summary>div,.admin-price-summary>p,
+  .admin-table-wrap,.admin-management,.admin-settings-panel,.admin-search-panel,
+  .admin-form-panel,.admin-list-card,.admin-result-card,.admin-section-card,
+  .admin-subpanel,.empty-inline,.empty-state,.empty-card,.empty-state-card,
+  .admin-empty,.admin-empty-state,.table-wrap,.notice,.notice-success,
+  .admin-institution-discovery .page-hero,
+  .admin-institution-discovery .admin-panel
+) {
+  background:#122334 !important;
+  color:#e7edf3 !important;
+  border-color:#2a4053 !important;
+  box-shadow:0 8px 24px rgba(0,0,0,.13) !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(
+  .global-admin-content,.global-admin-overview,.global-admin-section,
+  .global-admin-heading,.global-admin-section-heading,.global-admin-tabs,
+  .global-admin-stats,.global-admin-stats>div,.global-admin-overview-bottom,
+  .global-admin-overview-bottom>div,.global-admin-traffic-columns>div,
+  .global-admin-traffic-row,.global-admin-empty,.global-compliance-status,
+  .global-compliance-form,.global-partner-pricing-form,.global-admin-create-form,
+  .global-admin-form-grid,.global-admin-record,.global-admin-record-body,
+  .global-admin-offer-row,.global-admin-offer-list,.global-admin-table-wrap,
+  .global-admin-partner-fee-card,.global-admin-partner-fee-row,
+  .global-admin-review-form,.global-admin-person-grid,.global-admin-source-card,
+  .global-admin-applicant-card,.global-admin-list-item,.global-source-disclosure,
+  .global-source-disclosure>summary,.global-resource-card,.global-resource-grid>article,
+  .global-plan-card,.global-pricing-card,.global-plan-row,.global-price-card,
+  .global-tier-card,.global-tier-row,.global-fee-card,.global-price-summary,
+  .global-empty-state,.global-empty-card
+) {
+  background:#122334 !important;
+  color:#e7edf3 !important;
+  border-color:#2a4053 !important;
+  box-shadow:0 8px 24px rgba(0,0,0,.13) !important;
+}
+/* Global Opportunities uses several historical class names for pricing,
+   empty panels and offer rows; keep every one on the same dark surface. */
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="price"],
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="tier"],
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="fee"],
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="empty"],
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="offer-row"],
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="pricing"],
+body[data-admin-page="global-opportunities"] .global-admin-content [class*="plan-card"] {
+  background:#14283a !important;
+  color:#e7edf3 !important;
+  border-color:#2a4053 !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(input:not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea) {
+  background:#091a29 !important;color:#f0f5f8 !important;border-color:#344b60 !important;color-scheme:dark;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(input,textarea)::placeholder {color:#8195a6 !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(button,.button,.mini-button,[type=submit]) {
+  background:#1b354a !important;color:#edf3f7 !important;border-color:#39556b !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(button,.button,.mini-button,[type=submit]):hover {background:#27465d !important;color:#fff !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.button-dark,.mini-primary,.button-primary,[type=submit].primary) {
+  background:linear-gradient(135deg,#dec17f,#b88b48) !important;color:#172432 !important;border-color:#dec17f !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(h1,h2,h3,h4,h5,strong,b,summary,label,th,dt) {color:#edf3f7 !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(p,small,em,.admin-muted,.admin-field-help,.admin-legend,.global-admin-hint) {color:#a5b5c2 !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(table,thead,tbody,tr,td,th) {border-color:#2b4256 !important;}
+body[data-admin-page]:not([data-admin-page=""]) tr:nth-child(even) {background:rgba(255,255,255,.025) !important;}
+
+/* Screen recorder/video editor: remove the legacy paper-white console,
+   step cards, import surfaces, download panels and output notices. */
+body[data-admin-page="recording-studio"] .ks-recorder-page {
+  min-height:100vh;background:#0b1723 !important;color:#e7edf3 !important;
+}
+body[data-admin-page="recording-studio"] .ks-recorder-page :is(
+  .ks-recorder-topbar,.ks-recorder-hero,.ks-recorder-console,.ks-recorder-guide,
+  .ks-recorder-step,.ks-recorder-step>span,.ks-recorder-options,
+  .ks-recorder-audio,.ks-recorder-status,.ks-recorder-download,
+  .ks-recorder-save-location,.ks-recorder-privacy,.ks-recorder-network,
+  .ks-recorder-network-card,.ks-video-editor,.ks-video-editor-import,
+  .ks-video-editor-status,.ks-video-editor-source,.ks-video-editor-controls,
+  .ks-video-editor-control-block,.ks-video-editor-output,.ks-video-editor-progress,
+  .ks-video-editor-output-copy p,.ks-video-editor-time-field input,
+  .ks-video-editor-select-field select,.ks-video-editor-name-field input,
+  .ks-video-editor-status-preset,.ks-video-editor-preview-actions button,
+  .ks-recorder-footer
+) {background:#122334 !important;color:#e7edf3 !important;border-color:#2a4053 !important;box-shadow:none !important;}
+body[data-admin-page="recording-studio"] .ks-recorder-page :is(
+  h1,h2,h3,h4,strong,b,label,.ks-recorder-step strong,.ks-recorder-guide li b,
+  .ks-video-editor-section-title,.ks-video-editor-label
+) {color:#edf3f7 !important;}
+body[data-admin-page="recording-studio"] .ks-recorder-page :is(
+  p,small,span,.ks-recorder-footnote,.ks-recorder-quality small,
+  .ks-recorder-audio small,.ks-recorder-guide li span,.ks-video-editor-notes
+) {color:#a5b5c2 !important;}
+body[data-admin-page="recording-studio"] .ks-recorder-page :is(input,select,textarea) {
+  background:#091a29 !important;color:#f0f5f8 !important;border-color:#344b60 !important;color-scheme:dark;
+}
+body[data-admin-page="recording-studio"] .ks-recorder-page :is(.ks-recorder-start,.ks-video-editor-export,.ks-video-editor-save) {
+  background:linear-gradient(135deg,#d8b875,#b58b4e) !important;color:#152331 !important;border-color:#d8b875 !important;
+}
+body[data-admin-page="recording-studio"] .ks-recorder-page :is(.ks-recorder-stop,.ks-video-editor-secondary,.ks-video-editor-quiet,.ks-recorder-edit-button) {
+  background:#1b354a !important;color:#e7edf3 !important;border-color:#39556b !important;
+}
+body[data-admin-page="recording-studio"] .ks-recorder-mark-screen {background:linear-gradient(145deg,#1b3b55,#0d1d2c) !important;}
+
+/* Login is also part of the admin experience, even though it has no active
+   navigation key before authentication. */
+body[data-ks-home="false"] .admin-login-wrap {background:#0b1723 !important;color:#e7edf3 !important;}
+body[data-ks-home="false"] .admin-login-card {
+  background:#122334 !important;color:#e7edf3 !important;border-color:#2a4053 !important;
+  box-shadow:0 20px 55px rgba(0,0,0,.28) !important;
+}
+body[data-ks-home="false"] .admin-login-card :is(h1,strong,label) {color:#edf3f7 !important;}
+body[data-ks-home="false"] .admin-login-card :is(p,.eyebrow,.back-link) {color:#a5b5c2 !important;}
+body[data-ks-home="false"] .admin-login-card :is(input,select,textarea) {background:#091a29 !important;color:#f0f5f8 !important;border-color:#344b60 !important;color-scheme:dark;}
+
+/* Keep navigation, status labels and metadata readable after the global reset. */
+body[data-admin-page]:not([data-admin-page=""]) a:not(.button):not(.mini-button) {color:#a9cce3 !important;}
+body[data-admin-page]:not([data-admin-page=""]) a:not(.button):not(.mini-button):hover {color:#f0d092 !important;}
+body[data-admin-page]:not([data-admin-page=""]) :is(.status-pill,.global-status,.global-admin-count,.admin-nav-count,.global-admin-count span,.admin-online-pill) {
+  background:#213b50 !important;color:#dceaf3 !important;border:1px solid #38536a !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-nav-link,.admin-nav-sub,.admin-quick-nav a,.global-admin-tabs a) {
+  background:transparent !important;color:#c4d2dc !important;
+}
+body[data-admin-page]:not([data-admin-page=""]) :is(.admin-nav-link.is-active,.admin-nav-sub.is-active,.admin-quick-nav a.is-active,.global-admin-tabs a.active) {
+  background:#1a354a !important;color:#f0d49a !important;border-color:#3d5b72 !important;
+}
