@@ -5,10 +5,10 @@
     {% include 'partials/admin-nav.html' %}
     <div class="admin-content admin-inbox-content">
       <section id="inbox" class="ks-inbox-shell">
-      <div class="ks-inbox-heading"><div><small>COMMUNICATIONS</small><h1>{{ 'Notifications' if inboxNotificationsView|default(false) else 'Inbox' }}</h1><p>{{ 'Unread website messages that need attention.' if inboxNotificationsView|default(false) else 'Keep every school enquiry and customer conversation in one place.' }}</p></div><div class="ks-inbox-summary"><strong>{{ inboxThreads|length }}</strong><span>conversations</span><b>{{ inboxUnreadCount }}</b><span>unread</span></div></div>
+      <div class="ks-inbox-heading"><div><small>COMMUNICATIONS</small><h1>Inbox</h1><p>Keep every school enquiry and customer conversation in one place.</p></div><div class="ks-inbox-summary"><strong>{{ inboxThreads|length }}</strong><span>conversations</span><b>{{ inboxUnreadCount }}</b><span>unread</span></div></div>
       <div class="ks-chat-layout">
         <aside class="ks-chat-list"><div class="ks-chat-list-head"><strong>Messages</strong><span>{{ inboxThreads|length }}</span></div><label class="ks-chat-search"><span>⌕</span><input type="search" placeholder="Search conversations" data-chat-search></label>
-          <div class="ks-chat-filters"><a href="/admin/inbox" class="{{ 'active' if not request.args.get('type') and not inboxNotificationsView|default(false) else '' }}">All</a><a href="/admin/inbox?view=notifications" class="{{ 'active' if inboxNotificationsView|default(false) else '' }}">Unread</a><a href="/admin/inbox?type=enquiry">Schools</a><a href="/admin/inbox?type=portal">Portals</a><a href="/admin/inbox?type=contact">Website</a></div>
+          <div class="ks-chat-filters"><a href="/admin/inbox" class="{{ 'active' if not request.args.get('type') else '' }}">All</a><a href="/admin/inbox?type=enquiry">Schools</a><a href="/admin/inbox?type=portal">Portals</a><a href="/admin/inbox?type=contact">Website</a></div>
           <div class="ks-chat-list-scroll">{% for item in inboxThreads %}<a class="ks-chat-preview {{ 'selected' if selectedThread and selectedThread.message_type==item.message_type and selectedThread.id==item.id else '' }}" href="{{ item.url }}" data-chat-item data-search="{{ (item.sender ~ ' ' ~ item.subject ~ ' ' ~ item.last_message)|lower }}"><span class="ks-chat-avatar">{{ (item.sender or '?')[:1]|upper }}</span><span class="ks-chat-preview-copy"><strong>{{ item.sender or 'Visitor' }}</strong><small>{{ item.subject or item.kind_label }}</small><span>{{ item.last_message|truncate(74,true) }}</span></span><span class="ks-chat-preview-meta"><small>{{ formatDate(item.latest_at) }}</small>{% if item.unread %}<i></i>{% endif %}</span></a>{% else %}<div class="ks-empty-chat">No messages yet.</div>{% endfor %}</div>
         </aside>
         <section class="ks-chat-main">{% if selectedThread %}
@@ -23,5 +23,5 @@
   </div>
   <div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/admin-workspace.js?v=ks-release-55-admin-growth-workspace"></script>
+<script src="/js/admin-workspace.js?v=ks-release-47-brand-assets"></script>
 </body></html>

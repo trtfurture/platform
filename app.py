@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-data-vault-first-party-57'
+APP_RELEASE='ks-2026-12-30-kenyanschools-52-data-seo'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -280,20 +280,14 @@ def _writable_directory(path):
   return False
 
 configured_data=os.environ.get('DATA_DIR','').strip()
+# Prefer the Render persistent disk, but do not prevent a code deployment from
+# starting when an existing Render service has not attached that disk yet.
+# The admin can restore the site's SQLite backup after the code is live.
 _candidates=[]
 if configured_data:
- _configured=Path(configured_data).expanduser().resolve()
- # A previous deployment may have left DATA_DIR=/var/data in Render's
- # environment. On the Free plan this is not a mounted disk, so ignore it.
- if _configured == Path('/var/data') and not _configured.is_mount():
-  print('SCHOOLS storage: /var/data is not mounted; using the local application data folder and downloadable backups.')
- else:
-  _candidates.append(_configured)
+ _candidates.append(Path(configured_data).expanduser())
 if PROD:
- # Use /var/data only when Render has actually mounted a persistent disk.
- if Path('/var/data').is_mount():
-  _candidates.append(Path('/var/data'))
- _candidates.extend([BASE/'storage', Path('/tmp/schools-data')])
+ _candidates.extend([Path('/var/data'), BASE/'storage', Path('/tmp/schools-data')])
 else:
  _candidates.append(BASE/'storage')
 DATA=None
@@ -301,16 +295,14 @@ for _candidate in _candidates:
  _candidate=_candidate.resolve()
  if _writable_directory(_candidate):
   DATA=_candidate
-  if _candidate == Path('/var/data'):
-   print('SCHOOLS storage: using the mounted Render data disk at /var/data.')
-  else:
-   print(f'SCHOOLS storage: using the writable local data folder at {_candidate}. Download SQLite, JSON and ZIP backups to keep copies outside Render.')
+  if PROD and _candidate == Path('/var/data'):
+   print('SCHOOLS storage: using Render persistent disk at /var/data.')
+  elif PROD:
+   print(f'WARNING: SCHOOLS persistent disk is not mounted; using temporary writable storage at {_candidate}. Restore the SQLite backup after attaching persistent storage.')
   break
 if DATA is None:
- raise RuntimeError('SCHOOLS cannot find a writable data directory. Check DATA_DIR and the application filesystem permissions.')
+ raise RuntimeError('SCHOOLS cannot find a writable data directory. Check DATA_DIR and Render disk permissions.')
 UPLOAD=DATA/'uploads'; BACKUP=DATA/'backups'
-for folder in (UPLOAD,BACKUP):
- folder.mkdir(parents=True,exist_ok=True)
 for folder in (UPLOAD,BACKUP):
  folder.mkdir(parents=True,exist_ok=True)
 PORT=int(os.environ.get('PORT','10000'))
@@ -336,7 +328,7 @@ def load_persistent_session_key(path):
  except FileExistsError:
   key=key_path.read_bytes()
   if len(key)<32:
-   raise RuntimeError('The stored session key is invalid. Restore a valid session key in the active data folder.')
+   raise RuntimeError('The stored session key is invalid. Keep the Render persistent disk attached and restore the key file.')
   return key
 
 app=Flask(__name__,static_folder='static',static_url_path='')
@@ -356,7 +348,6 @@ Path(app.config['SESSION_FILE_DIR']).mkdir(parents=True,exist_ok=True)
 Session(app)
 limiter=Limiter(get_remote_address,app=app,default_limits=[])
 DB=DATA/'schools.sqlite'
-print(f'SCHOOLS database path: {DB}')
 # Serialize database connections with a restore swap. Render is configured with
 # one Gunicorn worker; the re-entrant lock also protects the eight request threads.
 DB_LOCK=threading.RLock()
@@ -1284,6 +1275,14 @@ def migrate_schema(c):
    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
    FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE SET NULL
  );
+ CREATE TABLE IF NOT EXISTS google_indexing_queue (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   url TEXT NOT NULL, notification_type TEXT NOT NULL CHECK(notification_type IN ('URL_UPDATED','URL_DELETED')),
+   status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','retry','notified','failed','superseded')),
+   attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT DEFAULT '',
+   last_error TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_at TEXT DEFAULT ''
+ );
+ CREATE INDEX IF NOT EXISTS idx_google_indexing_queue_due ON google_indexing_queue(status,next_attempt_at,id);
  CREATE INDEX IF NOT EXISTS idx_workforce_accounts_role ON workforce_accounts(role,account_status,created_at);
  CREATE INDEX IF NOT EXISTS idx_workforce_profiles_public ON workforce_profiles(review_status,public_visible,county);
  CREATE INDEX IF NOT EXISTS idx_tutor_services_public ON tutor_services(status,subject,county,delivery_mode);
@@ -1313,7 +1312,6 @@ def migrate_schema(c):
   ('workforce_payout_minimum_kes','500'),
  ]:
   c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(_key,_value))
- c.execute('DROP TABLE IF EXISTS google_indexing_queue')
 
 
 with conn() as c:
@@ -1969,8 +1967,6 @@ def page(template,**kwargs):
   ]}
  elif template=='contact':
   ctx.update(metaTitle='Contact Kenya Schools',metaDescription='Contact the Kenya Schools team about institution listings, education information, school portals and campus accommodation.')
- elif template=='services':
-  ctx.update(metaTitle='Education & School Services in Kenya | Kenya Schools',metaDescription='Explore Kenya Schools services: school discovery and comparison, institution advertising, school websites and portals, study abroad guidance, jobs, tutors, specialist hiring, campus living, school travel and uniforms.',canonical=current_site()+'/services',pageImage=current_site()+'/images/kenya-schools-profile.jpg?v=ks-brand-20261229',pageImageAlt='Kenya Schools connected education and school services')
  elif template=='advertise':
   ctx.update(metaTitle='List Your Institution | Kenya Schools',metaDescription='Create a school listing, showcase your campus, publish admissions information and reach parents and learners searching for institutions in Kenya.')
  elif template=='portal':
@@ -2033,642 +2029,68 @@ def admin_guard():
  if r:return r
  if not csrf_ok():return error_page('Session check failed','Please reload the admin page and try again.',403)
  return None
+def google_indexing_access_token():
+ raw=os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_JSON','').strip()
+ file_path=os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_FILE','').strip()
+ if not raw and file_path:raw=Path(file_path).read_text(encoding='utf-8')
+ if not raw:
+  raw=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON','').strip()
+  file_path=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE','').strip()
+  if not raw and file_path:raw=Path(file_path).read_text(encoding='utf-8')
+ if not raw:raise RuntimeError('Google Indexing API credentials are not configured.')
+ info=json.loads(raw)
+ from google.oauth2 import service_account
+ from google.auth.transport.requests import Request as GoogleAuthRequest
+ credentials=service_account.Credentials.from_service_account_info(info,scopes=['https://www.googleapis.com/auth/indexing'])
+ credentials.refresh(GoogleAuthRequest())
+ return credentials.token
+
+def google_indexing_enqueue(url, notification_type):
+ if notification_type not in ('URL_UPDATED','URL_DELETED'):return False
+ parsed=urlparse(url or '')
+ if parsed.scheme!='https' or parsed.netloc.lower()!=urlparse(SITE).netloc.lower():return False
+ stamp=now()
+ with conn() as c:
+  c.execute("UPDATE google_indexing_queue SET status='superseded',updated_at=? WHERE url=? AND status IN ('queued','retry')",(stamp,url))
+  c.execute("INSERT INTO google_indexing_queue(url,notification_type,status,attempts,next_attempt_at,last_error,created_at,updated_at) VALUES(?,?,'queued',0,?,'',?,?)",(url,notification_type,stamp,stamp,stamp))
+ return True
+
+def google_indexing_process_queue(limit=5):
+ with conn() as c:
+  rows=[dict(r) for r in c.execute("SELECT * FROM google_indexing_queue WHERE status IN ('queued','retry') AND (COALESCE(next_attempt_at,'')='' OR next_attempt_at<=?) ORDER BY id LIMIT ?",(now(),max(1,min(int(limit),20)))).fetchall()]
+ if not rows:return 0
+ try:token=google_indexing_access_token()
+ except Exception:return 0
+ sent=0
+ for item in rows:
+  try:
+   payload=json.dumps({'url':item['url'],'type':item['notification_type']}).encode('utf-8')
+   req=urllib.request.Request('https://indexing.googleapis.com/v3/urlNotifications:publish',data=payload,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'},method='POST')
+   with urllib.request.urlopen(req,timeout=8) as response:response.read(200000)
+   with conn() as c:c.execute("UPDATE google_indexing_queue SET status='notified',attempts=attempts+1,last_error='',sent_at=?,updated_at=? WHERE id=?",(now(),now(),item['id']))
+   sent+=1
+  except Exception as exc:
+   attempts=int(item.get('attempts') or 0)+1; code=getattr(exc,'code',0) or 0
+   delay=min(24*60*60,300*(2**min(attempts,8)))
+   status='failed' if attempts>=6 or (400<=code<500 and code not in (401,403,408,429)) else 'retry'
+   with conn() as c:c.execute('UPDATE google_indexing_queue SET status=?,attempts=?,next_attempt_at=?,last_error=?,updated_at=? WHERE id=?',(status,attempts,(datetime.now(timezone.utc)+timedelta(seconds=delay)).isoformat(),safe(str(exc),500),now(),item['id']))
+ return sent
+
 def expire_listings():
  stamp=now()
  with conn() as c:
   c.execute("UPDATE schools SET status='expired',updated_at=? WHERE status='published' AND is_seeded=0 AND expires_at<>'' AND expires_at<?",(stamp,stamp))
   expired_jobs=[dict(r) for r in c.execute("SELECT id,slug FROM workforce_jobs WHERE status='published' AND ((expires_at<>'' AND expires_at<?) OR (application_deadline<>'' AND application_deadline<date('now'))) ORDER BY id LIMIT 100",(stamp,)).fetchall()]
   if expired_jobs:c.executemany("UPDATE workforce_jobs SET status='expired',updated_at=? WHERE id=?",[(stamp,r['id']) for r in expired_jobs])
- # Expired listings are discoverable through the normal sitemap refresh.
+ for job in expired_jobs:google_indexing_enqueue(current_site()+'/jobs/'+job['slug'],'URL_DELETED')
 expire_listings()
 
 def create_backup():
- stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
- dest=BACKUP/f'schools-{stamp}-{secrets.token_hex(3)}.sqlite'
- try:
-  with conn() as live:
-   target=sqlite3.connect(dest,timeout=30)
-   try: live.backup(target)
-   finally: target.close()
-  check=sqlite3.connect(f'file:{dest}?mode=ro',uri=True,timeout=30)
-  try:
-   if check.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
-    raise RuntimeError('The SQLite safety backup failed its integrity check.')
-   if check.execute('PRAGMA foreign_key_check').fetchone() is not None:
-    raise RuntimeError('The SQLite safety backup contains a foreign-key conflict.')
-  finally: check.close()
-  for old in sorted(BACKUP.glob('schools-*.sqlite'),key=lambda item:item.stat().st_mtime,reverse=True)[15:]:
-   old.unlink(missing_ok=True)
-  return dest
- except Exception:
-  dest.unlink(missing_ok=True)
-  raise
-
-
-# Full archive recovery is additive. The live database is always the primary
-# copy: an imported row may fill a gap, but it can never replace an existing
-# live row. Event/history tables are deduplicated by their contents so a
-# backup that contains the same earlier events plus newer events adds only
-# the missing activity.
-MERGE_RESTORE_SKIP_TABLES = {'sessions'}  # Short-lived authentication sessions are intentionally not restored.
-MERGE_RESTORE_IMMUTABLE_TABLES = {
- 'visitor_events','audit_events','admin_errors','global_engine_runs','global_service_audit',
- 'site_ad_clicks','site_ad_impressions','site_ad_versions','message_replies',
- 'institution_review_import_sources','institution_review_import_map','workforce_ledger_entries',
-}
-MERGE_RESTORE_MAX_COUNTER_COLUMNS = {
- 'views','view_count','profile_views','visit_count','visits','click_count','clicks',
- 'impression_count','impressions','pageviews','page_views','session_count','sessions_count',
-}
-MERGE_RESTORE_STABLE_IDENTITY_COLUMNS = {
- 'schools':('slug',),
- 'visitor_events':('path','visitor_key','user_agent','referrer','created_at'),
- 'audit_events':('action','record_type','record_id','detail','created_at'),
- 'admin_errors':('level','message','route','stack','created_at'),
- 'global_engine_runs':('run_type','status','feeds_checked','items_imported','matches_created','errors_count','summary','started_at','finished_at'),
- 'global_service_audit':('action','record_type','record_id','detail','created_at'),
- 'message_replies':('message_type','message_id','channel','recipient','reply_text','created_at'),
- 'message_thread_replies':('message_type','message_id','sender_type','reply_text','created_at'),
- 'institution_review_import_sources':('review_id','source_import_batch','source_review_number','source_school_name','source_school_context','topic_tag','imported_at'),
- 'enquiries':('school_id','name','email','phone','created_at'),
- 'portal_enquiries':('contact_name','institution','phone','email','created_at'),
- 'contact_messages':('name','email','phone','subject','created_at'),
- 'site_ads':('target_url','slot','placement','created_at'),
- 'site_ad_scenes':('ad_id','sort_order','created_at'),
- 'site_ad_versions':('ad_id','action','before_json','after_json','changed_by','created_at'),
- 'site_ad_clicks':('ad_id','created_at'),
- 'site_ad_impressions':('ad_id','slot','created_at'),
- 'institution_reviews':('school_id','reviewer_name','review_text','rating','created_at'),
-}
-MERGE_RESTORE_IDENTITY_COLUMNS = {
- 'enquiries': ('school_id','name','email','phone','message','created_at'),
- 'portal_enquiries': ('contact_name','institution','phone','email','message','created_at'),
- 'contact_messages': ('name','email','phone','subject','message','created_at'),
- 'site_ads': ('title','target_url','slot','placement','created_at'),
- 'site_ad_scenes': ('ad_id','sort_order','created_at'),
- 'site_ad_versions': ('ad_id','action','before_json','after_json','changed_by','created_at'),
- 'site_ad_clicks': ('ad_id','created_at'),
- 'site_ad_impressions': ('ad_id','slot','created_at'),
- 'institution_reviews': ('school_id','reviewer_name','review_text','rating','created_at'),
-}
-MERGE_RESTORE_MANUAL_RELATIONS = {
- 'site_ad_scenes': {'ad_id': ('site_ads','id')},
- 'site_ad_versions': {'ad_id': ('site_ads','id')},
- 'site_ad_clicks': {'ad_id': ('site_ads','id')},
- 'site_ad_impressions': {'ad_id': ('site_ads','id')},
- 'message_replies': {'message_id': ('@message_type','id')},
- 'message_thread_replies': {'message_id': ('@message_type','id')},
- 'message_access': {'message_id': ('@message_type','id')},
- 'admin_message_reads': {
-  'message_id': ('@message_type','id'),
-  'last_seen_reply_id': ('message_thread_replies','id'),
- },
- 'global_opportunities': {'source_feed_id': ('global_feed_sources','id')},
- 'institution_discovery_candidates': {'published_school_id': ('schools','id')},
- 'institution_suggestions': {'published_school_id': ('schools','id')},
- 'payment_records': {
-  'school_id': ('schools','id'),
-  'referral_id': ('school_referrals','id'),
-  'portal_enquiry_id': ('portal_enquiries','id'),
- },
- 'properties': {'owner_account_id': ('customer_accounts','id')},
- 'schools': {
-  'owner_account_id': ('customer_accounts','id'),
-  'parent_institution_id': ('schools','id'),
- },
- 'audit_events': {'record_id': ('@record_type','id')},
-}
-MERGE_RESTORE_MESSAGE_TABLES = {'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}
-MERGE_RESTORE_AUDIT_RECORD_TABLES = {
- 'advert':'site_ads',
- 'contact':'contact_messages',
- 'enquiry':'enquiries',
- 'portal':'portal_enquiries',
- 'payment':'payment_records',
- 'school':'schools',
- 'institution_review_batch':'institution_review_import_sources',
-}
-
-
-def _merge_restore_quote(name):
- return '"' + str(name).replace('"','""') + '"'
-
-
-def _merge_restore_table_exists(database, table):
- return database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone() is not None
-
-
-def _merge_restore_table_meta(database, table):
- info=database.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
- columns={row['name'] for row in info}
- primary= [row['name'] for row in sorted(info,key=lambda r:r['pk']) if row['pk']]
- unique=[]
- for index in database.execute(f'PRAGMA index_list({_merge_restore_quote(table)})').fetchall():
-  if not index['unique'] or ('partial' in index.keys() and index['partial']): continue
-  names=[row['name'] for row in database.execute(f'PRAGMA index_info({_merge_restore_quote(index["name"])})').fetchall()]
-  if names: unique.append(tuple(names))
- return {'columns':columns,'primary':primary,'unique':unique,'info':{row['name']:dict(row) for row in info}}
-
-
-def _merge_restore_pk_key(data, primary):
- if not primary: return None
- values=tuple(data.get(name) for name in primary)
- return values[0] if len(values)==1 else values
-
-
-def _merge_restore_find_row(target, table, meta, data):
- primary=meta['primary']
- lookups=[]
- # Prefer declared unique business keys first. They allow a record to be
- # matched even when two database snapshots assigned it different IDs.
- for signature in meta['unique']:
-  if all(name in data for name in signature) and not any(data.get(name) is None for name in signature):
-   lookups.append(signature)
- custom=MERGE_RESTORE_IDENTITY_COLUMNS.get(table,())
- if custom and all(name in data for name in custom) and any(data.get(name) not in (None,'') for name in custom):
-  lookups.append(tuple(custom))
- if primary and all(name in data for name in primary) and not any(data.get(name) is None for name in primary):
-  lookups.append(tuple(primary))
- if primary == ['id']:
-  exact=tuple(name for name in data if name!='id')
-  if exact and any(data.get(name) not in (None,'') for name in exact):
-   lookups.append(exact)
- seen=set()
- for signature in lookups:
-  if signature in seen: continue
-  seen.add(signature)
-  where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in signature)
-  values=[data.get(name) for name in signature]
-  row=target.execute(f'SELECT * FROM {_merge_restore_quote(table)} WHERE {where} LIMIT 1',values).fetchone()
-  if row is None: continue
-  if primary == ['id'] and signature == ('id',):
-   existing=dict(row)
-   if table in MERGE_RESTORE_IMMUTABLE_TABLES:
-    # Append-only history is a duplicate only when every stored field matches.
-    # IDs can collide across database branches, even within the same second.
-    comparable=[name for name in data if name not in primary and name in existing]
-    if any(data.get(name)!=existing.get(name) for name in comparable):
-     continue
-   stable=MERGE_RESTORE_STABLE_IDENTITY_COLUMNS.get(table,())
-   distinct=False
-   if stable and all(name in data and name in existing for name in stable):
-    for name in stable:
-     left=data.get(name); right=existing.get(name)
-     if left not in (None,'') and right not in (None,'') and left != right:
-      distinct=True; break
-   source_created=next((data.get(name) for name in ('created_at','started_at','occurred_at','imported_at') if data.get(name) not in (None,'')),None)
-   target_created=next((existing.get(name) for name in ('created_at','started_at','occurred_at','imported_at') if existing.get(name) not in (None,'')),None)
-   if source_created is not None and target_created is not None:
-    source_stamp=_merge_restore_timestamp(source_created)
-    target_stamp=_merge_restore_timestamp(target_created)
-    if source_stamp is not None and target_stamp is not None and abs(source_stamp-target_stamp)>1.0:
-     distinct=True
-   if distinct:
-    # Same integer ID, different creation/identity: import as a separate row
-    # with a fresh destination ID and remap child records to it.
-    continue
-  return row
- return None
-
-
-def _merge_restore_timestamp(value):
- if value in (None,''): return None
- try:
-  return float(value)
- except (TypeError,ValueError):
-  pass
- try:
-  from datetime import datetime, timezone
-  raw=str(value).strip().replace('Z','+00:00')
-  parsed=datetime.fromisoformat(raw)
-  if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
-  return parsed.timestamp()
- except Exception:
-  return None
-
-
-def _merge_restore_update_matched(target, table, meta, existing, data):
- # Append-only activity is retained as an event, not rewritten by a restore.
- if table in MERGE_RESTORE_IMMUTABLE_TABLES:
-  return False
- existing_data=dict(existing)
- primary=set(meta['primary'])
- stamp_columns=('updated_at','modified_at','edited_at','reviewed_at','moderated_at',
-                'last_checked_at','last_success_at','last_login_at','confirmed_at',
-                'paid_at','submitted_at','last_seen_at')
- source_stamp=next((_merge_restore_timestamp(data.get(name)) for name in stamp_columns
-                    if data.get(name) not in (None,'') and name in meta['columns']),None)
- target_stamp=next((_merge_restore_timestamp(existing_data.get(name)) for name in stamp_columns
-                    if existing_data.get(name) not in (None,'') and name in meta['columns']),None)
- source_is_older=source_stamp is not None and target_stamp is not None and source_stamp < target_stamp
- has_ordered_timestamp=source_stamp is not None and target_stamp is not None
- updates=[]; values=[]
- for name,source_value in data.items():
-  if name in primary or name not in meta['columns']:
-   continue
-  current=existing_data.get(name)
-  value=source_value
-  # Cumulative metrics must never roll backwards. Events are deduplicated in
-  # their history tables; these denormalised counters retain the highest
-  # known total rather than adding overlapping snapshots twice.
-  if name in MERGE_RESTORE_MAX_COUNTER_COLUMNS and current is not None and source_value is not None:
-   try: value=max(float(current),float(source_value))
-   except (TypeError,ValueError): value=source_value
-   if isinstance(current,int) and float(value).is_integer(): value=int(value)
-  elif source_is_older:
-   continue
-  elif not has_ordered_timestamp and source_value in (None,'') and current not in (None,''):
-   # Without update times, a blank live field is not evidence that a value in
-   # the restore snapshot should be erased.
-   continue
-  if value != current:
-   updates.append(f'{_merge_restore_quote(name)}=?')
-   values.append(value)
- if not updates:
-  return False
- where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in meta['primary'])
- values.extend(existing_data.get(name) for name in meta['primary'])
- target.execute(f'UPDATE {_merge_restore_quote(table)} SET {", ".join(updates)} WHERE {where}',values)
- return True
-
-
-def _merge_restore_table_order(source, tables):
- dependencies={table:set() for table in tables}
- for table in tables:
-  for fk in source.execute(f'PRAGMA foreign_key_list({_merge_restore_quote(table)})').fetchall():
-   parent=fk['table']
-   if parent in dependencies and parent!=table: dependencies[table].add(parent)
-  for _column,(parent,_parent_key) in MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}).items():
-   if parent=='@message_type':
-    dependencies[table].update(name for name in ('enquiries','portal_enquiries','contact_messages') if name in dependencies)
-   elif parent=='@record_type':
-    dependencies[table].update(name for name in MERGE_RESTORE_AUDIT_RECORD_TABLES.values() if name in dependencies and name!=table)
-   elif parent in dependencies and parent!=table:
-    dependencies[table].add(parent)
- ordered=[]; remaining=set(tables)
- while remaining:
-  ready=sorted(table for table in remaining if dependencies[table].issubset(set(ordered)))
-  if not ready:
-   # Break only a cyclic dependency; deferred FK checks validate the final graph.
-   ready=[sorted(remaining)[0]]
-  for table in ready:
-   if table in remaining:
-    ordered.append(table); remaining.remove(table)
- return ordered
-
-
-def _merge_restore_create_missing_tables(source, target, tables):
- created=[]
- for table in tables:
-  if _merge_restore_table_exists(target,table): continue
-  if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,127}',table):
-   raise ValueError('The backup contains an unsupported table name.')
-  row=source.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone()
-  ddl=(row['sql'] if row else '') or ''
-  if not re.match(r'^\s*CREATE\s+TABLE\b',ddl,re.I):
-   raise ValueError(f'The backup table {table} has no safe table definition.')
-  target.execute(ddl)
-  created.append(table)
- # Keep unique constraints and lookup indexes for tables that existed only in
- # the uploaded archive. Never import triggers or executable views.
- for table in created:
-  for item in source.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",(table,)).fetchall():
-   ddl=item['sql'] or ''
-   index_name=source.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql=? LIMIT 1",(table,ddl)).fetchone()
-   if re.match(r'^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b',ddl,re.I) and index_name and not target.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",(index_name['name'],)).fetchone(): target.execute(ddl)
- return created
-
-
-def _merge_restore_mapped_relation(table, column, data, id_maps, target):
- value=data.get(column)
- if value in (None,'',0,'0'): return True
- relation=MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}).get(column)
- if not relation: return True
- parent, parent_key=relation
- if parent=='@message_type':
-  parent=MERGE_RESTORE_MESSAGE_TABLES.get(str(data.get('message_type') or ''))
-  if not parent: return False
- elif parent=='@record_type':
-  # Audit events also contain non-record events (for example database or
-  # settings actions). Preserve those scalar IDs without inventing a parent.
-  parent=MERGE_RESTORE_AUDIT_RECORD_TABLES.get(str(data.get('record_type') or ''))
-  if not parent: return True
- if parent not in id_maps and not _merge_restore_table_exists(target,parent): return False
- mapped=id_maps.get(parent,{}).get(value)
- if mapped is not None:
-  data[column]=mapped
-  return True
- # The backup may refer to a record that is already live and therefore did
- # not need importing. Keep its key only when that parent really exists.
- if _merge_restore_table_exists(target,parent):
-  parent_meta=_merge_restore_table_meta(target,parent)
-  check_col=parent_key if parent_key in parent_meta['columns'] else (parent_meta['primary'][0] if parent_meta['primary'] else parent_key)
-  if target.execute(f'SELECT 1 FROM {_merge_restore_quote(parent)} WHERE {_merge_restore_quote(check_col)}=? LIMIT 1',(value,)).fetchone(): return True
- # Historical audit entries should never be discarded simply because their
- # referenced item was later deleted or was not included in an older backup.
- # Keep the event and clear only its now-unresolvable pointer.
- if table=='audit_events':
-  data[column]=None
-  return True
- return False
-
-
-def merge_database_backup(source, target, media_path_map=None):
- """Merge the live database into a restored-backup database without dropping records."""
- media_path_map=media_path_map or {}
- tables=[row['name'] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()]
- created=_merge_restore_create_missing_tables(source,target,tables)
- meta={table:_merge_restore_table_meta(target,table) for table in tables if _merge_restore_table_exists(target,table)}
- id_maps={table:{} for table in tables}
- totals={table:{'source':0,'added':0,'matched':0,'updated':0,'skipped':0} for table in tables}
- unresolved_relations=0
- target.execute('PRAGMA defer_foreign_keys=ON')
- for table in _merge_restore_table_order(source,tables):
-  if table in MERGE_RESTORE_SKIP_TABLES or table not in meta:
-   continue
-  table_meta=meta[table]
-  source_info=source.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
-  source_columns={row['name'] for row in source_info}
-  missing_columns=source_columns-table_meta['columns']
-  if missing_columns:
-   raise ValueError(f'Cannot restore every field in {table}; the destination schema is missing: {", ".join(sorted(missing_columns))}.')
-  columns=sorted(table_meta['columns'] & source_columns)
-  if not columns:
-   count=source.execute(f'SELECT COUNT(*) FROM {_merge_restore_quote(table)}').fetchone()[0]
-   if count: raise ValueError(f'The destination has no compatible columns for populated table {table}.')
-   continue
-  primary=table_meta['primary']
-  fks=source.execute(f'PRAGMA foreign_key_list({_merge_restore_quote(table)})').fetchall()
-  order_by=','.join(_merge_restore_quote(name) for name in primary) if primary else 'rowid'
-  rows=source.execute(f'SELECT * FROM {_merge_restore_quote(table)} ORDER BY {order_by}').fetchall()
-  totals[table]['source']=len(rows)
-  for source_row in rows:
-   data={name:source_row[name] for name in columns}
-   source_key=_merge_restore_pk_key(data,primary)
-   # Rewrite declared foreign keys using the source->restored ID map.
-   for fk in fks:
-    column=fk['from']; parent=fk['table']; parent_column=fk['to'] or 'id'
-    value=data.get(column)
-    if value is None: continue
-    mapped=id_maps.get(parent,{}).get(value)
-    if mapped is not None:
-     data[column]=mapped
-    elif _merge_restore_table_exists(target,parent):
-     parent_meta=meta.get(parent) or _merge_restore_table_meta(target,parent)
-     check_column=parent_column if parent_column in parent_meta['columns'] else (parent_meta['primary'][0] if parent_meta['primary'] else parent_column)
-     if not target.execute(f'SELECT 1 FROM {_merge_restore_quote(parent)} WHERE {_merge_restore_quote(check_column)}=? LIMIT 1',(value,)).fetchone():
-      raise ValueError(f'Cannot restore {table}: its {column} value {value} has no matching {parent} record.')
-    else:
-     raise ValueError(f'Cannot restore {table}: required parent table {parent} is missing.')
-   # Resolve polymorphic and legacy relationships that pre-date declared FKs.
-   for column in MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}):
-    if not _merge_restore_mapped_relation(table,column,data,id_maps,target):
-     unresolved_relations+=1
-     # Preserve the actual record even when an old polymorphic pointer has no
-     # surviving parent. Clear only a nullable pointer; otherwise retain its
-     # scalar value because no SQL foreign key constraint exists for it.
-     column_info=table_meta['info'].get(column,{})
-     if not column_info.get('notnull'):
-      data[column]=None
-   if media_path_map:
-    for name,value in tuple(data.items()):
-     if isinstance(value,str):
-      for old_path,new_path in media_path_map.items():
-       if old_path in value: value=value.replace(old_path,new_path)
-      data[name]=value
-   existing=_merge_restore_find_row(target,table,table_meta,data)
-   if existing is not None:
-    if primary:
-     id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
-    totals[table]['matched']+=1
-    if _merge_restore_update_matched(target,table,table_meta,existing,data):
-     totals[table]['updated']+=1
-    continue
-   names=list(data)
-   quoted=','.join(_merge_restore_quote(name) for name in names)
-   placeholders=','.join('?' for _ in names)
-   try:
-    cursor=target.execute(f'INSERT INTO {_merge_restore_quote(table)} ({quoted}) VALUES ({placeholders})',[data[name] for name in names])
-    inserted_key=_merge_restore_pk_key(data,primary)
-    if primary==['id'] and inserted_key is not None and cursor.lastrowid:
-     inserted_key=cursor.lastrowid
-    elif primary and len(primary)==1 and primary[0] not in data:
-     inserted_key=cursor.lastrowid
-    if primary: id_maps[table][source_key]=inserted_key
-    totals[table]['added']+=1
-   except sqlite3.IntegrityError as exc:
-    # An overlapping ID caused by independently-created snapshots is assigned
-    # a fresh ID. A natural-key collision is then matched to its existing row.
-    if primary==['id'] and 'id' in data:
-     retry=dict(data); retry.pop('id',None)
-     try:
-      cursor=target.execute(
-       f'INSERT INTO {_merge_restore_quote(table)} ({",".join(_merge_restore_quote(name) for name in retry)}) VALUES ({",".join("?" for _ in retry)})',
-       [retry[name] for name in retry])
-      if primary: id_maps[table][source_key]=cursor.lastrowid
-      totals[table]['added']+=1
-     except sqlite3.IntegrityError:
-      existing=_merge_restore_find_row(target,table,table_meta,data)
-      if existing is None: raise ValueError(f'Could not reconcile a record in {table}: {exc}') from exc
-      if primary: id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
-      totals[table]['matched']+=1
-      if _merge_restore_update_matched(target,table,table_meta,existing,data):
-       totals[table]['updated']+=1
-    else:
-     existing=_merge_restore_find_row(target,table,table_meta,data)
-     if existing is None: raise ValueError(f'Could not reconcile a record in {table}: {exc}') from exc
-     if primary: id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
-     totals[table]['matched']+=1
-     if _merge_restore_update_matched(target,table,table_meta,existing,data):
-      totals[table]['updated']+=1
-  if totals[table]['added']+totals[table]['matched'] != totals[table]['source']:
-   raise ValueError(f'Incomplete restore for {table}: {totals[table]["added"]} added, {totals[table]["matched"]} matched, {totals[table]["source"]} in the live database.')
- # Preserve self-referential links after every parent ID has a destination map.
- for table, relations in MERGE_RESTORE_MANUAL_RELATIONS.items():
-  if table not in id_maps or not _merge_restore_table_exists(source,table): continue
-  primary=meta.get(table,{}).get('primary',[])
-  if not primary: continue
-  for column,(parent,parent_key) in relations.items():
-   if parent != table: continue
-   for source_row in source.execute(f'SELECT * FROM {_merge_restore_quote(table)}').fetchall():
-    child_source_key=_merge_restore_pk_key(dict(source_row),primary)
-    child_target_key=id_maps.get(table,{}).get(child_source_key)
-    parent_source_value=source_row[column] if column in source_row.keys() else None
-    parent_target_value=id_maps.get(table,{}).get(parent_source_value)
-    if child_target_key is None or parent_target_value is None: continue
-    where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in primary)
-    target.execute(f'UPDATE {_merge_restore_quote(table)} SET {_merge_restore_quote(column)}=? WHERE {where}',
-                   [parent_target_value]+list(child_target_key if isinstance(child_target_key,tuple) else (child_target_key,)))
- # Every source record in every persistent table must be accounted for.
- for table,counts in totals.items():
-  if table in MERGE_RESTORE_SKIP_TABLES: continue
-  if counts['added']+counts['matched'] != counts['source']:
-   raise ValueError(f'Not all records from {table} were reconciled.')
- violation=target.execute('PRAGMA foreign_key_check').fetchone()
- if violation:
-  raise ValueError(f'The merged restored database has a relationship conflict in {violation[0]}. No records were committed.')
- return {'tables_created':created,'tables':totals,
-         'rows_added':sum(item['added'] for item in totals.values()),
-         'rows_matched':sum(item['matched'] for item in totals.values()),
-         'rows_updated':sum(item['updated'] for item in totals.values()),
-         'rows_skipped':sum(item['skipped'] for item in totals.values()),
-         'unresolved_relations':unresolved_relations,
-         'tables_merged':sum(1 for table,item in totals.items() if item['source']>0)}
-
-
-def _restore_media_sha256(path):
- digest=sha256()
- with Path(path).open('rb') as file_handle:
-  for chunk in iter(lambda:file_handle.read(1024*1024),b''):
-   digest.update(chunk)
- return digest.hexdigest()
-
-
-def prepare_restore_media(media_files):
- """Plan an additive media copy; never overwrite a live upload."""
- path_map={}; copies=[]
- for original_relative,source_path in media_files:
-  original_relative=Path(original_relative)
-  if not original_relative.parts or any(part in ('','.','..') for part in original_relative.parts):
-   raise ValueError('The backup contains an invalid uploaded-media path.')
-  destination=UPLOAD/original_relative
-  final_relative=original_relative
-  source_path=Path(source_path)
-  source_hash=_restore_media_sha256(source_path)
-  if destination.is_file():
-   try: existing_hash=_restore_media_sha256(destination)
-   except OSError: existing_hash=''
-   if existing_hash==source_hash:
-    path_map['/uploads/'+original_relative.as_posix()]='/uploads/'+original_relative.as_posix()
-    path_map['uploads/'+original_relative.as_posix()]='uploads/'+original_relative.as_posix()
-    continue
-   stem=destination.stem; suffix=destination.suffix
-   alternative=destination.with_name(f'{stem}-imported-{source_hash[:10]}{suffix}')
-   counter=2
-   while alternative.exists():
-    try:
-     if _restore_media_sha256(alternative)==source_hash: break
-    except OSError: pass
-    alternative=destination.with_name(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}'); counter+=1
-   destination=alternative
-   final_relative=destination.relative_to(UPLOAD)
-  path_map['/uploads/'+original_relative.as_posix()]='/uploads/'+final_relative.as_posix()
-  path_map['uploads/'+original_relative.as_posix()]='uploads/'+final_relative.as_posix()
-  copies.append((final_relative,source_path,destination))
- return path_map,copies
-
-
-def apply_restore_media_path_map(database, path_map):
- """Rewrite paths in the uploaded backup DB only, before live rows are merged."""
- if not path_map: return 0
- changed=0
- tables=[row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
- for table in tables:
-  info=database.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
-  for column in info:
-   name=column['name']
-   for old_path,new_path in path_map.items():
-    if old_path==new_path: continue
-    cursor=database.execute(
-     f'UPDATE {_merge_restore_quote(table)} SET {_merge_restore_quote(name)}=replace({_merge_restore_quote(name)},?,?) '
-     f'WHERE typeof({_merge_restore_quote(name)})="text" AND instr({_merge_restore_quote(name)},?)>0',
-     (old_path,new_path,old_path))
-    changed+=max(cursor.rowcount,0)
- return changed
-
-
-def prepare_restore_static_media(static_media_files):
- """Plan additive static-media restore; retain colliding live files by renaming imports."""
- copies=[]; already_present=0; path_map={}
- allowed_extensions={'.png','.jpg','.jpeg','.webp','.gif','.svg','.mp4','.webm','.avif'}
- for relative,source_path in static_media_files:
-  relative=Path(relative)
-  if not relative.parts or any(part in ('','.','..') for part in relative.parts):
-   raise ValueError('The backup contains an invalid static-media path.')
-  if relative.parts[0] != 'static' or len(relative.parts)<3 or relative.parts[1] not in ('images','media','videos'):
-   continue
-  if relative.suffix.lower() not in allowed_extensions:
-   continue
-  destination=BASE/relative
-  source_path=Path(source_path)
-  source_hash=_restore_media_sha256(source_path)
-  final_relative=relative
-  if destination.is_file():
-   try: existing_hash=_restore_media_sha256(destination)
-   except OSError: existing_hash=''
-   if existing_hash==source_hash:
-    already_present+=1
-    continue
-   stem=destination.stem; suffix=destination.suffix
-   destination=destination.with_name(f'{stem}-imported-{source_hash[:10]}{suffix}')
-   final_relative=destination.relative_to(BASE)
-   counter=2
-   while destination.exists():
-    try:
-     if _restore_media_sha256(destination)==source_hash: break
-    except OSError: pass
-    destination=destination.with_name(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}')
-    final_relative=destination.relative_to(BASE)
-    counter+=1
-  path_map['/'+relative.as_posix()]='/'+final_relative.as_posix()
-  path_map[relative.as_posix()]=final_relative.as_posix()
-  copies.append((final_relative,source_path,destination))
- return copies,already_present,path_map
-
-
-def copy_restore_media_safely(media_copies, path_map, namespace):
- """Create restore media files exclusively, re-planning names if a live upload races the restore."""
- created=[]
- for relative,source_path,destination in media_copies:
-  relative=Path(relative); source_path=Path(source_path); destination=Path(destination)
-  source_hash=_restore_media_sha256(source_path)
-  original_relative=relative
-  while True:
-   destination.parent.mkdir(parents=True,exist_ok=True)
-   if destination.exists():
-    try: existing_hash=_restore_media_sha256(destination) if destination.is_file() else ''
-    except OSError: existing_hash=''
-    if existing_hash==source_hash:
-     break
-    stem=original_relative.stem; suffix=original_relative.suffix
-    base=destination.parent/(f'{stem}-imported-{source_hash[:10]}{suffix}')
-    candidate=base; counter=2
-    while candidate.exists():
-     try:
-      if _restore_media_sha256(candidate)==source_hash:
-       destination=candidate
-       break
-     except OSError: pass
-     candidate=destination.parent/(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}')
-     counter+=1
-    else:
-     destination=candidate
-    if destination.is_file() and _restore_media_sha256(destination)==source_hash:
-     break
-   try:
-    descriptor=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o644)
-   except FileExistsError:
-    # Another live request created this path after our existence check.
-    continue
-   try:
-    with os.fdopen(descriptor,'wb') as output, source_path.open('rb') as input_file:
-     shutil.copyfileobj(input_file,output)
-    try: shutil.copystat(source_path,destination,follow_symlinks=True)
-    except OSError: pass
-    created.append(destination)
-    break
-   except Exception:
-    destination.unlink(missing_ok=True)
-    raise
-  final_relative=destination.relative_to(UPLOAD if namespace=='uploads' else BASE)
-  old_value=(('uploads/' if namespace=='uploads' else 'static/')+original_relative.as_posix() if namespace=='uploads' else original_relative.as_posix())
-  new_value=(('uploads/' if namespace=='uploads' else '')+final_relative.as_posix())
-  old_url='/'+old_value; new_url='/'+new_value
-  for key,value in list(path_map.items()):
-   if value in (old_value,old_url):
-    path_map[key]=new_value if not key.startswith('/') else new_url
- return created
-
+ stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'); dest=BACKUP/f'schools-{stamp}.sqlite'
+ with conn() as c:
+  target=sqlite3.connect(dest); c.backup(target); target.close()
+ for old in sorted(BACKUP.glob('*.sqlite'),reverse=True)[14:]:old.unlink(missing_ok=True)
+ return dest
 
 # Selective content restore is intentionally allow-listed. These are customer
 # conversations, advertisement creative/history and basic public business details.
@@ -2884,66 +2306,23 @@ def selective_restore_page(preview=None, error=''):
 def admin_selective_restore():
  r=admin_required()
  if r:return r
- return redirect('/admin/data-vault')
+ return selective_restore_page()
 
 @app.post('/admin/selective-restore/preview')
 def admin_selective_restore_preview():
  r=admin_guard()
  if r:return r
  uploaded=request.files.get('backup_file')
- if not uploaded or not uploaded.filename: return selective_restore_page(error='Choose a backup file first.')
+ if not uploaded or not uploaded.filename: return selective_restore_page(error='Choose your SQLite backup file first.')
  filename=safe(uploaded.filename,180)
- suffix=Path(filename).suffix.lower()
- if suffix not in ('.sqlite','.db','.json','.zip'):
-  return selective_restore_page(error='Choose a complete ZIP backup, a SQLite .sqlite/.db backup, or a supported JSON backup.')
+ if Path(filename).suffix.lower() not in ('.sqlite','.db'): return selective_restore_page(error='Upload a SQLite .sqlite or .db backup. Do not use the full JSON restore file here.')
+ raw=uploaded.read(SELECTIVE_RESTORE_MAX_BYTES+1)
+ if len(raw)>SELECTIVE_RESTORE_MAX_BYTES: return selective_restore_page(error='The uploaded SQLite file is larger than the 120 MB limit.')
+ if not raw.startswith(b'SQLite format 3\x00'): return selective_restore_page(error='This file is not a valid SQLite database.')
  token=secrets.token_hex(20)
  staged=BACKUP/f'selective-restore-{token}.sqlite'
  try:
-  raw=uploaded.read(SELECTIVE_RESTORE_MAX_BYTES+1)
-  if len(raw)>SELECTIVE_RESTORE_MAX_BYTES:
-   return selective_restore_page(error='The uploaded backup is larger than the 120 MB upload limit.')
-  if suffix in ('.sqlite','.db'):
-   if not raw.startswith(b'SQLite format 3\x00'):
-    raise ValueError('This file is not a valid SQLite database.')
-   staged.write_bytes(raw)
-  elif suffix=='.json':
-   from base64 import b64decode
-   payload=json.loads(raw.decode('utf-8'))
-   if not isinstance(payload,dict) or payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:
-    raise ValueError('Unrecognised JSON backup format. Use a Kenya Schools JSON backup.')
-   database_encoded=payload.get('database_base64')
-   if not isinstance(database_encoded,str):
-    raise ValueError('The JSON backup does not contain its database snapshot.')
-   staged.write_bytes(b64decode(database_encoded,validate=True))
-  else:
-   # Locate the database and its matching full-backup manifest without
-   # extracting templates, source code, CSS, JavaScript or other app files.
-   with zipfile.ZipFile(BytesIO(raw),'r') as archive:
-    candidates=[]; manifests=[]; total_uncompressed=0
-    for info in archive.infolist():
-     if info.is_dir(): continue
-     member=Path(info.filename)
-     if member.is_absolute() or not member.parts or '..' in member.parts or '\\' in info.filename or ':' in info.filename:
-      raise ValueError('The ZIP backup contains an unsafe file path.')
-     if getattr(info,'flag_bits',0)&0x1:
-      raise ValueError('Encrypted ZIP backups are not supported.')
-     total_uncompressed+=info.file_size
-     if total_uncompressed>1500*1024*1024:
-      raise ValueError('The expanded ZIP backup exceeds the 1.5 GB safety limit.')
-     if member.name.lower()=='database.sqlite': candidates.append((info,member))
-     elif member.name.lower()=='manifest.json': manifests.append((info,member))
-    valid=[]
-    for db_info,db_name in candidates:
-     for manifest_info,manifest_name in manifests:
-      if manifest_name.parent==db_name.parent:
-       try: manifest_data=json.loads(archive.read(manifest_info).decode('utf-8'))
-       except Exception: continue
-       if isinstance(manifest_data,dict) and manifest_data.get('format')=='kenya-schools-full-archive' and manifest_data.get('version')==1:
-        valid.append(db_info); break
-    if len(valid)!=1:
-     raise ValueError('The ZIP must contain exactly one database.sqlite with a matching Kenya Schools full-backup manifest.')
-    with archive.open(valid[0]) as source_file, open(staged,'wb') as target_file:
-     shutil.copyfileobj(source_file,target_file)
+  staged.write_bytes(raw)
   source=sqlite3.connect(f'file:{staged}?mode=ro',uri=True,timeout=30); source.row_factory=sqlite3.Row
   try:
    integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
@@ -3000,563 +2379,6 @@ def admin_selective_restore_apply():
   log_error(exc,'/admin/selective-restore/apply')
   return selective_restore_page(error='Nothing was intentionally deleted or replaced. Restore did not finish. '+safe(str(exc),350))
 
-def import_repository_database_seed(force=False):
- # Merge the committed recovery database once without deleting live records.
- seed_path=BASE/'database.sqlite'
- if not seed_path.is_file():
-  return {'status':'missing','detail':'No repository database.sqlite was found.'}
- with conn() as current:
-  marker=current.execute("SELECT value FROM site_settings WHERE key='repo_database_seed_imported_at'").fetchone()
-  if marker and not force:
-   return {'status':'already_imported','imported_at':marker['value']}
- # Work on a temporary copy so schema upgrades never mutate the committed seed.
- seed_copy=BACKUP/f'repository-seed-{secrets.token_hex(5)}.sqlite'
- shutil.copy2(seed_path,seed_copy)
- source=None
- try:
-  source=sqlite3.connect(seed_copy,timeout=30)
-  source.row_factory=sqlite3.Row
-  source.execute('PRAGMA foreign_keys=ON')
-  if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
-   raise RuntimeError('The repository database failed SQLite integrity_check.')
-  if source.execute('PRAGMA foreign_key_check').fetchone() is not None:
-   raise RuntimeError('The repository database contains a foreign-key conflict.')
-  migrate_schema(source)
-  source.commit()
-  if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or source.execute('PRAGMA foreign_key_check').fetchone() is not None:
-   raise RuntimeError('The repository database did not pass validation after schema migration.')
-  # Copy missing upload assets from the committed recovery package before recording
-  # the one-time seed marker. Never overwrite a file already present on the live disk.
-  seeded_media=0
-  seed_uploads=BASE/'uploads'
-  if seed_uploads.is_dir():
-   for source_file in seed_uploads.rglob('*'):
-    if not source_file.is_file(): continue
-    relative=source_file.relative_to(seed_uploads)
-    destination=UPLOAD/relative
-    if not destination.exists():
-     destination.parent.mkdir(parents=True,exist_ok=True)
-     shutil.copy2(source_file,destination)
-     seeded_media+=1
-  with DB_LOCK:
-   with conn() as target:
-    target.execute('BEGIN IMMEDIATE')
-    result=merge_database_backup(source,target)
-    stamp=now()
-    target.execute("INSERT INTO site_settings(key,value) VALUES('repo_database_seed_imported_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(stamp,))
-    target.execute("INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)",(
-     'repository_database_seed_imported','database',None,
-     f"One-time GitHub seed merge: {result['rows_added']} added, {result['rows_matched']} matched, {result['rows_updated']} updated.",stamp))
-    target.execute('PRAGMA foreign_key_check')
-    violation=target.execute('PRAGMA foreign_key_check').fetchone()
-    if violation: raise RuntimeError(f'Repository seed merge has a foreign-key conflict in {violation[0]}.')
-    target.commit()
-  return {'status':'imported','imported_at':stamp,'media_files_seeded':seeded_media,**result}
- finally:
-  if source is not None: source.close()
-  seed_copy.unlink(missing_ok=True)
-
-
-
-# The committed database.sqlite is a one-time recovery seed. Its contents are
-# merged into the persistent live DB once; future builds never replay it.
-try:
- _seed_result=import_repository_database_seed(force=False)
- print('SCHOOLS repository database seed:',_seed_result.get('status'),_seed_result.get('rows_added',0),'records added.')
-except Exception as _seed_error:
- app.logger.exception('Repository database seed import failed; live database was not intentionally replaced')
- if PROD:
-  raise RuntimeError('SCHOOLS could not safely import database.sqlite from the GitHub repository. Check the seed database and the writable local data folder; deployment stopped before serving requests.') from _seed_error
-
-def _data_vault_sha256(path):
- digest=sha256()
- with Path(path).open('rb') as handle:
-  for chunk in iter(lambda:handle.read(1024*1024),b''):
-   digest.update(chunk)
- return digest.hexdigest()
-
-
-def _data_vault_database_copy(prefix='vault'):
- stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
- path=BACKUP/f'{prefix}-{stamp}-{secrets.token_hex(3)}.sqlite'
- with conn() as live:
-  target=sqlite3.connect(path,timeout=30)
-  try: live.backup(target)
-  finally: target.close()
- check=sqlite3.connect(f'file:{path}?mode=ro',uri=True)
- try:
-  if check.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or check.execute('PRAGMA foreign_key_check').fetchone() is not None:
-   raise RuntimeError('The live database did not pass backup integrity checks.')
-  counts={}
-  for row in check.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
-   table=row[0]
-   counts[table]=check.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0]
- finally: check.close()
- return path,counts
-
-
-def _data_vault_media_files():
- files=[]
- for base,namespace in ((UPLOAD,'uploads'),(BASE/'static'/'images','static/images'),(BASE/'static'/'media','static/media'),(BASE/'static'/'videos','static/videos')):
-  if not base.exists(): continue
-  for item in sorted(base.rglob('*')):
-   if item.is_file():
-    relative=item.relative_to(base).as_posix()
-    files.append((f'{namespace}/{relative}',item))
- return files
-
-
-def create_data_vault_zip():
- db_copy,counts=_data_vault_database_copy('vault-archive-db')
- stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
- dest=BACKUP/f'kenya-schools-project-{stamp}-{secrets.token_hex(3)}.zip'
- media_manifest=[]
- total_media_bytes=0
- try:
-  media_files=_data_vault_media_files()
-  # Include the application source and deployment files, but never secrets,
-  # Git history, temporary folders or stale database copies.
-  excluded_dirs={'.git','.venv','venv','env','node_modules','__pycache__','.pytest_cache','.mypy_cache','.ruff_cache','storage','backups','flask_sessions','instance'}
-  media_roots=('uploads/','static/images/','static/media/','static/videos/')
-  project_files=[]
-  for item in sorted(BASE.rglob('*')):
-   if not item.is_file(): continue
-   relative=item.relative_to(BASE)
-   parts=relative.parts
-   if any(part in excluded_dirs for part in parts): continue
-   name=relative.name.lower()
-   if name=='.env' or name.startswith('.env.') or name in ('manifest.json','backup-manifest.json','database.sqlite'):
-    continue
-   if name.endswith(('.sqlite','.sqlite3','.db','.pyc','.pyo','.log','.pem','.key')):
-    continue
-   rel=relative.as_posix()
-   if any(rel.startswith(prefix) for prefix in media_roots): continue
-   project_files.append((rel,item))
-  with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as archive:
-   archive.write(db_copy,'database.sqlite')
-   for relative,file_path in project_files:
-    archive.write(file_path,relative)
-   archive.writestr('manifest.json',json.dumps({
-    'format':'kenya-schools-full-archive','version':2,'created_at':now(),
-    'includes':['application source and templates','deployment configuration and required assets','complete live SQLite database','all uploaded files','site-managed static images and media'],
-    'excludes':['.env and other local secrets','Git history','temporary files and cached database copies'],
-    'source_release':APP_RELEASE
-   },ensure_ascii=False,indent=2))
-   for relative,file_path in media_files:
-    digest=_data_vault_sha256(file_path)
-    size=file_path.stat().st_size
-    archive.write(file_path,relative)
-    media_manifest.append({'path':relative,'sha256':digest,'size_bytes':size})
-    total_media_bytes+=size
-   archive.writestr('backup-manifest.json',json.dumps({
-    'format':'kenya-schools-data-vault','version':2,
-    'database':{'sha256':_data_vault_sha256(db_copy),'size_bytes':db_copy.stat().st_size,'table_count':len(counts),'record_counts':counts},
-    'media_file_count':len(media_manifest),'media_total_bytes':total_media_bytes,
-    'media_files':[item['path'] for item in media_manifest],
-    'media_checksums':{item['path']:item['sha256'] for item in media_manifest},
-    'created_at':now()
-   },ensure_ascii=False,indent=2))
-  return dest,counts,len(media_manifest)
- except Exception:
-  dest.unlink(missing_ok=True)
-  raise
- finally:
-  db_copy.unlink(missing_ok=True)
-
-
-def create_data_vault_json():
- from base64 import b64encode
- db_copy,counts=_data_vault_database_copy('vault-json-db')
- stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
- dest=BACKUP/f'kenya-schools-data-vault-{stamp}-{secrets.token_hex(3)}.json'
- files=[]
- total_bytes=0
- try:
-  for relative,file_path in _data_vault_media_files():
-   size=file_path.stat().st_size
-   total_bytes+=size
-   if total_bytes>300*1024*1024:
-    raise ValueError('This site has more than 300 MB of media. Use the complete ZIP format for this backup; it preserves the same files without JSON base64 expansion.')
-   files.append({'path':relative,'size_bytes':size,'sha256':_data_vault_sha256(file_path),'base64':b64encode(file_path.read_bytes()).decode('ascii')})
-  payload={'format':'kenya-schools-backup','version':2,'created_at':now(),'database_sha256':_data_vault_sha256(db_copy),
-           'database_base64':b64encode(db_copy.read_bytes()).decode('ascii'),'table_count':len(counts),
-           'record_counts':counts,'files':files,
-           'note':'Contains the full SQLite database and all uploads/static media in this application data snapshot. Application source code remains in GitHub.'}
-  dest.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
-  return dest,counts,len(files)
- except Exception:
-  dest.unlink(missing_ok=True)
-  raise
- finally:
-  db_copy.unlink(missing_ok=True)
-
-
-def _data_vault_safe_relative(raw):
- raw=str(raw or '').replace('\\','/')
- candidate=Path(raw)
- if not raw or raw.startswith('/') or ':' in raw or candidate.is_absolute() or any(part in ('','.','..') for part in candidate.parts):
-  raise ValueError('The backup contains an unsafe media path.')
- return candidate
-
-
-def _data_vault_stage_file(relative, source_stream, media_root, namespace):
- relative=_data_vault_safe_relative(relative)
- parts=relative.parts
- if namespace=='uploads':
-  staged_relative=relative
-  destination=media_root/'uploads'/staged_relative
-  destination.parent.mkdir(parents=True,exist_ok=True)
-  with open(destination,'wb') as output: shutil.copyfileobj(source_stream,output)
-  return ('uploads',staged_relative,destination)
- if namespace=='static':
-  if len(parts)<3 or parts[0]!='static' or parts[1] not in ('images','media','videos'):
-   return None
-  destination=media_root/Path(*parts)
-  destination.parent.mkdir(parents=True,exist_ok=True)
-  with open(destination,'wb') as output: shutil.copyfileobj(source_stream,output)
-  return ('static',Path(*parts),destination)
- return None
-
-
-def _data_vault_extract_json(payload, staged_db, media_root):
- from base64 import b64decode
- encoded=payload.get('database_base64')
- if not isinstance(encoded,str): raise ValueError('The JSON backup has no database_base64 snapshot.')
- try: database_bytes=b64decode(encoded,validate=True)
- except Exception as exc: raise ValueError('The JSON database snapshot is not valid base64.') from exc
- if payload.get('database_sha256') and sha256(database_bytes).hexdigest()!=payload.get('database_sha256'):
-  raise ValueError('The JSON database checksum does not match its manifest.')
- staged_db.write_bytes(database_bytes)
- media_files=[]; static_media_files=[]
- records=payload.get('files')
- if isinstance(records,list):
-  iterable=[]
-  for item in records:
-   if not isinstance(item,dict) or not isinstance(item.get('path'),str) or not isinstance(item.get('base64'),str):
-    raise ValueError('A JSON media file entry is malformed.')
-   iterable.append((item['path'],item['base64'],item.get('sha256')))
-  for name,encoded_file,expected_hash in iterable:
-   try:data=b64decode(encoded_file,validate=True)
-   except Exception as exc:raise ValueError(f'Invalid media encoding for {name}.') from exc
-   if expected_hash and sha256(data).hexdigest()!=expected_hash:raise ValueError(f'Media checksum failed for {name}.')
-   from io import BytesIO as _BytesIO
-   staged=_data_vault_stage_file(name,_BytesIO(data),media_root,'uploads' if name.startswith('uploads/') else 'static')
-   if staged:
-    kind,relative,path=staged
-    (media_files if kind=='uploads' else static_media_files).append((relative,path))
- else:
-  # Version 1 JSON backups stored only a flat uploads filename dictionary.
-  legacy=payload.get('uploads') or {}
-  if not isinstance(legacy,dict): raise ValueError('The legacy uploads section is invalid.')
-  for name,encoded_file in legacy.items():
-   try:data=b64decode(encoded_file,validate=True)
-   except Exception as exc:raise ValueError(f'Invalid legacy upload encoding for {name}.') from exc
-   from io import BytesIO as _BytesIO
-   staged=_data_vault_stage_file('uploads/'+str(name),_BytesIO(data),media_root,'uploads')
-   if staged:
-    kind,relative,path=staged; media_files.append((relative,path))
- return media_files,static_media_files
-
-
-def _data_vault_extract_zip(zip_path, staged_db, media_root):
- media_files=[]; static_media_files=[]; archive_media_names=set()
- with zipfile.ZipFile(zip_path,'r') as archive:
-  infos=[]; database_candidates=[]; manifest_candidates=[]; total=0
-  if len(archive.infolist())>50000: raise ValueError('The ZIP contains too many entries to process safely.')
-  for info in archive.infolist():
-   if info.is_dir(): continue
-   relative=_data_vault_safe_relative(info.filename)
-   if getattr(info,'flag_bits',0)&0x1: raise ValueError('Encrypted ZIP backups are not supported.')
-   total+=info.file_size
-   if total>1500*1024*1024: raise ValueError('The expanded ZIP exceeds the 1.5 GB safety limit.')
-   infos.append((info,relative))
-   if relative.name.lower()=='database.sqlite': database_candidates.append((info,relative))
-   elif relative.name.lower()=='manifest.json': manifest_candidates.append((info,relative))
-  matches=[]
-  for db_info,db_path in database_candidates:
-   for manifest_info,manifest_path in manifest_candidates:
-    if manifest_path.parent==db_path.parent:
-     try: data=json.loads(archive.read(manifest_info).decode('utf-8'))
-     except Exception: continue
-     if isinstance(data,dict) and data.get('format')=='kenya-schools-full-archive' and data.get('version') in (1,2):
-      matches.append((db_info,db_path,manifest_info,data)); break
-  if len(matches)>1:
-   raise ValueError('The ZIP contains more than one recognised Kenya Schools backup. Keep only one database snapshot in the archive.')
-  if len(matches)==1:
-   db_info,db_path,manifest_info,manifest=matches[0]
-  elif len(database_candidates)==1:
-   # Compatibility mode for a project/source ZIP: accept one uniquely named
-   # database.sqlite and validate its schema/integrity in the restore handler.
-   # Code, templates and scripts in that archive are never extracted or run.
-   db_info,db_path=database_candidates[0]
-   manifest_info=None; manifest={}
-  else:
-   raise ValueError('The ZIP must contain exactly one database.sqlite. A recognised Kenya Schools backup manifest is optional for project/source archives; ambiguous ZIPs are rejected.')
-  backup_manifest_info=None; backup_manifest=None
-  for info,relative in infos:
-   if relative.parent==db_path.parent and relative.name.lower()=='backup-manifest.json':
-    backup_manifest_info=info
-    try: backup_manifest=json.loads(archive.read(info).decode('utf-8'))
-    except Exception as exc: raise ValueError('The backup-manifest.json file is unreadable.') from exc
-    if not isinstance(backup_manifest,dict) or backup_manifest.get('format') not in ('kenya-schools-data-vault','kenya-schools-backup-manifest'):
-     raise ValueError('The backup manifest format is not supported.')
-    break
-  with archive.open(db_info) as source, open(staged_db,'wb') as output: shutil.copyfileobj(source,output)
-  for info,relative in infos:
-   if info is db_info or info is manifest_info or info is backup_manifest_info: continue
-   parts=relative.parts
-   if 'uploads' in parts:
-    index=parts.index('uploads')
-    inside=Path(*parts[index+1:])
-    if not inside.parts: raise ValueError('The ZIP has an empty upload path.')
-    with archive.open(info) as source:
-     staged=_data_vault_stage_file(inside.as_posix(),source,media_root,'uploads')
-    if staged:
-     _kind,child,path=staged; media_files.append((child,path)); archive_media_names.add('uploads/'+child.as_posix())
-   elif 'static' in parts:
-    index=parts.index('static')
-    child=Path(*parts[index:])
-    if len(child.parts)>=3 and child.parts[1] in ('images','media','videos'):
-     with archive.open(info) as source: staged=_data_vault_stage_file(child.as_posix(),source,media_root,'static')
-     if staged:
-      _kind,relative_path,path=staged; static_media_files.append((relative_path,path)); archive_media_names.add(relative_path.as_posix())
-  if backup_manifest:
-   database_meta=backup_manifest.get('database') or {}
-   if database_meta.get('size_bytes') is not None and int(database_meta['size_bytes'])!=staged_db.stat().st_size:
-    raise ValueError('The database file size does not match the backup manifest.')
-   expected_hash=database_meta.get('sha256')
-   if expected_hash and _data_vault_sha256(staged_db)!=expected_hash:
-    raise ValueError('The database checksum does not match the backup manifest.')
-   record_counts=database_meta.get('record_counts') or {}
-   check=sqlite3.connect(f'file:{staged_db}?mode=ro',uri=True)
-   try:
-    for table,expected in record_counts.items():
-     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,127}',str(table)):
-      raise ValueError('The backup manifest contains an invalid table name.')
-     exists=check.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone()
-     if not exists: raise ValueError(f'The database is missing manifest table {table}.')
-     actual=check.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0]
-     if actual!=int(expected): raise ValueError(f'Table {table} count mismatch: expected {expected}, found {actual}.')
-   finally: check.close()
-   expected_media=backup_manifest.get('media_files')
-   if isinstance(expected_media,list):
-    missing=sorted(set(expected_media)-archive_media_names)
-    if missing: raise ValueError(f'The ZIP is missing {len(missing)} manifest-listed media files; first: {missing[0]}.')
-    if backup_manifest.get('media_file_count') is not None and int(backup_manifest['media_file_count'])!=len(archive_media_names):
-     raise ValueError('The ZIP media file count does not match its backup manifest.')
-   expected_media_hashes=backup_manifest.get('media_checksums') or {}
-   if not isinstance(expected_media_hashes,dict): raise ValueError('The media checksum manifest is malformed.')
-   for relative,expected_hash in expected_media_hashes.items():
-    safe_path=_data_vault_safe_relative(relative)
-    candidate=media_root/safe_path
-    if not candidate.is_file() or _data_vault_sha256(candidate)!=str(expected_hash):
-     raise ValueError(f'Media checksum validation failed for {relative}.')
- return media_files,static_media_files
-
-
-def _data_vault_storage_status():
- stat=os.statvfs(DATA)
- with conn() as c:
-  tables=[row['name'] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-  counts={table:c.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0] for table in tables}
-  setting=c.execute("SELECT value FROM site_settings WHERE key='repo_database_seed_imported_at'").fetchone()
-  latest=c.execute("SELECT detail,created_at FROM audit_events WHERE action IN ('database_restored','repository_database_seed_imported') ORDER BY id DESC LIMIT 1").fetchone()
- return {
-  'data_path':str(DATA),'database_path':str(DB),'persistent_mount':bool(DATA.is_mount()),'local_storage':not bool(DATA.is_mount()),
-  'database_exists':DB.is_file(),'database_bytes':DB.stat().st_size if DB.is_file() else 0,
-  'disk_free_bytes':stat.f_bavail*stat.f_frsize,'disk_total_bytes':stat.f_blocks*stat.f_frsize,
-  'table_count':len(tables),'record_total':sum(counts.values()),'counts':counts,
-  'repo_seed_imported_at':setting['value'] if setting else '',
-  'repo_seed_available':(BASE/'database.sqlite').is_file(),
-  'latest_restore':dict(latest) if latest else None,
-  'backup_count':len(list(BACKUP.glob('schools-*.sqlite')))
- }
-
-
-@app.get('/admin/data-vault')
-def admin_data_vault():
- r=admin_required()
- if r:return r
- try: status=_data_vault_storage_status()
- except Exception as exc:
-  log_error(exc,'/admin/data-vault/status')
-  return error_page('Storage health check failed','The live database could not be inspected. Check the system error log.',500)
- context=base_context()
- errors=[]
- with conn() as c: errors=[dict(row) for row in c.execute('SELECT level,message,route,created_at FROM admin_errors ORDER BY id DESC LIMIT 8').fetchall()]
- backups=[]
- for item in sorted(BACKUP.glob('schools-*.sqlite'),key=lambda f:f.stat().st_mtime,reverse=True)[:12]:
-  backups.append({'name':item.name,'size_kb':round(item.stat().st_size/1024),'modified':datetime.fromtimestamp(item.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
- context.update(robots='noindex,nofollow',metaTitle='Data Vault | Kenya Schools',activeAdminPage='data-vault',vault=status,vaultErrors=errors,vaultBackups=backups)
- return render_template('admin-data-vault.html',**context)
-
-
-@app.post('/admin/data-vault/backup/sqlite')
-def admin_data_vault_backup_sqlite():
- r=admin_guard()
- if r:return r
- try:
-  path=create_backup()
-  audit('data_vault_sqlite_export','database',None,path.name)
-  return send_file(path,as_attachment=True,download_name=path.name,mimetype='application/vnd.sqlite3')
- except Exception as exc:
-  log_error(exc,'/admin/data-vault/backup/sqlite')
-  return error_page('SQLite export failed','The database snapshot failed validation and was not offered for download.',500)
-
-
-@app.post('/admin/data-vault/backup/json')
-def admin_data_vault_backup_json():
- r=admin_guard()
- if r:return r
- try:
-  path,counts,media_count=create_data_vault_json()
-  audit('data_vault_json_export','database',None,f'{path.name}; {sum(counts.values())} rows; {media_count} media files')
-  return send_file(path,as_attachment=True,download_name=path.name,mimetype='application/json')
- except Exception as exc:
-  log_error(exc,'/admin/data-vault/backup/json')
-  return error_page('JSON export failed',safe(str(exc),350),500)
-
-
-@app.post('/admin/data-vault/backup/zip')
-def admin_data_vault_backup_zip():
- r=admin_guard()
- if r:return r
- try:
-  path,counts,media_count=create_data_vault_zip()
-  audit('data_vault_zip_export','database',None,f'{path.name}; {sum(counts.values())} rows; {media_count} media files')
-  return send_file(path,as_attachment=True,download_name=path.name,mimetype='application/zip')
- except Exception as exc:
-  log_error(exc,'/admin/data-vault/backup/zip')
-  return error_page('Complete ZIP export failed',safe(str(exc),350),500)
-
-
-@app.post('/admin/data-vault/import-repository-seed')
-def admin_data_vault_import_repository_seed():
- r=admin_guard()
- if r:return r
- try:
-  safety=create_backup()
-  result=import_repository_database_seed(force=True)
-  audit('repository_database_seed_imported_manually','database',None,f"{result.get('rows_added',0)} added; {result.get('rows_matched',0)} matched; safety copy {safety.name}")
-  return redirect('/admin/data-vault?seeded=1&added='+str(result.get('rows_added',0))+'&matched='+str(result.get('rows_matched',0)))
- except Exception as exc:
-  log_error(exc,'/admin/data-vault/import-repository-seed')
-  return error_page('Repository import failed','The current database was retained. '+safe(str(exc),300),400)
-
-
-
-@app.post('/admin/data-vault/restore')
-def admin_data_vault_restore():
- r=admin_guard()
- if r:return r
- uploaded=request.files.get('backup_file')
- if not uploaded or not uploaded.filename:return error_page('Choose a backup','Select a .sqlite, .json or complete .zip backup first.')
- filename=safe(uploaded.filename,180)
- suffix=Path(filename).suffix.lower()
- if suffix not in ('.sqlite','.db','.json','.zip'):
-  return error_page('Unsupported backup format','Accepted formats are SQLite (.sqlite/.db), JSON (.json), or a complete Data Vault ZIP (.zip).')
- token=secrets.token_hex(8)
- staged_db=DATA/f'data-vault-restore-{token}.sqlite'
- staged_media=DATA/f'data-vault-media-{token}'
- zip_path=DATA/f'data-vault-upload-{token}.zip'
- media_files=[]; static_media_files=[]; created_media=[]; rollback=None; swapped=False
- try:
-  staged_media.mkdir(parents=True,exist_ok=True)
-  if suffix in ('.sqlite','.db'):
-   raw=uploaded.read()
-   if not raw.startswith(b'SQLite format 3\x00'): raise ValueError('This file does not begin with a valid SQLite database signature.')
-   staged_db.write_bytes(raw)
-  elif suffix=='.json':
-   from base64 import b64decode as _b64decode
-   raw=uploaded.read()
-   payload=json.loads(raw.decode('utf-8'))
-   if not isinstance(payload,dict) or payload.get('format')!='kenya-schools-backup' or payload.get('version') not in (1,2):
-    raise ValueError('Unrecognised JSON backup. Use a Kenya Schools Data Vault JSON export.')
-   media_files,static_media_files=_data_vault_extract_json(payload,staged_db,staged_media)
-  else:
-   uploaded.save(zip_path)
-   media_files,static_media_files=_data_vault_extract_zip(zip_path,staged_db,staged_media)
-  if not staged_db.is_file() or staged_db.stat().st_size<100:
-   raise ValueError('The uploaded file did not contain a usable SQLite database.')
-  source=sqlite3.connect(staged_db,timeout=30)
-  source.row_factory=sqlite3.Row
-  source.execute('PRAGMA foreign_keys=ON')
-  source.execute('PRAGMA busy_timeout=30000')
-  try:
-   integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
-   foreign=source.execute('PRAGMA foreign_key_check').fetchone()
-   if integrity!='ok' or foreign is not None:
-    raise ValueError('The uploaded database failed SQLite integrity or relationship validation.')
-   required={'schools','properties','enquiries','institution_reviews','site_ads','payment_records','site_settings'}
-   tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-   missing=required-tables
-   if missing: raise ValueError('The uploaded database is missing required Kenya Schools tables: '+', '.join(sorted(missing)))
-   migrate_schema(source)
-   source.commit()
-   if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or source.execute('PRAGMA foreign_key_check').fetchone() is not None:
-    raise ValueError('The backup did not pass validation after upgrading it to the current application schema.')
-   table_counts={}
-   for row in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
-    table=row[0]
-    table_counts[table]=source.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0]
-   record_total=sum(table_counts.values())
-  finally: source.close()
-  media_path_map,media_copies=prepare_restore_media(media_files)
-  static_copies,static_existing,static_path_map=prepare_restore_static_media(static_media_files)
-  all_path_map={**media_path_map,**static_path_map}
-  staged=sqlite3.connect(staged_db,timeout=30)
-  try:
-   staged.execute('PRAGMA foreign_keys=ON')
-   apply_restore_media_path_map(staged,all_path_map)
-   staged.commit()
-   if staged.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or staged.execute('PRAGMA foreign_key_check').fetchone() is not None:
-    raise ValueError('The prepared restore failed its final database checks.')
-   staged.execute('PRAGMA journal_mode=DELETE')
-   staged.commit()
-  finally: staged.close()
-  # Exact-snapshot restore: create a pre-restore rollback file, then atomically
-  # swap the validated database. No table is selectively skipped or merged.
-  with DB_LOCK:
-   rollback=create_backup()
-   created_media.extend(copy_restore_media_safely(media_copies,all_path_map,'uploads'))
-   created_media.extend(copy_restore_media_safely(static_copies,all_path_map,'static'))
-   Path(str(DB)+'-wal').unlink(missing_ok=True)
-   Path(str(DB)+'-shm').unlink(missing_ok=True)
-   os.replace(staged_db,DB)
-   swapped=True
-   with conn() as live:
-    live.execute('PRAGMA journal_mode=WAL')
-    check=live.execute('PRAGMA integrity_check').fetchone()[0]
-    violation=live.execute('PRAGMA foreign_key_check').fetchone()
-    if check!='ok' or violation is not None:
-     raise RuntimeError('The activated database failed its post-swap integrity checks.')
-    stamp=now()
-    live.execute("INSERT INTO site_settings(key,value) VALUES('repo_database_seed_imported_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(stamp,))
-    live.execute("INSERT INTO site_settings(key,value) VALUES('data_vault_last_restore_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(stamp,))
-    live.execute('INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',(
-     'database_restored','database',None,
-     f'Exact Data Vault restore from {filename}; {record_total} records across {len(table_counts)} tables; pre-restore safety copy {rollback.name}; {len(created_media)} media files added.',stamp))
-  return redirect('/admin/data-vault?restored=1&records='+str(record_total)+'&tables='+str(len(table_counts))+'&media='+str(len(created_media)))
- except Exception as exc:
-  if swapped and rollback and rollback.is_file():
-   try:
-    with DB_LOCK:
-     Path(str(DB)+'-wal').unlink(missing_ok=True); Path(str(DB)+'-shm').unlink(missing_ok=True)
-     shutil.copy2(rollback,DB)
-   except Exception as rollback_error:
-    app.logger.exception('Data Vault rollback failed: %s',rollback_error)
-  for item in created_media:
-   try:item.unlink(missing_ok=True)
-   except OSError:pass
-  log_error(exc,'/admin/data-vault/restore')
-  app.logger.exception('Data Vault restore failed; rollback copy: %s',rollback.name if rollback else 'not created')
-  return error_page('Restore not completed','The upload was rejected and the previous database was retained. '+safe(str(exc),350),400)
- finally:
-  staged_db.unlink(missing_ok=True)
-  zip_path.unlink(missing_ok=True)
-  shutil.rmtree(staged_media,ignore_errors=True)
-
-
 def maintenance_loop():
  import time
  time.sleep(5)
@@ -3570,6 +2392,8 @@ def maintenance_loop():
    engine_tick=globals().get('global_automation_tick')
    if callable(engine_tick): engine_tick(force=False)
   except Exception as exc: log_error(exc, 'global-opportunities-engine')
+  try: google_indexing_process_queue(limit=5)
+  except Exception as exc: log_error(exc, 'google-indexing-queue')
   if time.monotonic()-last_backup >= 86400:
    try: create_backup(); last_backup=time.monotonic()
    except Exception as exc: log_error(exc, 'scheduled-backup')
@@ -3590,7 +2414,7 @@ def enforce_canonical_origin():
 @app.before_request
 def record_public_visit():
  path=request.path or '/'
- if path.startswith(('/admin','/static','/css','/js','/images','/uploads','/healthz','/pulse_receiver','/track-portal','/ad-qr')) or path in ('/favicon.ico','/robots.txt','/sitemap.xml','/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt'):
+ if path.startswith(('/admin','/static','/css','/js','/images','/uploads','/healthz','/pulse_receiver')) or path in ('/favicon.ico','/robots.txt','/sitemap.xml'):
   return
  # Optional analytics and attribution are off until the visitor opts in.
  if request.cookies.get('schools_analytics') != '1':
@@ -3625,7 +2449,7 @@ def record_public_visit():
    session['acq_first_touch']={'source':acquisition_source,'landing_path':safe(captured.get('landing_path'),240) or path[:240],
     'referrer_host':referrer_host[:160],'utm_source':utm_source,'utm_medium':utm_medium,
     'utm_campaign':utm_campaign,'recorded_at':safe(captured.get('recorded_at'),50) or now()}
-  # Stable pseudonymous browser key; no IP address is stored.
+  # Daily pseudonymous key; no IP address is stored.
   from hashlib import sha256
   raw=(request.cookies.get('schools_visit') or secrets.token_urlsafe(24))
   key=sha256(raw.encode()).hexdigest()
@@ -4950,198 +3774,138 @@ def global_audit(action, record_type, record_id=None, detail=''):
   c.execute('INSERT INTO global_service_audit(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',
             (safe(action,80),safe(record_type,50),record_id,safe(detail,1000),now()))
 
-@app.get('/admin/growth')
-def admin_growth():
- r=admin_required()
- if r:return r
- # First-party analytics are sourced only from the local visitor_events and business tables.
- # All calendar periods are interpreted in Kenya time (UTC+3).
- local_today=datetime.now(timezone(timedelta(hours=3))).date()
- preset=request.args.get('range','30d')
- allowed={'today','7d','30d','90d','6m','12m','3y','month','year','all','custom'}
- if preset not in allowed:preset='30d'
- group=request.args.get('group','day')
- if group not in {'day','week','month','quarter','year'}:group='day'
- date_from=request.args.get('date_from','').strip()
- date_to=request.args.get('date_to','').strip()
+def _google_search_console_token():
+ raw=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON','').strip()
+ file_path=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE','').strip()
+ if not raw and file_path:
+  raw=Path(file_path).read_text(encoding='utf-8')
+ if not raw:raise RuntimeError('Search Console connection is not configured yet. Add the service-account JSON to the Render environment.')
+ try:info=json.loads(raw)
+ except Exception as exc:raise RuntimeError('The Search Console service-account JSON is not valid JSON.') from exc
  try:
-  if preset=='custom':
-   start_date=datetime.strptime(date_from,'%Y-%m-%d').date()
-   end_date=datetime.strptime(date_to,'%Y-%m-%d').date()
-   if end_date<start_date or (end_date-start_date).days>3650:raise ValueError()
-  elif preset=='today':start_date=end_date=local_today
-  elif preset=='7d':end_date=local_today;start_date=end_date-timedelta(days=6)
-  elif preset=='30d':end_date=local_today;start_date=end_date-timedelta(days=29)
-  elif preset=='90d':end_date=local_today;start_date=end_date-timedelta(days=89)
-  elif preset=='6m':end_date=local_today;start_date=end_date-timedelta(days=182)
-  elif preset=='12m':end_date=local_today;start_date=end_date-timedelta(days=364)
-  elif preset=='3y':end_date=local_today;start_date=end_date-timedelta(days=1095)
-  elif preset=='month':end_date=local_today;start_date=local_today.replace(day=1)
-  elif preset=='year':end_date=local_today;start_date=local_today.replace(month=1,day=1)
-  else:start_date=None;end_date=local_today
- except (TypeError,ValueError):
-  preset='30d';end_date=local_today;start_date=end_date-timedelta(days=29)
-  date_from=start_date.isoformat();date_to=end_date.isoformat()
- if preset=='custom':
-  date_from=start_date.isoformat();date_to=end_date.isoformat()
- else:
-  date_from=start_date.isoformat() if start_date else ''
-  date_to=end_date.isoformat()
- if start_date:
-  visitor_where="date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?"
-  visitor_params=(start_date.isoformat(),end_date.isoformat())
- else:
-  visitor_where="date(datetime(created_at,'+3 hours'))<=?"
-  visitor_params=(end_date.isoformat(),)
- # Keep raw events permanently, but exclude technical PWA, tracking and image endpoints from page-view analytics.
- visitor_where += " AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"
- visitor_where_v=visitor_where.replace('created_at','v.created_at').replace('path','v.path')
- group_expr={
-  'day':"date(datetime(created_at,'+3 hours'))",
-  'week':"strftime('%Y-W%W',datetime(created_at,'+3 hours'))",
-  'month':"strftime('%Y-%m',datetime(created_at,'+3 hours'))",
-  'quarter':"(strftime('%Y',datetime(created_at,'+3 hours')) || '-Q' || CAST(((CAST(strftime('%m',datetime(created_at,'+3 hours')) AS INTEGER)-1)/3)+1 AS INTEGER))",
-  'year':"strftime('%Y',datetime(created_at,'+3 hours'))"
- }[group]
+  from google.oauth2 import service_account
+  from google.auth.transport.requests import Request as GoogleAuthRequest
+  credentials=service_account.Credentials.from_service_account_info(info,scopes=['https://www.googleapis.com/auth/webmasters.readonly'])
+  credentials.refresh(GoogleAuthRequest())
+  return credentials.token
+ except ImportError as exc:raise RuntimeError('Google authentication support is not installed. Deploy the updated requirements.txt first.') from exc
+ except Exception as exc:raise RuntimeError('Google could not authenticate the Search Console service account. Check its key and property access.') from exc
+
+def _gsc_http_json(url,token,method='GET',payload=None):
+ data=json.dumps(payload).encode('utf-8') if payload is not None else None
+ headers={'Authorization':'Bearer '+token,'Accept':'application/json'}
+ if data is not None:headers['Content-Type']='application/json'
+ req=urllib.request.Request(url,data=data,headers=headers,method=method)
+ try:
+  with urllib.request.urlopen(req,timeout=22) as response:return json.loads(response.read(2_000_000).decode('utf-8'))
+ except urllib.error.HTTPError as exc:
+  detail=exc.read(3000).decode('utf-8','ignore')
+  raise RuntimeError(f'Search Console API returned HTTP {exc.code}. {detail[:500]}') from exc
+ except Exception as exc:raise RuntimeError('Could not reach the Google Search Console API: '+str(exc)[:260]) from exc
+
+def _gsc_site_property():
+ return os.environ.get('GOOGLE_SEARCH_CONSOLE_PROPERTY','sc-domain:kenyanschools.co.ke').strip()
+
+def _gsc_refresh_snapshot():
+ token=_google_search_console_token(); site=_gsc_site_property(); encoded=quote_plus(site,safe='')
+ end_day=(datetime.now(timezone.utc).date()-timedelta(days=3)); start_day=end_day-timedelta(days=27)
+ body_base={'startDate':start_day.isoformat(),'endDate':end_day.isoformat(),'type':'web'}
+ base='https://www.googleapis.com/webmasters/v3/sites/'+encoded
+ aggregate=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',body_base)
+ daily=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['date'],'rowLimit':28})
+ queries=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['query'],'rowLimit':250})
+ pages=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['page'],'rowLimit':40})
+ countries_devices=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['country','device'],'rowLimit':40})
+ sitemaps=_gsc_http_json(base+'/sitemaps',token,'GET')
+ totals=(aggregate.get('rows') or [{}])[0]
+ report={'property':site,'start_date':start_day.isoformat(),'end_date':end_day.isoformat(),'refreshed_at':datetime.now(timezone.utc).isoformat(),
+  'totals':{'clicks':int(totals.get('clicks',0)),'impressions':int(totals.get('impressions',0)),'ctr':round(float(totals.get('ctr',0))*100,2),'position':round(float(totals.get('position',0)),2)},
+  'queries':[{'query':(r.get('keys') or [''])[0],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0)),'ctr':round(float(r.get('ctr',0))*100,2),'position':round(float(r.get('position',0)),2)} for r in (queries.get('rows') or [])],
+  'pages':[{'page':(r.get('keys') or [''])[0],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0)),'ctr':round(float(r.get('ctr',0))*100,2),'position':round(float(r.get('position',0)),2)} for r in (pages.get('rows') or [])],
+  'daily':[{'date':(r.get('keys') or [''])[0],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0)),'position':round(float(r.get('position',0)),2)} for r in (daily.get('rows') or [])],
+  'countries_devices':[{'country':(r.get('keys') or ['',''])[0],'device':(r.get('keys') or ['',''])[1],'clicks':int(r.get('clicks',0)),'impressions':int(r.get('impressions',0))} for r in (countries_devices.get('rows') or [])],
+  'sitemaps':sitemaps.get('sitemap',[])[:20]}
  with conn() as c:
-  totals=c.execute(f'''WITH ordered AS (
-    SELECT visitor_key,created_at,LAG(created_at) OVER(PARTITION BY visitor_key ORDER BY datetime(created_at),id) AS previous_at
-    FROM visitor_events WHERE {visitor_where}
-   ) SELECT COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS visitors,
-    COALESCE(SUM(CASE WHEN previous_at IS NULL OR (julianday(datetime(created_at))-julianday(datetime(previous_at)))>(30.0/1440.0) THEN 1 ELSE 0 END),0) AS sessions
-   FROM ordered''',visitor_params).fetchone()
-  history=[dict(row) for row in c.execute(f'''WITH ordered AS (
-    SELECT visitor_key,created_at,LAG(created_at) OVER(PARTITION BY visitor_key ORDER BY datetime(created_at),id) AS previous_at
-    FROM visitor_events WHERE {visitor_where}
-   ), periods AS (
-    SELECT {group_expr} AS period,visitor_key,created_at,
-     CASE WHEN previous_at IS NULL OR (julianday(datetime(created_at))-julianday(datetime(previous_at)))>(30.0/1440.0) THEN 1 ELSE 0 END AS session_start
-    FROM ordered
-   ) SELECT period,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS pageviews,SUM(session_start) AS sessions
-     FROM periods GROUP BY period ORDER BY period''',visitor_params).fetchall()]
-  top_pages=[dict(row) for row in c.execute(f'''SELECT path,COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS visitors
-    FROM visitor_events WHERE {visitor_where} GROUP BY path ORDER BY pageviews DESC LIMIT 12''',visitor_params).fetchall()]
-
-  # Comparable previous period: immediately preceding window of the same duration.
-  previous_totals=None
-  comparison_label=''
-  if start_date:
-   period_days=(end_date-start_date).days+1
-   previous_end=start_date-timedelta(days=1)
-   previous_start=previous_end-timedelta(days=period_days-1)
-   prev_where="date(datetime(created_at,'+3 hours')) BETWEEN ? AND ? AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"
-   prev_params=(previous_start.isoformat(),previous_end.isoformat())
-   previous_totals=c.execute(f'''WITH ordered AS (
-     SELECT visitor_key,created_at,LAG(created_at) OVER(PARTITION BY visitor_key ORDER BY datetime(created_at),id) AS previous_at
-     FROM visitor_events WHERE {prev_where}
-    ) SELECT COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS visitors,
-     COALESCE(SUM(CASE WHEN previous_at IS NULL OR (julianday(datetime(created_at))-julianday(datetime(previous_at)))>(30.0/1440.0) THEN 1 ELSE 0 END),0) AS sessions
-    FROM ordered''',prev_params).fetchone()
-   previous_totals=dict(previous_totals);comparison_label=f'{previous_start.isoformat()} to {previous_end.isoformat()}'
-
-  # Top institution profiles combine historic profile counters with consented period traffic.
-  institutions=[dict(row) for row in c.execute(f'''SELECT s.id,s.name,s.slug,s.county,s.category,s.views,
-      COUNT(v.id) AS period_pageviews,COUNT(DISTINCT v.visitor_key) AS period_visitors,
-      (SELECT COUNT(*) FROM enquiries e WHERE e.school_id=s.id AND date(datetime(e.created_at,'+3 hours')) BETWEEN ? AND ?) AS enquiries,
-      (SELECT COUNT(*) FROM institution_reviews ir WHERE ir.school_id=s.id AND date(datetime(ir.created_at,'+3 hours')) BETWEEN ? AND ?) AS reviews
-    FROM schools s LEFT JOIN visitor_events v ON v.path='/school/'||s.slug AND {visitor_where_v}
-    WHERE s.status='published' GROUP BY s.id ORDER BY period_pageviews DESC,s.views DESC LIMIT 80''',
-    (start_date.isoformat() if start_date else '0001-01-01',end_date.isoformat(),start_date.isoformat() if start_date else '0001-01-01',end_date.isoformat(),*visitor_params)).fetchall()]
-  needs_attention=[dict(row) for row in c.execute("""SELECT id,name,slug,county,views,cover_path,website,description,
-    CASE WHEN COALESCE(cover_path,'')='' THEN 'Add a clear campus or institution image'
-         WHEN COALESCE(website,'')='' THEN 'Add the official website'
-         WHEN COALESCE(description,'')='' THEN 'Complete the profile description'
-         ELSE 'Low lifetime profile visits — improve discovery and internal links' END AS improvement
-    FROM schools WHERE status='published' AND (COALESCE(views,0)<10 OR COALESCE(cover_path,'')='' OR COALESCE(website,'')='' OR COALESCE(description,'' )='')
-    ORDER BY COALESCE(views,0),name COLLATE NOCASE LIMIT 12""").fetchall()]
-
-  # Engagement outcomes are reported from their actual business records, not inferred from page views.
-  outcome_start=start_date.isoformat() if start_date else '0001-01-01'
-  outcomes={
-   'enquiries':c.execute("SELECT COUNT(*) FROM enquiries WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'claims':c.execute("SELECT COUNT(*) FROM school_claim_requests WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'profile_corrections':c.execute("SELECT COUNT(*) FROM school_owner_update_requests WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'institution_suggestions':c.execute("SELECT COUNT(*) FROM institution_suggestions WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'owner_registrations':c.execute("SELECT COUNT(*) FROM school_owner_accounts WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'customer_registrations':c.execute("SELECT COUNT(*) FROM customer_accounts WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'workforce_registrations':c.execute("SELECT COUNT(*) FROM workforce_accounts WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'global_profiles':c.execute("SELECT COUNT(*) FROM global_applicant_intakes WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'global_applications':c.execute("SELECT COUNT(*) FROM global_application_requests WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'workforce_applications':c.execute("SELECT COUNT(*) FROM workforce_applications WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'portal_enquiries':c.execute("SELECT COUNT(*) FROM portal_enquiries WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-   'comparison_pageviews':c.execute(f"SELECT COUNT(*) FROM visitor_events WHERE {visitor_where} AND (path LIKE '/compare-schools%' OR path LIKE '/compare%')",visitor_params).fetchone()[0],
-   'paid_directory_payments':c.execute("SELECT COUNT(*) FROM payment_records WHERE status='paid' AND date(datetime(CASE WHEN COALESCE(paid_at,'')<>'' THEN paid_at ELSE created_at END,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
-  }
-  revenue_row=c.execute("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) FROM payment_records WHERE status='paid' AND date(datetime(CASE WHEN COALESCE(paid_at,'')<>'' THEN paid_at ELSE created_at END,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()
-  outcomes['directory_revenue_kes']=round(float(revenue_row[0] or 0))
-  acquisition=[dict(row) for row in c.execute("SELECT COALESCE(NULLIF(acquisition_source,''),'not_measured') AS source,COUNT(*) AS applicants FROM global_applicant_intakes WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ? GROUP BY COALESCE(NULLIF(acquisition_source,''),'not_measured') ORDER BY applicants DESC LIMIT 8",(outcome_start,end_date.isoformat())).fetchall()]
-  # Referrer and device summaries are based only on available opt-in records.
-  referrer_rows=c.execute(f"SELECT referrer,visitor_key,COUNT(*) AS pageviews FROM visitor_events WHERE {visitor_where} GROUP BY referrer,visitor_key ORDER BY pageviews DESC LIMIT 20000",visitor_params).fetchall()
-  device_rows=c.execute(f"SELECT user_agent,visitor_key FROM visitor_events WHERE {visitor_where} GROUP BY visitor_key ORDER BY MAX(id) DESC LIMIT 2000",visitor_params).fetchall()
-
- # Collapse referrer URLs to hostnames. This is directional only; it is not a full attribution model.
- source_map={}
- for row in referrer_rows:
-  ref=(row['referrer'] or '').strip()
-  host=(urlparse(ref).hostname or '').lower() if ref else ''
-  key=host.replace('www.','',1) if host else 'Direct / no referrer'
-  bucket=source_map.setdefault(key,{'source':key,'pageviews':0,'visitor_keys':set()})
-  bucket['pageviews']+=int(row['pageviews'] or 0)
-  if row['visitor_key']:bucket['visitor_keys'].add(row['visitor_key'])
- sources=sorted([{'source':item['source'],'pageviews':item['pageviews'],'visitors':len(item['visitor_keys'])} for item in source_map.values()],key=lambda row:row['pageviews'],reverse=True)[:10]
- devices={'Mobile':0,'Desktop':0,'Tablet':0,'Other':0}
- for row in device_rows:
-  ua=(row['user_agent'] or '').lower()
-  if any(token in ua for token in ('ipad','tablet')):devices['Tablet']+=1
-  elif any(token in ua for token in ('mobile','android','iphone')):devices['Mobile']+=1
-  elif any(token in ua for token in ('windows','macintosh','linux','x11')):devices['Desktop']+=1
-  else:devices['Other']+=1
- period_label=(f'{start_date.isoformat()} to {end_date.isoformat()}' if start_date else f'All recorded history through {end_date.isoformat()}')
- ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Growth & Audience | Kenya Schools',activeAdminPage='growth',
-  growthRange=preset,growthGroup=group,growthStart=date_from,growthEnd=date_to,growthPeriodLabel=period_label,
-  growthTotals=dict(totals),growthPrevious=previous_totals,growthComparisonLabel=comparison_label,
-  growthHistory=history,growthTopPages=top_pages,growthInstitutions=institutions,growthNeedsAttention=needs_attention,
-  growthOutcomes=outcomes,growthSources=sources,growthDevices=devices,growthAcquisition=acquisition,
-  growthGroupLabel={'day':'Daily','week':'Weekly','month':'Monthly','quarter':'Quarterly','year':'Yearly'}[group])
- return render_template('admin-growth.html',**ctx)
-
-@app.get('/admin/search')
-def admin_global_search():
- r=admin_required()
- if r:return r
- query=safe(request.args.get('q'),120).strip()
- results={'institutions':[],'enquiries':[],'messages':[],'opportunities':[],'jobs':[]}
- if len(query)>=2:
-  like='%'+query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
-  with conn() as c:
-   results['institutions']=[dict(row) for row in c.execute("SELECT id,name,slug,county,status,category FROM schools WHERE name LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\' OR county LIKE ? ESCAPE '\\' ORDER BY CASE status WHEN 'published' THEN 0 ELSE 1 END,name COLLATE NOCASE LIMIT 15",(like,like,like)).fetchall()]
-   results['enquiries']=[dict(row) for row in c.execute("SELECT e.id,e.name,e.email,e.message,e.created_at,s.name AS school_name FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id WHERE e.name LIKE ? ESCAPE '\\' OR e.email LIKE ? ESCAPE '\\' OR e.message LIKE ? ESCAPE '\\' ORDER BY e.id DESC LIMIT 12",(like,like,like)).fetchall()]
-   results['messages']=[dict(row) for row in c.execute("SELECT id,name,email,subject,message,created_at FROM contact_messages WHERE name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR subject LIKE ? ESCAPE '\\' OR message LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 12",(like,like,like,like)).fetchall()]
-   results['opportunities']=[dict(row) for row in c.execute("SELECT id,title,country,status,opportunity_type FROM global_opportunities WHERE title LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 10",(like,like)).fetchall()]
-   results['jobs']=[dict(row) for row in c.execute("SELECT id,title,county||' · '||town AS location,status FROM workforce_jobs WHERE title LIKE ? ESCAPE '\\' OR county LIKE ? ESCAPE '\\' OR town LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 10",(like,like,like)).fetchall()]
- result_count=sum(len(items) for items in results.values())
- ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Admin Search | Kenya Schools',activeAdminPage='global-search',globalSearchQuery=query,globalSearchResults=results,globalSearchCount=result_count)
- return render_template('admin-global-search.html',**ctx)
+  row=c.execute("SELECT value FROM site_settings WHERE key='gsc_report_history_json'").fetchone()
+  try:history=json.loads(row['value']) if row and row['value'] else []
+  except Exception:history=[]
+  snapshot={'snapshot_date':datetime.now(timezone.utc).date().isoformat(),'refreshed_at':report['refreshed_at'],'start_date':report['start_date'],'end_date':report['end_date'],**report['totals']}
+  if history and history[-1].get('snapshot_date')==snapshot['snapshot_date']:history[-1]=snapshot
+  else:history.append(snapshot)
+  history=history[-24:]
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_json',?)",(json.dumps(report,ensure_ascii=False),))
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_report_history_json',?)",(json.dumps(history,ensure_ascii=False),))
+  c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
+ return report
 
 @app.get('/admin/search-performance')
 def admin_search_performance():
  r=admin_required()
  if r:return r
- # Legacy external Search Console reports are retired. Search and visitor
- # reporting now uses the site's own first-party records and sitemap outputs.
- return redirect('/admin/growth?source=first-party')
+ with conn() as c:
+  settings={x['key']:x['value'] for x in c.execute("SELECT key,value FROM site_settings WHERE key IN ('gsc_last_report_json','gsc_last_report_error','gsc_last_inspection_json','gsc_report_history_json')")}
+ try:report=json.loads(settings.get('gsc_last_report_json') or '{}')
+ except Exception:report={}
+ try:inspection=json.loads(settings.get('gsc_last_inspection_json') or '{}')
+ except Exception:inspection={}
+ try:history=json.loads(settings.get('gsc_report_history_json') or '[]')
+ except Exception:history=[]
+ applicant_counts=[]; source_counts=[]
+ if report.get('start_date') and report.get('end_date'):
+  try:
+   with conn() as c:
+    applicant_counts=[dict(x) for x in c.execute("SELECT pathway,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY pathway ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
+    source_counts=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(acquisition_source,''),'not_measured') AS source,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY COALESCE(NULLIF(acquisition_source,''),'not_measured') ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
+  except Exception:applicant_counts=[];source_counts=[]
+ # Query opportunities are derived only from Search Console observations; they are not estimated keyword volumes.
+ keyword_opportunities=[]
+ for qrow in report.get('queries',[]):
+  try: impressions=int(qrow.get('impressions',0)); clicks=int(qrow.get('clicks',0)); position=float(qrow.get('position',0)); ctr=float(qrow.get('ctr',0))
+  except (TypeError,ValueError): continue
+  query=safe(qrow.get('query'),180)
+  if impressions<8 or position<1 or position>30: continue
+  low_ctr=ctr<3.0 and impressions>=15
+  keyword_opportunities.append({**qrow,'query':query,'opportunity':'Improve snippet and intent match' if low_ctr else 'Strengthen page and internal links','priority':('High' if impressions>=50 and low_ctr else ('Medium' if impressions>=20 else 'Watch'))})
+ keyword_opportunities.sort(key=lambda x:(0 if x['priority']=='High' else 1 if x['priority']=='Medium' else 2,-x['impressions'],x['position']))
+ keyword_opportunities=keyword_opportunities[:20]
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Search Visibility | Kenya Schools',activeAdminPage='search-performance',gscProperty=_gsc_site_property(),gscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),gscReport=report,gscError=settings.get('gsc_last_report_error',''),gscInspection=inspection,gscHistory=history,gscApplicantCounts=applicant_counts,gscSourceCounts=source_counts)
+ ctx.update(gscKeywordOpportunities=keyword_opportunities)
+ with conn() as c:indexing_stats={r['status']:r['n'] for r in c.execute('SELECT status,COUNT(*) AS n FROM google_indexing_queue GROUP BY status').fetchall()}
+ ctx.update(googleIndexingStats=indexing_stats,googleIndexingConfigured=bool(os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_FILE') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')))
+ return render_template('admin-search-performance.html',**ctx)
 
 @app.post('/admin/search-performance/refresh')
 def admin_search_performance_refresh():
  r=admin_guard()
  if r:return r
- return redirect('/admin/growth?source=first-party')
+ try:
+  _gsc_refresh_snapshot()
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
+ except Exception as exc:
+  safe_error=safe(str(exc),700)
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",(safe_error,))
+ return redirect('/admin/search-performance?refreshed=1')
 
 @app.post('/admin/search-performance/inspect')
 def admin_search_performance_inspect():
  r=admin_guard()
  if r:return r
- return redirect('/admin/growth?source=first-party')
+ raw=safe(request.form.get('inspection_url'),500)
+ target=urljoin(current_site()+'/',raw)
+ expected=urlparse(current_site()); parsed=urlparse(target)
+ if parsed.scheme!='https' or parsed.hostname!=expected.hostname or parsed.username or parsed.password:
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",('Enter a Kenya Schools HTTPS page URL or a path beginning with /.',))
+  return redirect('/admin/search-performance')
+ try:
+  token=_google_search_console_token(); body={'inspectionUrl':target,'siteUrl':_gsc_site_property(),'languageCode':'en-KE'}
+  result=_gsc_http_json('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect',token,'POST',body).get('inspectionResult',{})
+  inspection={'url':target,'inspected_at':datetime.now(timezone.utc).isoformat(),'index_status':result.get('indexStatusResult',{}),'mobile_usability':result.get('mobileUsabilityResult',{}),'rich_results':result.get('richResultsResult',{})}
+  with conn() as c:
+   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_inspection_json',?)",(json.dumps(inspection,ensure_ascii=False),))
+   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
+ except Exception as exc:
+  with conn() as c:c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error',?)",(safe(str(exc),700),))
+ return redirect('/admin/search-performance#url-inspection')
 
 @app.get('/admin/leadership-scorecard')
 def admin_leadership_scorecard():
@@ -5178,6 +3942,7 @@ def admin_leadership_scorecard():
   contact_messages=count_recent('contact_messages',"COALESCE(deleted_at,'')=''")
   global_applicants=count_recent('global_applicant_intakes')
   global_applications=count_recent('global_application_requests')
+  settings={x['key']:x['value'] for x in c.execute("SELECT key,value FROM site_settings WHERE key IN ('gsc_last_report_json','gsc_report_history_json')")}
   authority_rows=[dict(x) for x in c.execute("SELECT * FROM leadership_authority_references ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END,added_at DESC LIMIT 100").fetchall()]
   authority_stats=c.execute("""SELECT COUNT(*) AS total,
     SUM(CASE WHEN status='verified' THEN 1 ELSE 0 END) AS verified,
@@ -5185,6 +3950,10 @@ def admin_leadership_scorecard():
     COUNT(DISTINCT CASE WHEN status='verified' THEN LOWER(TRIM(organisation_name)) END) AS verified_organisations
     FROM leadership_authority_references""").fetchone()
   county_values={str(x['county']).strip().casefold() for x in c.execute("SELECT DISTINCT county FROM schools WHERE status='published' AND TRIM(COALESCE(county,''))<>''").fetchall()}
+ try:gsc_report=json.loads(settings.get('gsc_last_report_json') or '{}')
+ except Exception:gsc_report={}
+ try:gsc_history=json.loads(settings.get('gsc_report_history_json') or '[]')
+ except Exception:gsc_history=[]
  # Use the canonical county list; do not infer missing records from county population totals.
  missing_counties=[county for county in COUNTIES if county.strip().casefold() not in county_values]
  school_dict=dict(school)
@@ -5193,13 +3962,23 @@ def admin_leadership_scorecard():
  school_dict['complete_percent']=round(complete*100/published,1) if published else 0
  school_dict['county_target']=47
  school_dict['county_percent']=round(min(47,int(school_dict.get('counties') or 0))*100/47,1)
+ vis_totals=gsc_report.get('totals') or {}
+ try:
+  sitemap_counts=[]
+  for sm in (gsc_report.get('sitemaps') or []):
+   for item in (sm.get('contents') or []):
+    sitemap_counts.append(item)
+  sitemap_submitted=sum(int(x.get('submitted') or 0) for x in sitemap_counts)
+  sitemap_indexed=sum(int(x.get('indexed') or 0) for x in sitemap_counts)
+ except Exception:sitemap_submitted=sitemap_indexed=0
  ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Leadership Scorecard | Kenya Schools',activeAdminPage='leadership-scorecard',
   leadershipSchools=school_dict,leadershipCategories=categories,leadershipClusters=clusters,leadershipMissingCounties=missing_counties,
   leadershipApprovedReviews=dict(reviews),leadershipPendingUpdates=pending_updates,leadershipClaimedProfiles=owner_profiles,
   leadershipVisits=dict(visits),leadershipRepeatBrowsers=repeat_browsers,leadershipSchoolEnquiries=school_enquiries,
   leadershipPortalEnquiries=portal_enquiries,leadershipContactMessages=contact_messages,leadershipGlobalApplicants=global_applicants,
-  leadershipGlobalApplications=global_applications,leadershipSince=since[:10],
-  leadershipAuthorityRows=authority_rows,leadershipAuthorityStats=dict(authority_stats),
+  leadershipGlobalApplications=global_applications,leadershipSince=since[:10],leadershipGscReport=gsc_report,
+  leadershipGscHistoryCount=len(gsc_history),leadershipGscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),leadershipGscHasReport=bool(gsc_report.get('refreshed_at') and vis_totals),leadershipSitemapSubmitted=sitemap_submitted,
+  leadershipSitemapIndexed=sitemap_indexed,leadershipAuthorityRows=authority_rows,leadershipAuthorityStats=dict(authority_stats),
   leadershipAuthorityTypes=[('school','School'),('university','University'),('education_organisation','Education organisation'),('publisher','Publisher'),('other','Other')],
   leadershipReferenceTypes=[('website_link','Website link'),('citation','Citation in a report or article'),('partnership','Partnership'),('media_mention','Media mention'),('event_or_membership','Event or membership reference'),('other','Other')])
  return render_template('admin-leadership-scorecard.html',**ctx)
@@ -7634,7 +6413,8 @@ def admin_workforce_job_review(job_id):
    status='rejected' if decision=='reject' else 'closed'
    c.execute('UPDATE workforce_jobs SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),job_id))
  audit('workforce_job_review','workforce_job',job_id,decision)
- # Public sitemap.xml remains the source for crawler discovery; no external API call is made.
+ if decision=='publish':google_indexing_enqueue(current_site()+'/jobs/'+job['slug'],'URL_UPDATED')
+ else:google_indexing_enqueue(current_site()+'/jobs/'+job['slug'],'URL_DELETED')
  return redirect('/admin/workforce#jobs')
 
 @app.post('/admin/workforce/payments/<int:payment_id>/review')
@@ -7857,29 +6637,6 @@ def kenya_assistant_support():
  response.headers['Cache-Control']='no-store, no-cache, must-revalidate, max-age=0'
  return response
 
-
-@app.get('/services')
-def services_hub():
- origin=current_site()
- service_items=[
-  {'name':'Find and compare schools','audience':'Parents, learners and families','description':'Discover schools, colleges, TVET institutions and universities by location, level and published profile details. Save options, compare institutions and explore campus maps.','url':origin+'/schools','action':'Explore institutions','kind':'internal','service_type':'Education institution discovery'},
-  {'name':'Promote an institution','audience':'School owners and administrators','description':'Create an institution listing, present campus information and enquire about paid visibility options. Sponsored placement is distinct from institution verification.','url':origin+'/advertise','action':'List or promote a school','kind':'internal','service_type':'Institution listing and advertising'},
-  {'name':'School websites and management portals','audience':'Schools and education providers','description':'Explore digital school presence and portal solutions from Toror Technology and Innovations Limited, including parent, learner and administration workflows.','url':PORTALS_SCHOOL_PORTALS_URL,'action':'Explore school portal solutions','kind':'external','service_type':'School website and portal development'},
-  {'name':'Study and work abroad information','audience':'Kenyan students and applicants','description':'Explore destination guides, scholarship information and reviewed global opportunity listings. Confirm requirements and applications with the official institution, employer or authority.','url':origin+'/opportunities-abroad','action':'Explore global opportunities','kind':'internal','service_type':'International education and opportunity information'},
-  {'name':'Education and specialist jobs','audience':'Job seekers and employers','description':'Browse published education, teaching, ICT and specialist opportunities, or explore professional and specialist hiring directories.','url':origin+'/jobs','action':'Explore jobs','kind':'internal','service_type':'Education employment discovery'},
-  {'name':'Private teachers and tutors','audience':'Families, learners and teachers','description':'Find reviewed teacher and tutor profiles by subject, curriculum, location and lesson format. Check each profile for current availability and published details.','url':origin+'/private-teachers','action':'Find private teachers','kind':'internal','service_type':'Private tutoring discovery'},
-  {'name':'Campus Living','audience':'Students and campus communities','description':'Explore accommodation and student-living services through the connected Campus Living hub. Confirm property details, terms and availability with the provider.','url':'https://trorinovationstech.co.ke/','action':'Visit Campus Living','kind':'external','service_type':'Student accommodation and campus living'},
-  {'name':'School travel and trips','audience':'Schools, parents and trip organisers','description':'Connect with the school travel service for trip planning and travel enquiries. Confirm itineraries, costs, safety arrangements and booking terms directly.','url':'https://travel.trorinovationstech.co.ke/','action':'Explore school travel','kind':'external','service_type':'School travel and trip services'},
-  {'name':'School uniforms and essentials','audience':'Schools, parents and learners','description':'Visit Luxhari for school uniforms and related essentials. Confirm sizing, stock, delivery and return terms with the seller.','url':'https://luxhari.co.ke/','action':'Visit Luxhari','kind':'external','service_type':'School uniforms and essentials'},
-  {'name':'Specialist hiring','audience':'Schools and organisations','description':'Discover reviewed education specialists and professional profiles across relevant service categories.','url':origin+'/specialist-hiring','action':'Find specialists','kind':'internal','service_type':'Specialist recruitment discovery'},
- ]
- hub_url=origin+'/services'
- schema_items=[{'@type':'ListItem','position':i+1,'item':{'@type':'Service','name':item['name'],'serviceType':item['service_type'],'description':item['description'],'url':item['url'],'provider':{'@id':origin+'/#organization'}}} for i,item in enumerate(service_items)]
- schema={'@context':'https://schema.org','@graph':[
-  {'@type':'CollectionPage','@id':hub_url+'#page','name':'Education and School Services in Kenya','description':'A directory of connected education, institution and student services offered through Kenya Schools and its named service partners.','url':hub_url,'inLanguage':'en-KE','isPartOf':{'@id':origin+'/#website'},'mainEntity':{'@type':'ItemList','name':'Kenya Schools services','numberOfItems':len(schema_items),'itemListElement':schema_items}},
-  {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':origin+'/'},{'@type':'ListItem','position':2,'name':'Services','item':hub_url}]}
- ]}
- return page('services',services=service_items,structured_data=schema)
 
 @app.get('/about')
 def about():return page('about')
@@ -8470,8 +7227,6 @@ def admin_dashboard(section='overview'):
  if section not in allowed_sections: abort(404)
  r=admin_required()
  if r:return r
- if section=='system':return redirect('/admin/data-vault')
- if section=='visitors':return redirect('/admin/growth')
  with conn() as c:
   schools=[dict(x) for x in c.execute("SELECT * FROM schools ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'expired' THEN 1 ELSE 2 END,created_at DESC LIMIT 100").fetchall()]
   institution_suggestions=[dict(x) for x in c.execute("SELECT * FROM institution_suggestions ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'needs_info' THEN 1 ELSE 2 END,id DESC LIMIT 150").fetchall()]
@@ -8511,45 +7266,11 @@ def admin_dashboard(section='overview'):
   school_intakes=[dict(x) for x in c.execute("SELECT i.*,s.name AS school_name,o.phone,o.email FROM school_intake_notices i JOIN schools s ON s.id=i.school_id JOIN school_owner_accounts o ON o.id=i.owner_id ORDER BY CASE i.status WHEN 'pending' THEN 0 ELSE 1 END,i.id DESC LIMIT 100").fetchall()]
   school_owners=[dict(x) for x in c.execute("SELECT o.*,s.name AS school_name FROM school_owner_accounts o JOIN schools s ON s.id=o.school_id ORDER BY o.id DESC LIMIT 100").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
-  recent_activity=[dict(x) for x in c.execute('SELECT action,record_type,record_id,detail,created_at FROM audit_events ORDER BY id DESC LIMIT 8').fetchall()]
-  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('claims_pending',"SELECT COUNT(*) FROM school_claim_requests WHERE status='pending'"),('corrections_pending',"SELECT COUNT(*) FROM school_owner_update_requests WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visitors_7d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visitors_30d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('views_7d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('views_30d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
+  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_7d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('visitors_30d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('views_7d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('views_30d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
   if not settings.get('contact_email'):settings['contact_email']='tororinnovations@gmail.com'
-  visitor_range_options=[('today','Today'),('7d','Last 7 days'),('30d','Last 30 days'),('3m','Last 3 months'),('6m','Last 6 months'),('1y','Last 12 months'),('3y','Last 3 years'),('all','All recorded history')]
-  visitor_group_options=[('day','Daily'),('week','Weekly'),('month','Monthly'),('quarter','Quarterly'),('year','Yearly')]
-  visitor_range=request.args.get('range','30d')
-  if visitor_range not in {item[0] for item in visitor_range_options}: visitor_range='30d'
-  visitor_group=request.args.get('group','day')
-  if visitor_group not in {item[0] for item in visitor_group_options}: visitor_group='day'
-  visitor_period_filters={
-   'today':"date(datetime(created_at,'+3 hours'))=date('now','+3 hours')",
-   '7d':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-7 days')",
-   '30d':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-30 days')",
-   '3m':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-3 months')",
-   '6m':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-6 months')",
-   '1y':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-1 year')",
-   '3y':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-3 years')",
-   'all':'1=1'
-  }
-  visitor_group_expressions={
-   'day':"date(datetime(created_at,'+3 hours'))",
-   'week':"strftime('%Y-W%W',datetime(created_at,'+3 hours'))",
-   'month':"strftime('%Y-%m',datetime(created_at,'+3 hours'))",
-   'quarter':"(strftime('%Y',datetime(created_at,'+3 hours')) || '-Q' || CAST(((CAST(strftime('%m',datetime(created_at,'+3 hours')) AS INTEGER)-1)/3)+1 AS INTEGER))",
-   'year':"strftime('%Y',datetime(created_at,'+3 hours'))"
-  }
-  visitor_where=visitor_period_filters[visitor_range] + " AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"
-  visitor_group_expr=visitor_group_expressions[visitor_group]
-  visitor_range_label=dict(visitor_range_options)[visitor_range]
-  visitor_group_label=dict(visitor_group_options)[visitor_group]
-  visitor_report_unique=c.execute(f"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE {visitor_where}").fetchone()[0]
-  visitor_report_views=c.execute(f"SELECT COUNT(*) FROM visitor_events WHERE {visitor_where}").fetchone()[0]
-  visitor_paths=[dict(x) for x in c.execute(f"SELECT path,COUNT(*) AS hits,COUNT(DISTINCT visitor_key) AS visitors FROM visitor_events WHERE {visitor_where} GROUP BY path ORDER BY hits DESC LIMIT 12").fetchall()]
-  visitor_history=[dict(x) for x in c.execute(f"SELECT {visitor_group_expr} AS period,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS views FROM visitor_events WHERE {visitor_where} GROUP BY period ORDER BY period DESC LIMIT 400").fetchall()]
-  max_visitor_views=max((int(row['views'] or 0) for row in visitor_history),default=1) or 1
-  for row in visitor_history: row['bar_width']=max(2,round((int(row['views'] or 0)/max_visitor_views)*100))
-  visitor_history.reverse()
-  visitor_days=visitor_history
+  visitor_paths=[dict(x) for x in c.execute("SELECT path,COUNT(*) AS hits,COUNT(DISTINCT visitor_key) AS visitors FROM visitor_events WHERE created_at>=? GROUP BY path ORDER BY hits DESC LIMIT 12",((datetime.now(timezone.utc)-timedelta(days=7)).isoformat(),)).fetchall()]
+  visitor_days=[dict(x) for x in c.execute("SELECT date(created_at) AS day,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS views FROM visitor_events WHERE created_at>=? GROUP BY date(created_at) ORDER BY day DESC LIMIT 14",((datetime.now(timezone.utc)-timedelta(days=14)).isoformat(),)).fetchall()]
   accounts=[dict(x) for x in c.execute('SELECT * FROM customer_accounts ORDER BY id DESC LIMIT 30').fetchall()]
   payments=[dict(x) for x in c.execute("SELECT p.*,a.full_name,a.phone,a.email,s.name AS school_name FROM payment_records p LEFT JOIN customer_accounts a ON a.id=p.account_id LEFT JOIN schools s ON s.id=p.school_id ORDER BY p.id DESC LIMIT 40").fetchall()]
   c.execute("UPDATE referral_rewards SET status='payable' WHERE status='pending_clearance' AND available_at<=?",(now(),))
@@ -8570,17 +7291,14 @@ def admin_dashboard(section='overview'):
    database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
   except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,recentActivity=recent_activity,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,visitorHistory=visitor_history,visitorRange=visitor_range,visitorRangeLabel=visitor_range_label,visitorGroup=visitor_group,visitorGroupLabel=visitor_group_label,visitorRangeOptions=visitor_range_options,visitorGroupOptions=visitor_group_options,visitorReportUnique=visitor_report_unique,visitorReportViews=visitor_report_views,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
  if section=='inbox':
   try: selected_id=int(request.args.get('id','0') or 0)
   except (TypeError,ValueError): selected_id=0
   selected_type=safe(request.args.get('type'),20)
   with conn() as inbox_conn:
    inbox_threads,selected_thread=build_admin_inbox_threads(inbox_conn,selected_type,selected_id,mark_selected=True)
-  inbox_unread_count=sum(1 for item in inbox_threads if item['unread'])
-  inbox_notifications_view=request.args.get('view')=='notifications'
-  if inbox_notifications_view:inbox_threads=[item for item in inbox_threads if item['unread']]
-  ctx.update(inboxThreads=inbox_threads,selectedThread=selected_thread,inboxUnreadCount=inbox_unread_count,inboxNotificationsView=inbox_notifications_view)
+  ctx.update(inboxThreads=inbox_threads,selectedThread=selected_thread,inboxUnreadCount=sum(1 for item in inbox_threads if item['unread']))
   return render_template('admin-inbox.html',**ctx)
  return render_template('admin-dashboard.html',**ctx)
 @app.get('/admin/directory')
@@ -8890,7 +7608,7 @@ def backup_download():
 def admin_backup_file_download(filename):
  r=admin_required()
  if r:return r
- if not re.fullmatch(r'schools-\d{8}T\d{6}Z(?:-[a-f0-9]{6})?\.sqlite',filename):abort(404)
+ if not re.fullmatch(r'schools-\d{8}T\d{6}Z\.sqlite',filename):abort(404)
  backup_file=BACKUP/filename
  if not backup_file.is_file():abort(404)
  return send_file(backup_file,as_attachment=True,download_name=filename,mimetype='application/vnd.sqlite3')
@@ -8988,14 +7706,178 @@ def backup_json_download():
 
 @app.post('/admin/restore')
 def admin_restore():
-    """Backward-compatible endpoint for the full-backup form on the admin dashboard.
+ r=admin_guard()
+ if r:return r
+ uploaded_file=request.files.get('backup_file')
+ if not uploaded_file or not uploaded_file.filename:return error_page('Choose a backup','Select a complete ZIP, SQLite or JSON backup file first.')
+ tmp=DATA/f'restore-{secrets.token_hex(6)}.sqlite'
+ rollback=None
+ swapped=False
+ finalized=False
+ try:
+  media_files=[]
+  zip_restore=uploaded_file.filename.lower().endswith('.zip')
+  staged_media_dir=DATA/f'restore-media-{secrets.token_hex(6)}'
+  zip_tmp=DATA/f'restore-archive-{secrets.token_hex(6)}.zip'
+  if zip_restore:
+   uploaded_file.save(zip_tmp)
+   staged_media_dir.mkdir(parents=True,exist_ok=True)
+   total_uncompressed=0
+   with zipfile.ZipFile(zip_tmp,'r') as archive:
+    names=archive.namelist()
+    if 'database.sqlite' not in names: raise ValueError('The ZIP archive does not contain database.sqlite.')
+    manifest=json.loads(archive.read('manifest.json').decode('utf-8')) if 'manifest.json' in names else {}
+    if manifest.get('format')!='kenya-schools-full-archive' or manifest.get('version')!=1: raise ValueError('Unrecognised full archive format.')
+    for info in archive.infolist():
+     if info.is_dir(): continue
+     name=Path(info.filename)
+     if name.is_absolute() or '..' in name.parts or '\\' in info.filename or ':' in info.filename: raise ValueError('The archive contains an unsafe file path.')
+     total_uncompressed += info.file_size
+     if total_uncompressed > 1500*1024*1024: raise ValueError('The expanded archive exceeds the 1.5 GB safety limit.')
+     if info.filename=='database.sqlite':
+      with archive.open(info) as source_file, open(tmp,'wb') as target_file: shutil.copyfileobj(source_file,target_file)
+     elif info.filename.startswith('uploads/'):
+      relative=Path(*name.parts[1:])
+      if not relative.parts or any(part in ('','.','..') for part in relative.parts): raise ValueError('The archive contains an invalid media path.')
+      destination=staged_media_dir/relative
+      destination.parent.mkdir(parents=True,exist_ok=True)
+      with archive.open(info) as source_file, open(destination,'wb') as target_file: shutil.copyfileobj(source_file,target_file)
+   for media in staged_media_dir.rglob('*'):
+    if media.is_file(): media_files.append((media.relative_to(staged_media_dir),media))
+  else:
+   raw=uploaded_file.read()
+  if not zip_restore and uploaded_file.filename.lower().endswith('.json'):
+   from base64 import b64decode
+   payload=json.loads(raw.decode('utf-8'))
+   if payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:raise ValueError('Unrecognised backup format')
+   tmp.write_bytes(b64decode(payload['database_base64'],validate=True))
+   for name,encoded in (payload.get('uploads',{}) or {}).items():
+    safe_name=secure_filename(name)
+    if safe_name and len(safe_name)<180:
+     content=b64decode(encoded,validate=True)
+     if len(content)<=12*1024*1024:media_files.append((safe_name,content))
+  elif not zip_restore:
+   tmp.write_bytes(raw)
 
-    Older dashboard markup and saved admin pages submit to /admin/restore.
-    Delegate the uploaded file to the same validated Data Vault restore pipeline
-    used by the newer Data Vault screen; do not redirect and discard the upload.
-    """
-    return admin_data_vault_restore()
+  # Validate the uploaded source before touching the live database.
+  source=sqlite3.connect(tmp,timeout=30)
+  try:
+   source_integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
+   source_tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  finally:
+   source.close()
+  if source_integrity!='ok' or not {'schools','properties','enquiries'}.issubset(source_tables):
+   raise ValueError('Backup is not a valid Kenya Schools database')
 
+  # Migrate the staged copy using the exact same complete migration function
+  # used at application startup. The old implementation replaced the live DB
+  # first and applied only a partial list of migrations, which left columns
+  # such as enquiries.deleted_at missing and made /admin return HTTP 500.
+  staged=sqlite3.connect(tmp,timeout=30)
+  staged.row_factory=sqlite3.Row
+  staged.execute('PRAGMA foreign_keys=ON')
+  staged.execute('PRAGMA busy_timeout=30000')
+  try:
+   migrate_schema(staged)
+   staged.commit()
+   staged.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+   staged.execute('PRAGMA journal_mode=DELETE')
+   staged.commit()
+   migrated_integrity=staged.execute('PRAGMA integrity_check').fetchone()[0]
+   migrated_tables={row[0] for row in staged.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+   required_columns={
+    'schools':{'photos_json','whatsapp','manual_featured_rank','promotion_expires_at','requested_tier','requested_duration_days'},
+    'enquiries':{'deleted_at'},
+    'contact_messages':{'deleted_at'},
+    'portal_enquiries':{'tracking_code','access_token_hash','requirements_json','quote_breakdown_json','quote_total','deposit_amount','deposit_paid_at','portal_status','progress_note','portal_url','updated_at','deleted_at'},
+    'site_ads':{'placement','video_path','sort_order','active'},
+    'payment_records':{'school_id','referral_id','duration_days','paid_at','portal_enquiry_id'},
+   }
+   if migrated_integrity!='ok':raise ValueError('The migrated backup did not pass SQLite integrity validation')
+   expected_tables={'schools','properties','enquiries','admin_errors','site_ads','site_ad_clicks','site_ad_versions','site_ad_impressions','school_claim_requests','message_thread_replies','message_access','referral_partners','school_referrals','referral_rewards'}
+   if not expected_tables.issubset(migrated_tables):
+    raise ValueError('The backup is missing required Kenya Schools application tables')
+   for table,expected in required_columns.items():
+    actual={row['name'] for row in staged.execute(f'PRAGMA table_info("{table}")')}
+    missing=expected-actual
+    if missing:raise ValueError(f'Backup migration is incomplete for {table}: {", ".join(sorted(missing))}')
+  finally:
+   staged.close()
+
+  # Keep a rollback copy and swap only after the staged database is completely
+  # migrated and validated. The lock prevents other request threads opening
+  # the database during the short atomic replacement. Filesystem sessions and
+  # the persistent signing key are deliberately not touched, so admin stays in.
+  with DB_LOCK:
+   # Preserve the live advertising setup immediately before the atomic swap.
+   # This intentionally ignores ads in the uploaded backup: the owner's
+   # current campaigns/scenes remain the default advertising state after reset.
+   staged_ads=sqlite3.connect(tmp,timeout=30)
+   staged_ads.row_factory=sqlite3.Row
+   staged_ads.execute('PRAGMA foreign_keys=ON')
+   try:
+    if zip_restore:
+     preserved_ads='restored from full ZIP archive'
+     with conn() as current: current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    else:
+     with conn() as current:
+      preserved_ads=preserve_live_advertising(current,staged_ads)
+      current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    staged_ads.commit()
+    if staged_ads.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
+     raise ValueError('The restored database failed integrity validation after preserving current advertisements')
+   finally:
+    staged_ads.close()
+   rollback=create_backup()
+   Path(str(DB)+'-wal').unlink(missing_ok=True)
+   Path(str(DB)+'-shm').unlink(missing_ok=True)
+   os.replace(tmp,DB)
+   swapped=True
+   with conn() as restored:
+    restored.execute('PRAGMA journal_mode=WAL')
+    check=restored.execute('PRAGMA integrity_check').fetchone()[0]
+    if check!='ok':raise ValueError('Restored database failed its final integrity check')
+  finalized=True
+
+  # The database is now committed. Media is restored separately; a failed
+  # optional media copy must never undo a sound database restore.
+  for media_item in media_files:
+   try:
+    if zip_restore:
+     relative,source_path=media_item
+     destination=UPLOAD/relative
+     destination.parent.mkdir(parents=True,exist_ok=True)
+     shutil.copy2(source_path,destination)
+    else:
+     name,content=media_item
+     (UPLOAD/name).write_bytes(content)
+   except OSError as media_error:log_error(media_error,'/admin/restore-media')
+  zip_tmp.unlink(missing_ok=True)
+  shutil.rmtree(staged_media_dir,ignore_errors=True)
+  try:
+   audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; current advertisements preserved ({preserved_ads}); pre-restore copy {rollback.name}')
+  except Exception:
+   app.logger.exception('Database restored, but its audit event could not be written')
+  return redirect('/admin?restored=1')
+ except Exception as e:
+  tmp.unlink(missing_ok=True)
+  try: zip_tmp.unlink(missing_ok=True)
+  except Exception: pass
+  try: shutil.rmtree(staged_media_dir,ignore_errors=True)
+  except Exception: pass
+  # Never leave the service on a failed replacement. Restore the pre-restore
+  # database file and keep the existing upload directory and admin session.
+  if swapped and not finalized and rollback and rollback.exists():
+   try:
+    with DB_LOCK:
+     Path(str(DB)+'-wal').unlink(missing_ok=True)
+     Path(str(DB)+'-shm').unlink(missing_ok=True)
+     shutil.copy2(rollback,DB)
+   except Exception as rollback_error:
+    app.logger.exception('Automatic database rollback failed: %s',rollback_error)
+  log_error(e,'/admin/restore')
+  app.logger.exception('Database restore rejected; existing live data retained')
+  return error_page('Restore not completed','The backup could not be safely restored. Your previous database and admin session have been kept. Check the admin error log or contact support.',400)
 
 @app.post('/admin/payments/<int:rid>/update')
 def admin_payment_update(rid):
@@ -9137,7 +8019,7 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
-  fixed=['/','/services','/schools','/find-school','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya','/jobs']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+  fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya','/jobs']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
   live_jobs=[dict(r) for r in c.execute("""SELECT j.slug,j.updated_at FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) ORDER BY j.id DESC""",(t,)).fetchall()]
   tutor_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active'""").fetchone()[0]
   live_tutors=[dict(r) for r in c.execute("""SELECT DISTINCT p.public_slug,p.updated_at FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]

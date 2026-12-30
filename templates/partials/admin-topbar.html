@@ -1,29 +1,20 @@
 <header class="admin-topbar admin-topbar-v13">
-  <div class="admin-topbar-left">
-    <button class="admin-nav-toggle" type="button" data-admin-nav-toggle aria-controls="admin-sidebar" aria-expanded="true" aria-label="Collapse navigation"><span>☰</span></button>
-    <a class="brand" href="/admin" aria-label="Kenya Schools administration">
-      <img class="brand-avatar" src="/images/kenya-schools-profile.jpg?v=ks-brand-original-20261229" alt="Kenya Schools">
-      <span class="brand-copy"><strong>KENYA SCHOOLS</strong><small>ADMIN WORKSPACE</small></span>
-    </a>
-  </div>
-  <form class="admin-global-search" action="/admin/search" method="get" role="search">
-    <span aria-hidden="true">⌕</span><input type="search" name="q" value="{{ globalSearchQuery|default('') }}" minlength="2" maxlength="120" placeholder="Search institutions, enquiries, messages, jobs…" aria-label="Search across Kenya Schools administration">
-    <kbd>Enter</kbd>
-  </form>
+  <a class="brand" href="/admin" aria-label="Kenya Schools administration">
+    <img class="brand-avatar" src="/images/kenya-schools-profile.jpg?v=ks-brand-original-20261229" alt="Kenya Schools">
+    <img class="kenya-flag" src="/images/kenya-flag.webp?v=ks-brand-original-20261229" alt="Kenya" width="28" height="19">
+    <span class="brand-copy"><strong>KENYA SCHOOLS</strong><small>ADMIN WORKSPACE</small></span>
+  </a>
+  <nav class="admin-quick-nav" aria-label="Quick admin access">
+    <a class="{{ 'is-active' if activeAdminPage|default('')=='institutions' else '' }}" href="/admin/institutions">Institutions</a>
+    <a class="{{ 'is-active' if request.path=='/admin/directory' else '' }}" href="/admin/directory">Directory</a>
+    <a class="{{ 'is-active' if activeAdminPage|default('')=='inbox' else '' }}" href="/admin/inbox">Inbox <b class="admin-nav-count" data-notification-count hidden>0</b></a>
+    <a class="{{ 'is-active' if request.path=='/admin/ad-studio' else '' }}" href="/admin/ad-studio">Ads</a>
+    <a class="{{ 'is-active' if activeAdminPage|default('')=='reviews' else '' }}" href="/admin/reviews">Reviews</a>
+    <a class="{{ 'is-active' if request.path.startswith('/admin/search-performance') else '' }}" href="/admin/search-performance">Search</a>
+  </nav>
   <div class="admin-actions admin-actions-v13">
-    <details class="admin-quick-actions">
-      <summary>＋ Quick actions</summary>
-      <div class="admin-quick-actions-menu">
-        <a href="/admin/directory">Add / edit institution</a>
-        <a href="/admin/inbox">Reply to an enquiry</a>
-        <a href="/admin/ad-studio">Create advertising</a>
-        <a href="/admin/global-opportunities">Manage opportunities</a>
-        <a href="/admin/workforce">Manage jobs &amp; learning</a>
-      </div>
-    </details>
-    <a class="admin-notification-link" href="/admin/inbox?view=notifications" aria-label="Open notifications" title="Notifications">♢<b class="admin-nav-count" data-notification-count hidden>0</b></a>
-    <button type="button" class="ks-notify-enable" data-enable-notifications title="Enable browser alerts">Alerts</button>
-    <a class="admin-public-link" href="/" target="_blank" rel="noopener">View site ↗</a>
+    <button type="button" class="ks-notify-enable" data-enable-notifications>Enable alerts</button>
+    <a class="admin-public-link" href="/" target="_blank" rel="noopener">View website ↗</a>
     <form action="/admin/logout" method="post"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-outline" type="submit">Sign out</button></form>
   </div>
 </header>

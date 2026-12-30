@@ -86,19 +86,19 @@
           <div class="admin-panel-heading">
             <div>
               <div class="eyebrow">STEP 1 · UPLOAD BACKUP</div>
-              <h2>Choose a backup to recover from</h2>
-              <p class="admin-muted">Upload a complete ZIP, SQLite database or supported JSON backup. The selected categories below are imported safely without replacing the rest of your live website.</p>
+              <h2>Choose the SQLite backup to recover from</h2>
+              <p class="admin-muted">Upload the backup file you want to recover messages, advertising and basic business information from.</p>
             </div>
           </div>
           <div class="restore-panel" style="border-color:#b8d6ca;background:#f4fbf7">
             <h3>Safe by design</h3>
-            <p>This screen reads only selected content tables from ZIP, SQLite or JSON backups. It does not replace the schools directory, orders, payment records, accounts or website design.</p>
+            <p>This screen reads only selected content tables. Even when you upload a full SQLite backup, this tool ignores the schools table and does not import directory, order, payment, account or website configuration records.</p>
           </div>
           <form method="post" action="/admin/selective-restore/preview" enctype="multipart/form-data" class="restore-panel">
             <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-            <label for="selective-backup-file"><strong>Backup file</strong></label>
-            <input id="selective-backup-file" type="file" name="backup_file" accept=".zip,.sqlite,.db,.json,application/zip,application/json,application/vnd.sqlite3" required>
-            <small class="admin-field-help">Accepted formats: complete ZIP, SQLite (.sqlite/.db), or Kenya Schools JSON · Maximum upload size: 120 MB. ZIP contents are checked before the database is staged; application code is never extracted.</small>
+            <label for="selective-backup-file"><strong>SQLite backup file</strong></label>
+            <input id="selective-backup-file" type="file" name="backup_file" accept=".sqlite,.db,application/vnd.sqlite3" required>
+            <small class="admin-field-help">Accepted formats: .sqlite and .db · Maximum file size: 120 MB. Your uploaded file is staged privately for this administrator session.</small>
             <button class="button button-dark" type="submit">Upload & preview recoverable content</button>
           </form>
         </section>
@@ -112,5 +112,5 @@
   </div>
   <div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
 </main>
-<script src="/js/admin-workspace.js?v=ks-release-55-admin-growth-workspace" defer></script>
+<script src="/js/admin-workspace.js?v=ks-release-47-brand-assets" defer></script>
 </body></html>
