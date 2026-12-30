@@ -26,11 +26,11 @@
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage in ['ad-studio','featured'] else '' }}" href="/admin/ad-studio" title="Advertising and featured placements">Advertising &amp; featured</a>
   </details>
 
-  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['growth','visitors','search-performance','leadership-scorecard'] else '' }}>
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['growth','visitors','leadership-scorecard'] else '' }}>
     <summary title="Growth & Visibility"><span class="admin-nav-group-icon">↗</span><span class="admin-nav-group-label">Growth &amp; Visibility</span><span class="admin-nav-chevron">⌄</span></summary>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='growth' else '' }}" href="/admin/growth" title="Growth overview">Growth overview</a>
     <a class="admin-nav-sub" href="/admin/growth#traffic" title="Visitors and traffic">Visitors &amp; traffic</a>
-    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='search-performance' else '' }}" href="/admin/search-performance" title="Google Search performance">Google Search</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='search-performance' else '' }}" href="/admin/search-performance" title="First-party site insights">First-party insights</a>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='leadership-scorecard' else '' }}" href="/admin/leadership-scorecard" title="Institution performance">Institution performance</a>
   </details>
 
@@ -41,11 +41,10 @@
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='marketplace' else '' }}" href="/admin/marketplace" title="Accommodation">Accommodation</a>
   </details>
 
-  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['settings','system','selective-restore'] else '' }}>
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['settings','system','data-vault'] else '' }}>
     <summary title="System & Settings"><span class="admin-nav-group-icon">⚙</span><span class="admin-nav-group-label">System &amp; Settings</span><span class="admin-nav-chevron">⌄</span></summary>
     <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='settings' else '' }}" href="/admin/settings" title="Business settings">Business settings</a>
-    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='system' else '' }}" href="/admin/system#system" title="System health and error logs">System health &amp; logs</a>
-    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='selective-restore' else '' }}" href="/admin/selective-restore" title="Backups and selective restore">Backups &amp; restore</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage in ['system','data-vault'] else '' }}" href="/admin/data-vault" title="Live database, storage, backups and restore">Data Vault</a>
   </details>
   <div class="admin-sidebar-bottom"><span class="admin-online-dot"></span><span>Kenya Schools · Secure admin</span></div>
 </aside>

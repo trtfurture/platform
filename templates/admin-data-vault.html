@@ -1,0 +1,92 @@
+{% include 'partials/head.html' %}
+<main class="admin-shell" data-admin-site>
+  {% include 'partials/admin-topbar.html' %}
+  <div class="admin-layout">
+    {% include 'partials/admin-nav.html' %}
+    <div class="admin-content">
+      <section class="admin-welcome">
+        <div>
+          <div class="eyebrow">KENYA SCHOOLS · FIRST-PARTY DATA</div>
+          <h1>Data Vault</h1>
+          <p>One home for the live database, verified storage, full exports and safe recovery.</p>
+        </div>
+        <a class="button button-outline" href="/admin">Back to dashboard</a>
+      </section>
+
+      {% if request.args.get('restored') == '1' %}
+      <section class="admin-panel" role="status" style="border-color:#b8d6ca;background:#f4fbf7">
+        <div class="eyebrow">RESTORE VERIFIED</div><h2>The uploaded database is now active</h2>
+        <p>{{ request.args.get('records','0') }} records across {{ request.args.get('tables','0') }} tables were restored. {{ request.args.get('media','0') }} media files were added. A pre-restore safety copy was made automatically.</p>
+      </section>
+      {% endif %}
+      {% if request.args.get('seeded') == '1' %}
+      <section class="admin-panel" role="status" style="border-color:#b8d6ca;background:#f4fbf7">
+        <div class="eyebrow">GITHUB DATA IMPORTED</div><h2>The repository database has been reconciled</h2>
+        <p>{{ request.args.get('added','0') }} missing records were added and {{ request.args.get('matched','0') }} existing records were matched. Live records were not intentionally deleted. A safety snapshot was created first.</p>
+      </section>
+      {% endif %}
+
+      <section class="admin-panel">
+        <div class="admin-panel-heading"><div><div class="eyebrow">LIVE STORAGE</div><h2>Where the live data actually lives</h2></div><span class="status-pill {{ 'approved' if vault.persistent_mount else 'pending' }}">{{ 'Persistent disk verified' if vault.persistent_mount else 'Mount not verified' }}</span></div>
+        <div class="admin-stats">
+          <div><small>Published institutions database</small><strong>{{ '{:,}'.format(vault.counts.get('schools',0)) }}</strong></div>
+          <div><small>Reviews in database</small><strong>{{ '{:,}'.format(vault.counts.get('institution_reviews',0)) }}</strong></div>
+          <div><small>Messages & enquiries</small><strong>{{ '{:,}'.format(vault.counts.get('enquiries',0)+vault.counts.get('contact_messages',0)+vault.counts.get('portal_enquiries',0)) }}</strong></div>
+          <div><small>Tables · all records</small><strong>{{ '{:,}'.format(vault.table_count) }} · {{ '{:,}'.format(vault.record_total) }}</strong></div>
+        </div>
+        <div class="restore-panel">
+          <p><strong>Live database:</strong> <code>{{ vault.database_path }}</code></p>
+          <p><strong>Persistent data directory:</strong> <code>{{ vault.data_path }}</code></p>
+          <p><strong>Database size:</strong> {{ (vault.database_bytes / 1048576)|round(2) }} MB · <strong>Disk free:</strong> {{ (vault.disk_free_bytes / 1073741824)|round(2) }} GB of {{ (vault.disk_total_bytes / 1073741824)|round(2) }} GB</p>
+          <p><strong>GitHub seed import:</strong> {% if vault.repo_seed_imported_at %}completed {{ vault.repo_seed_imported_at }}{% else %}not recorded yet{% endif %} · {% if vault.repo_seed_available %}<code>/database.sqlite</code> is present in the deployed repository{% else %}no repository-root database.sqlite found{% endif %}.</p>
+          <p class="admin-muted">A GitHub rebuild must never switch the live database to the repository checkout or /tmp. In production, the app now refuses to start unless the configured persistent disk is mounted and writable.</p>
+        </div>
+        {% if vault.repo_seed_available %}
+        <form method="post" action="/admin/data-vault/import-repository-seed" onsubmit="return confirm('Merge the database.sqlite stored in GitHub into the live database? Existing live records will be retained, and a safety backup will be created first.')">
+          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+          <button class="button button-outline" type="submit">Merge GitHub database into live storage</button>
+        </form>
+        {% endif %}
+      </section>
+
+      <section class="admin-panel">
+        <div class="admin-panel-heading"><div><div class="eyebrow">BACKUP EXPORTS</div><h2>Download your own data in three formats</h2><p class="admin-muted">Every export is made from the active live database, not from a stale copy in the repository.</p></div></div>
+        <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+          <div class="restore-panel"><h3>SQLite database</h3><p>Exact database snapshot for database tools, migration and direct recovery. Does not contain uploaded media bytes.</p><form method="post" action="/admin/data-vault/backup/sqlite"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download .sqlite</button></form></div>
+          <div class="restore-panel"><h3>Portable JSON</h3><p>Database plus media encoded into JSON. Convenient for data interchange; larger than ZIP because files are base64 encoded.</p><form method="post" action="/admin/data-vault/backup/json"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download .json</button></form></div>
+          <div class="restore-panel"><h3>Complete data ZIP</h3><p>Full database, every uploaded file and managed static image/media, with checksums and table counts for validation.</p><form method="post" action="/admin/data-vault/backup/zip"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download complete .zip</button></form></div>
+        </div>
+        <p class="admin-muted">The application source code and deployment configuration remain version-controlled in GitHub. The data ZIP carries the live database and media; it does not overwrite running Python, templates or JavaScript during restore.</p>
+      </section>
+
+      <section class="admin-panel">
+        <div class="admin-panel-heading"><div><div class="eyebrow">FULL DATABASE RESTORE</div><h2>Restore SQLite, JSON or complete ZIP</h2><p class="admin-muted">Upload a backup previously exported by this Data Vault or a compatible Kenya Schools backup.</p></div></div>
+        <div class="restore-panel" style="border-color:#c5d4e5;background:#f5f8fc">
+          <h3>What restore does</h3>
+          <p>It validates the database integrity, foreign-key relationships, required application tables and the backup manifest where present. Uploaded media is restored without overwriting different live files. The database is then activated as the exact uploaded snapshot.</p>
+          <p><strong>Before activation:</strong> the current live database is saved as a safety copy. This is a full replacement, not a merge; any changes made after the backup date will be available in that safety copy but will not be in the restored snapshot.</p>
+        </div>
+        <form method="post" action="/admin/data-vault/restore" enctype="multipart/form-data" class="restore-panel" onsubmit="return confirm('Restore this complete database snapshot and replace the current live database? A safety backup will be made first. Continue only if this is the backup you intend to activate.')">
+          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+          <label for="vault-backup-file"><strong>Choose backup file</strong></label>
+          <input id="vault-backup-file" type="file" name="backup_file" accept=".sqlite,.db,.json,.zip,application/zip,application/json,application/vnd.sqlite3" required>
+          <small class="admin-field-help">Accepted: .sqlite, .db, .json, or complete .zip · Upload limit: 800 MB · Code archives are not valid data backups.</small>
+          <button class="button button-dark" type="submit">Validate and restore full database</button>
+        </form>
+      </section>
+
+      <section class="admin-panel">
+        <h2>Recent safety backups</h2>
+        <p class="admin-muted">Automatic and pre-restore SQLite snapshots saved on the persistent disk.</p>
+        {% if vaultBackups %}<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Backup file</th><th>Size</th><th>Saved</th><th>Action</th></tr></thead><tbody>{% for item in vaultBackups %}<tr><td><code>{{ item.name }}</code></td><td>{{ item.size_kb }} KB</td><td>{{ item.modified }}</td><td><a class="mini-button" href="/admin/backup/files/{{ item.name }}">Download</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty-inline">No automatic safety snapshots have been created yet.</p>{% endif %}
+      </section>
+
+      <section class="admin-panel"><h2>Database table inventory</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Table</th><th>Records</th></tr></thead><tbody>{% for table,count in vault.counts|dictsort %}<tr><td><code>{{ table }}</code></td><td>{{ '{:,}'.format(count) }}</td></tr>{% endfor %}</tbody></table></div></section>
+
+      <section class="admin-panel"><h2>Recent system errors</h2>{% if vaultErrors %}<div class="error-log-list">{% for item in vaultErrors %}<details><summary><strong>{{ item.message }}</strong><small>{{ formatDate(item.created_at) }} · {{ item.route }}</small></summary></details>{% endfor %}</div>{% else %}<p class="empty-inline">No recent application errors.</p>{% endif %}</section>
+    </div>
+  </div>
+  <div class="ks-admin-toast" data-admin-toast role="status" aria-live="polite"></div>
+</main>
+<script src="/js/admin-workspace.js?v=ks-data-vault-1" defer></script>
+</body></html>
