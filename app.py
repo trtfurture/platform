@@ -1,6 +1,7 @@
 import os, re, json, hmac, secrets, sqlite3, shutil, time, threading, zipfile, csv, math, socket, ipaddress, urllib.request, urllib.error, xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse, quote_plus, urljoin, unquote
 from html.parser import HTMLParser
@@ -8,6 +9,7 @@ from html import unescape
 import html
 from xml.sax.saxutils import escape as xml_escape
 from flask import Flask, render_template, request, redirect, url_for, session, send_from_directory, send_file, abort, make_response, has_request_context, jsonify
+from flask_compress import Compress
 from flask_session import Session
 from dotenv import load_dotenv
 from flask_limiter import Limiter
@@ -20,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-workforce-learning-49'
+APP_RELEASE='ks-2026-12-30-kenyanschools-50-fast'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -49,6 +51,22 @@ GLOBAL_DESTINATIONS = [
  {'name':'Global / multiple destinations','slug':'global-multiple-destinations','group':'International opportunities','hint':'Opportunities available across more than one country. Check each listing for its eligible locations.'},
 ]
 GLOBAL_DESTINATION_BY_SLUG = {item['slug']: item for item in GLOBAL_DESTINATIONS}
+
+# Curated specialist groups for the public hiring centre. Medical, veterinary,
+# clinical and other life-critical regulated occupations are deliberately excluded.
+SPECIALIST_GROUPS = [
+ {'slug':'technology-and-digital','label':'Technology & Digital','description':'Cybersecurity, software, AI, networking, cloud and IT services.','examples':['Cybersecurity','Software engineering','Machine learning','Networking','Cloud engineering']},
+ {'slug':'architecture-and-design','label':'Architecture & Design','description':'Built-environment design and creative spatial services.','examples':['Architects','Interior designers','Landscape designers','CAD technicians']},
+ {'slug':'creative-media','label':'Creative & Media','description':'Visual storytelling, production and digital creative work.','examples':['Photographers','Videographers','Graphic designers','Editors','Animators']},
+ {'slug':'marketing-and-communications','label':'Marketing & Communications','description':'Brand growth, communications and audience development.','examples':['Digital marketers','SEO specialists','PR professionals','Copywriters','Content strategists']},
+ {'slug':'project-and-operations','label':'Project & Operations','description':'Planning, delivery, business analysis and operations.','examples':['Project managers','Operations managers','Business analysts','Process coordinators']},
+ {'slug':'human-resources','label':'Human Resources & Talent','description':'People operations, recruitment and workplace support.','examples':['HR officers','Recruiters','Talent specialists','HR consultants']},
+ {'slug':'finance-and-accounting','label':'Finance & Accounting','description':'Business finance, bookkeeping and accounting support.','examples':['Accountants','Bookkeepers','Finance analysts','Payroll specialists']},
+ {'slug':'procurement-and-supply-chain','label':'Procurement & Supply Chain','description':'Sourcing, logistics, stores and supply-chain operations.','examples':['Procurement officers','Logistics coordinators','Supply-chain analysts','Inventory managers']},
+ {'slug':'data-and-research','label':'Data & Research','description':'Research, analysis, measurement and reporting.','examples':['Data analysts','Researchers','Monitoring specialists','Statistical analysts']},
+ {'slug':'customer-support-and-administration','label':'Customer Support & Administration','description':'Customer experience and non-clinical office operations.','examples':['Customer support','Office administrators','Executive assistants','Service coordinators']},
+]
+SPECIALIST_GROUP_BY_SLUG = {item['slug']: item for item in SPECIALIST_GROUPS}
 
 # Official starting points for international applicants. These are links to the
 # authorities or national education portals; current eligibility and deadlines
@@ -314,6 +332,10 @@ def load_persistent_session_key(path):
   return key
 
 app=Flask(__name__,static_folder='static',static_url_path='')
+# Compress HTML, CSS, JavaScript, JSON and XML responses to reduce mobile data use.
+# Gzip is universally supported; immutable versioned assets remain cacheable.
+app.config.update(COMPRESS_ALGORITHM=['gzip'],COMPRESS_MIN_SIZE=500,COMPRESS_LEVEL=6)
+Compress(app)
 def current_site():
  # Never emit Render's generated hostname or the www alias into canonical tags,
  # JSON-LD, QR codes, Open Graph URLs or sitemaps in production.
@@ -1079,6 +1101,17 @@ def migrate_schema(c):
    verification_status TEXT NOT NULL DEFAULT 'pending',
    FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
  );
+ CREATE TABLE IF NOT EXISTS specialist_profiles (
+   account_id INTEGER PRIMARY KEY,
+   group_slug TEXT NOT NULL DEFAULT '',
+   specialisations_json TEXT NOT NULL DEFAULT '[]',
+   skills_json TEXT NOT NULL DEFAULT '[]',
+   qualification_summary TEXT DEFAULT '',
+   registration_reference TEXT DEFAULT '',
+   verification_status TEXT NOT NULL DEFAULT 'pending',
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_specialist_profiles_public ON specialist_profiles(group_slug,verification_status);
  CREATE TABLE IF NOT EXISTS employer_profiles (
    account_id INTEGER PRIMARY KEY,
    organisation_name TEXT NOT NULL,
@@ -1867,6 +1900,14 @@ def feature_rotation(rows,limit=4):
   for i,row in enumerate(picked):
    if row.get('active_promotion_tier',row.get('promotion_tier'))!='none':c.execute('UPDATE schools SET last_featured_at=? WHERE id=?',((stamp+timedelta(seconds=len(picked)-i)).isoformat(),row['id']))
  return picked
+@lru_cache(maxsize=4)
+def signature_qr_data(site):
+ qrurl=site+'/?source=toror-signature-qr'
+ qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True)
+ im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
+ from base64 import b64encode
+ return 'data:image/png;base64,'+b64encode(bio.getvalue()).decode()
+
 def base_context():
  t=now(); path=request.path
  promos=[]
@@ -1877,10 +1918,8 @@ def base_context():
  screen_recorder_value=str(public_settings.pop('screen_recorder_enabled','0') or '0').strip().lower()
  screen_recorder_enabled=screen_recorder_value in ('1','true','yes','on','enabled')
  if not public_settings.get('contact_email'):public_settings['contact_email']='tororinnovations@gmail.com'
- site=current_site(); qrurl=site+'/?source=toror-signature-qr'
- qr=qrcode.QRCode(box_size=3,border=1); qr.add_data(qrurl); qr.make(fit=True); im=qr.make_image(fill_color='#17324d',back_color='white'); bio=BytesIO(); im.save(bio,format='PNG')
- from base64 import b64encode
- return dict(current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',portalsBusinessUrl=PORTALS_SITE_URL,portalsSchoolPortalsUrl=PORTALS_SCHOOL_PORTALS_URL,qrData='data:image/png;base64,'+b64encode(bio.getvalue()).decode(),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg?v=ks-brand-20261229',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@graph':[
+ site=current_site()
+ return dict(assistantAiEnabled=bool(os.environ.get('OPENAI_API_KEY')),specialistGroups=SPECIALIST_GROUPS,current_year=datetime.now().year,publicSettings=public_settings,supportWhatsappUrl=support_whatsapp_url(public_settings.get('whatsapp')),siteName='Kenya Schools',siteUrl=site,companyName='Toror Technology and Innovations Limited',portalsBusinessUrl=PORTALS_SITE_URL,portalsSchoolPortalsUrl=PORTALS_SCHOOL_PORTALS_URL,qrData=signature_qr_data(site),metaTitle='Kenyan Schools Directory | Find Schools Across Kenya',metaDescription='Find schools in Kenya by name, county and level. Explore nursery, primary, junior, secondary, boarding and private schools, plus colleges, TVET institutions and universities.',canonical=site+('/' if path=='/' else path),pageImage=site+'/images/kenya-schools-profile.jpg?v=ks-brand-20261229',pageImageAlt='Kenya Schools education directory',heroCredit=photo_attribution(HERO_PHOTO['url']),isAdmin=bool(session.get('admin')),screenRecorderEnabled=screen_recorder_enabled,csrfToken=session.get('csrfToken',''),robots='index,follow',globalPromos=promos,structured_data={'@context':'https://schema.org','@graph':[
   {'@type':'Organization','@id':site+'/#organization','name':'Kenya Schools','url':site,'description':'An independent Kenyan education discovery platform for finding, comparing and exploring schools, colleges, TVET institutions and universities, with campus information and global opportunity guidance.','logo':{'@type':'ImageObject','url':site+'/images/schools-icon-512.png?v=ks-brand-20261229'},'areaServed':{'@type':'Country','name':'Kenya'},'parentOrganization':{'@type':'Organization','name':'Toror Technology and Innovations Limited'}},
   {'@type':'WebSite','@id':site+'/#website','name':'Kenya Schools','alternateName':'kenyanschools.co.ke','url':site,'inLanguage':'en-KE','description':'Find, filter, save and compare Kenyan schools, colleges, TVET institutions and universities. Explore campus profiles, maps, reviews and international opportunities.','publisher':{'@id':site+'/#organization'},'potentialAction':{'@type':'SearchAction','target':site+'/schools?q={search_term_string}','query-input':'required name=search_term_string'}}
  ]})
@@ -2376,9 +2415,14 @@ def security_headers(resp):
   resp.set_cookie('schools_visit',request._visit_cookie,max_age=31536000,httponly=True,samesite='Lax',secure=PROD)
  if request.cookies.get('schools_analytics') != '1' and request.cookies.get('schools_visit'):
   resp.delete_cookie('schools_visit',path='/')
- if request.path.startswith(('/admin','/track-portal','/conversation','/jobs/account','/classroom/','/invite/dashboard/')):
+ if request.path.startswith(('/admin','/track-portal','/conversation','/jobs/account','/classroom/','/invite/dashboard/','/my-opportunities','/api/')):
   resp.headers['Cache-Control']='private, no-store, max-age=0'
   resp.headers['Pragma']='no-cache'
+ if request.endpoint=='static':
+  if request.args.get('v'):
+   resp.headers['Cache-Control']='public, max-age=31536000, immutable'
+  else:
+   resp.headers.setdefault('Cache-Control','public, max-age=86400')
  if PROD:resp.headers.setdefault('Strict-Transport-Security','max-age=31536000; includeSubDomains')
  return resp
 @app.get('/healthz')
@@ -5086,7 +5130,9 @@ def workforce_candidate_verified(account):
   elif account['role']=='ict_professional':
    row=c.execute('SELECT verification_status FROM ict_profiles WHERE account_id=?',(account['id'],)).fetchone()
   else:
-   row=c.execute('SELECT verification_status FROM education_profiles WHERE account_id=?',(account['id'],)).fetchone()
+   row=c.execute('SELECT verification_status,group_slug FROM specialist_profiles WHERE account_id=?',(account['id'],)).fetchone()
+   if not row or not row['group_slug']:
+    row=c.execute('SELECT verification_status,NULL AS group_slug FROM education_profiles WHERE account_id=?',(account['id'],)).fetchone()
  return bool(row and row['verification_status']=='approved')
 
 def workforce_slug_unique(base, table='workforce_profiles', column='public_slug'):
@@ -5114,9 +5160,10 @@ def workforce_profile_dict(account_id):
    tp.tsc_number,tp.qualification_summary,tp.subjects_json,tp.curricula_json,tp.levels_json,tp.teaching_modes_json,tp.special_needs_json,
    ip.specialisations_json,ip.skills_json,ip.is_ict_educator,
    edu.categories_json AS education_categories_json,edu.skills_json AS education_skills_json,edu.qualification_summary AS education_qualification_summary,edu.verification_status AS education_verification_status,
+   sp.group_slug AS specialist_group_slug,sp.specialisations_json AS specialist_specialisations_json,sp.skills_json AS specialist_skills_json,sp.qualification_summary AS specialist_qualification_summary,sp.registration_reference AS specialist_registration_reference,sp.verification_status AS specialist_verification_status,
    ep.organisation_name,ep.website AS employer_website,ep.verification_status AS employer_verification
    FROM workforce_accounts a LEFT JOIN workforce_profiles p ON p.account_id=a.id
-   LEFT JOIN teacher_profiles tp ON tp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN education_profiles edu ON edu.account_id=a.id
+   LEFT JOIN teacher_profiles tp ON tp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN education_profiles edu ON edu.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id
    LEFT JOIN employer_profiles ep ON ep.account_id=a.id WHERE a.id=?""",(account_id,)).fetchone()
  return dict(row) if row else None
 
@@ -5152,10 +5199,11 @@ def workforce_public_tutors(where='',params=(),limit=60):
  with conn() as c:
   rows=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.portfolio_url,p.experience_years,
    tp.qualification_summary,tp.subjects_json,tp.curricula_json,tp.levels_json,tp.teaching_modes_json,tp.special_needs_json,
-   ts.id AS service_id,ts.title AS service_title,ts.subject,ts.curriculum,ts.level,ts.delivery_mode,ts.hourly_rate_kes,ts.group_rate_kes,ts.description AS service_description
+   GROUP_CONCAT(DISTINCT ts.subject) AS subjects_label,MIN(NULLIF(ts.hourly_rate_kes,0)) AS starting_rate_kes,
+   COUNT(DISTINCT ts.id) AS services_count
    FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id
    JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id
-   WHERE a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND ts.status='published' """+where+" ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT ?",(*params,limit)).fetchall()
+   WHERE a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND ts.status='published' """+where+" GROUP BY a.id ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT ?",(*params,limit)).fetchall()
  return [dict(r) for r in rows]
 
 @app.route('/jobs/account/register',methods=['GET','POST'])
@@ -5186,7 +5234,9 @@ def workforce_register():
       c.execute("INSERT INTO workforce_profiles(account_id,headline,public_slug,updated_at) VALUES(?,?,?,?)",(account_id,'',slug,now()))
      if role=='teacher':c.execute('INSERT INTO teacher_profiles(account_id) VALUES(?)',(account_id,))
      if role=='ict_professional':c.execute('INSERT INTO ict_profiles(account_id) VALUES(?)',(account_id,))
-     if role=='education_professional':c.execute('INSERT INTO education_profiles(account_id) VALUES(?)',(account_id,))
+     if role=='education_professional':
+      c.execute('INSERT INTO education_profiles(account_id) VALUES(?)',(account_id,))
+      c.execute('INSERT INTO specialist_profiles(account_id) VALUES(?)',(account_id,))
      if role=='employer':
       c.execute('INSERT INTO employer_profiles(account_id,organisation_name,registration_reference,website,county,industry) VALUES(?,?,?,?,?,?)',(account_id,safe(request.form.get('organisation_name'),180),safe(request.form.get('registration_reference'),120),safe_url(request.form.get('website')),safe(request.form.get('county'),80),safe(request.form.get('industry'),100)))
     try:app.session_interface.regenerate(session)
@@ -5232,7 +5282,7 @@ def workforce_dashboard():
  if denied:return denied
  profile=workforce_profile_dict(account['id'])
  if profile:
-  for _source,_target in [('subjects_json','subjects_form'),('curricula_json','curricula_form'),('levels_json','levels_form'),('teaching_modes_json','teaching_modes_form'),('special_needs_json','special_needs_form'),('specialisations_json','specialisations_form'),('skills_json','skills_form'),('education_categories_json','education_categories_form'),('education_skills_json','education_skills_form')]:
+  for _source,_target in [('subjects_json','subjects_form'),('curricula_json','curricula_form'),('levels_json','levels_form'),('teaching_modes_json','teaching_modes_form'),('special_needs_json','special_needs_form'),('specialisations_json','specialisations_form'),('skills_json','skills_form'),('education_categories_json','education_categories_form'),('education_skills_json','education_skills_form'),('specialist_specialisations_json','specialist_specialisations_form'),('specialist_skills_json','specialist_skills_form')]:
    profile[_target]=', '.join(workforce_json_list(profile.get(_source)))
  with conn() as c:
   own_jobs=[dict(r) for r in c.execute('SELECT j.*, (SELECT COUNT(*) FROM workforce_applications x WHERE x.job_id=j.id) AS application_count FROM workforce_jobs j WHERE j.employer_account_id=? ORDER BY j.id DESC LIMIT 30',(account['id'],)).fetchall()] if account['role']=='employer' else []
@@ -5249,15 +5299,15 @@ def workforce_dashboard():
   payments=[dict(r) for r in c.execute("SELECT * FROM workforce_payments WHERE payer_account_id=? ORDER BY id DESC LIMIT 20",(account['id'],)).fetchall()]
   employer=c.execute('SELECT * FROM employer_profiles WHERE account_id=?',(account['id'],)).fetchone() if account['role']=='employer' else None
   employer=dict(employer) if employer else None
-  talent_received=[dict(r) for r in c.execute("SELECT tr.*,a.full_name AS employer_name,a.email AS employer_email,a.phone AS employer_phone,e.organisation_name FROM workforce_talent_requests tr JOIN workforce_accounts a ON a.id=tr.employer_account_id JOIN employer_profiles e ON e.account_id=a.id WHERE tr.professional_account_id=? ORDER BY tr.id DESC LIMIT 40",(account['id'],)).fetchall()] if account['role']=='ict_professional' else []
-  talent_sent=[dict(r) for r in c.execute("SELECT tr.*,p.headline,p.county,p.town,a.full_name AS professional_name,ip.specialisations_json,a.email AS professional_email,a.phone AS professional_phone FROM workforce_talent_requests tr JOIN workforce_accounts a ON a.id=tr.professional_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN ict_profiles ip ON ip.account_id=a.id WHERE tr.employer_account_id=? ORDER BY tr.id DESC LIMIT 40",(account['id'],)).fetchall()] if account['role']=='employer' else []
+  talent_received=[dict(r) for r in c.execute("SELECT tr.*,a.full_name AS employer_name,a.email AS employer_email,a.phone AS employer_phone,e.organisation_name FROM workforce_talent_requests tr JOIN workforce_accounts a ON a.id=tr.employer_account_id JOIN employer_profiles e ON e.account_id=a.id WHERE tr.professional_account_id=? ORDER BY tr.id DESC LIMIT 40",(account['id'],)).fetchall()] if account['role'] in ('ict_professional','education_professional') else []
+  talent_sent=[dict(r) for r in c.execute("SELECT tr.*,p.headline,p.county,p.town,a.full_name AS professional_name,COALESCE(ip.specialisations_json,sp.specialisations_json,'[]') AS specialisations_json,COALESCE(sp.group_slug,'technology-and-digital') AS specialist_group_slug,a.email AS professional_email,a.phone AS professional_phone FROM workforce_talent_requests tr JOIN workforce_accounts a ON a.id=tr.professional_account_id JOIN workforce_profiles p ON p.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE tr.employer_account_id=? ORDER BY tr.id DESC LIMIT 40",(account['id'],)).fetchall()] if account['role']=='employer' else []
   for item in talent_received:
    if item['status']!='accepted':item['employer_email']='';item['employer_phone']=''
   for item in talent_sent:
    if item['status']!='accepted':item['professional_email']='';item['professional_phone']=''
  can_offer_tutoring=bool(account['role']=='teacher' or (profile and profile.get('is_ict_educator')))
  can_teach=workforce_role_can_teach(account)
- return page('workforce-dashboard',account=account,profile=profile,ownJobs=own_jobs,ownApplications=own_apps,employerApplications=employer_apps,services=services,bookings=bookings,parentBookings=parent_bookings,classrooms=classrooms,parentClasses=parent_classes,payouts=payouts,earned=max(0,int(earned or 0)),available=max(0,int(earned or 0)-int(reserved or 0)),payments=payments,employer=employer,talentReceived=talent_received,talentSent=talent_sent,canOfferTutoring=can_offer_tutoring,canTeach=can_teach,workCsrfToken=session.get('workforceCsrfToken',''),jobPrices={'basic':int(workforce_setting('workforce_job_basic_fee_kes','1000')),'featured':int(workforce_setting('workforce_job_featured_fee_kes','2000')),'specialist':int(workforce_setting('workforce_job_specialist_fee_kes','3500'))},robots='noindex,nofollow',metaTitle='My KenyaSchools Workspace',metaDescription='Private employment, tutoring and learning workspace.',canonical=current_site()+'/jobs/account')
+ return page('workforce-dashboard',account=account,profile=profile,ownJobs=own_jobs,ownApplications=own_apps,employerApplications=employer_apps,services=services,bookings=bookings,parentBookings=parent_bookings,classrooms=classrooms,parentClasses=parent_classes,payouts=payouts,earned=max(0,int(earned or 0)),available=max(0,int(earned or 0)-int(reserved or 0)),payments=payments,employer=employer,talentReceived=talent_received,talentSent=talent_sent,canOfferTutoring=can_offer_tutoring,canTeach=can_teach,workCsrfToken=session.get('workforceCsrfToken',''),jobPrices={'basic':int(workforce_setting('workforce_job_basic_fee_kes','1000')),'featured':int(workforce_setting('workforce_job_featured_fee_kes','2000')),'specialist':int(workforce_setting('workforce_job_specialist_fee_kes','3500'))},specialistGroups=SPECIALIST_GROUPS,robots='noindex,nofollow',metaTitle='My KenyaSchools Workspace',metaDescription='Private employment, tutoring and learning workspace.',canonical=current_site()+'/jobs/account')
 
 @app.post('/jobs/account/profile')
 def workforce_profile_submit():
@@ -5278,11 +5328,13 @@ def workforce_profile_submit():
  tsc=safe(request.form.get('tsc_number'),80); qualification=safe(request.form.get('qualification_summary'),500)
  specialisations=workforce_list_input(request.form.get('specialisations')); skills=workforce_list_input(request.form.get('skills'))
  education_categories=workforce_list_input(request.form.get('education_categories')); education_skills=workforce_list_input(request.form.get('education_skills'))
+ specialist_group=safe(request.form.get('specialist_group'),80); specialist_specialisations=workforce_list_input(request.form.get('specialist_specialisations')); specialist_skills=workforce_list_input(request.form.get('specialist_skills')); specialist_registration=safe(request.form.get('specialist_registration_reference'),120)
  if len(bio)<40 or len(headline)<4:return redirect('/jobs/account?profile_error=1')
  if account['role']=='teacher' and (not subjects or not qualification):return redirect('/jobs/account?profile_error=2')
  if account['role']=='ict_professional' and is_educator and (not subjects or not qualification):return redirect('/jobs/account?profile_error=4')
  if account['role']=='ict_professional' and not specialisations:return redirect('/jobs/account?profile_error=3')
- if account['role']=='education_professional' and (not education_categories or not qualification):return redirect('/jobs/account?profile_error=5')
+ if account['role']=='education_professional' and (specialist_group not in SPECIALIST_GROUP_BY_SLUG or specialist_group=='technology-and-digital' or not specialist_specialisations or not qualification):return redirect('/jobs/account?profile_error=5')
+ if account['role']=='education_professional' and specialist_group=='architecture-and-design' and len(specialist_registration)<4:return redirect('/jobs/account?profile_error=6')
  profile=workforce_profile_dict(account['id']) or {}
  public_slug=profile.get('public_slug') or workforce_slug_unique(account['full_name'])
  with conn() as c:
@@ -5303,6 +5355,8 @@ def workforce_profile_submit():
   if account['role']=='education_professional':
    c.execute("""INSERT INTO education_profiles(account_id,categories_json,skills_json,qualification_summary,verification_status)
     VALUES(?,?,?,?, 'pending') ON CONFLICT(account_id) DO UPDATE SET categories_json=excluded.categories_json,skills_json=excluded.skills_json,qualification_summary=excluded.qualification_summary,verification_status='pending'""",(account['id'],json.dumps(education_categories),json.dumps(education_skills),qualification))
+   c.execute("""INSERT INTO specialist_profiles(account_id,group_slug,specialisations_json,skills_json,qualification_summary,registration_reference,verification_status)
+    VALUES(?,?,?,?,?,?, 'pending') ON CONFLICT(account_id) DO UPDATE SET group_slug=excluded.group_slug,specialisations_json=excluded.specialisations_json,skills_json=excluded.skills_json,qualification_summary=excluded.qualification_summary,registration_reference=excluded.registration_reference,verification_status='pending'""",(account['id'],specialist_group,json.dumps(specialist_specialisations),json.dumps(specialist_skills or education_skills),qualification,specialist_registration))
   # Each listed tutoring subject becomes its own reviewed service.
   service_subjects=workforce_list_input(request.form.get('service_subject')) if (account['role']=='teacher' or is_educator) else []
   service_subjects=[x for x in service_subjects if len(x)<=100][:20]
@@ -5559,7 +5613,7 @@ def ict_professional_contact(slug):
 
 @app.post('/jobs/account/talent-requests/<int:request_id>/status')
 def workforce_talent_request_status(request_id):
- account,denied=workforce_require(('ict_professional',))
+ account,denied=workforce_require(('ict_professional','education_professional'))
  if denied:return denied
  if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
  status=safe(request.form.get('status'),20)
@@ -5571,7 +5625,108 @@ def workforce_talent_request_status(request_id):
  audit('ict_talent_request_response','workforce_talent_request',request_id,status)
  return redirect('/jobs/account#talent-requests')
 
+@app.get('/specialist-hiring')
+def specialist_hiring_home():
+ q=safe(request.args.get('q'),100); county=safe(request.args.get('county'),80)
+ cards=[]; total=0
+ with conn() as c:
+  for group in SPECIALIST_GROUPS:
+   if group['slug']=='technology-and-digital':
+    count=c.execute("SELECT COUNT(DISTINCT p.account_id) FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id WHERE a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved'").fetchone()[0]
+    href='/professionals/ict'
+   else:
+    count=c.execute("SELECT COUNT(DISTINCT p.account_id) FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved' AND sp.group_slug=?",(group['slug'],)).fetchone()[0]
+    href='/specialist-hiring/'+group['slug']
+   cards.append({**group,'count':count,'href':href}); total+=count
+ profiles=[]
+ if q or county:
+  # Search across both ICT and specialist professionals, but never expose contact fields.
+  with conn() as c:
+   rows=c.execute("""SELECT a.id AS account_id,a.role AS candidate_role,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,
+    COALESCE(sp.group_slug,'technology-and-digital') AS group_slug,COALESCE(ip.specialisations_json,sp.specialisations_json,'[]') AS specialisations_json,
+    COALESCE(ip.skills_json,sp.skills_json,'[]') AS skills_json
+    FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id
+    LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id
+    WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved'
+    AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved' AND sp.group_slug<>'technology-and-digital'))
+    AND (?='' OR p.county=?) AND (?='' OR a.full_name LIKE ? OR p.headline LIKE ? OR COALESCE(ip.specialisations_json,sp.specialisations_json,'') LIKE ? OR COALESCE(ip.skills_json,sp.skills_json,'') LIKE ?)
+    ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT 80""",(county,county,q,f'%{q}%',f'%{q}%',f'%{q}%',f'%{q}%')).fetchall()
+   profiles=[dict(r) for r in rows]
+  for profile in profiles:
+   profile['specialisations']=workforce_json_list(profile.get('specialisations_json'))
+   profile['group_label']=SPECIALIST_GROUP_BY_SLUG.get(profile.get('group_slug'),{'label':'Technology & Digital'})['label'];profile['profile_url']=('/professionals/ict/' if profile.get('candidate_role')=='ict_professional' else '/specialist-hiring/profile/')+profile['public_slug']
+  counts_count=len(profiles)
+ else:counts_count=0
+ with conn() as c:
+  counties=[r[0] for r in c.execute("SELECT DISTINCT county FROM workforce_profiles WHERE public_visible=1 AND review_status='approved' AND COALESCE(county,'')<>'' ORDER BY county").fetchall()]
+ data={'@context':'https://schema.org','@type':'CollectionPage','name':'Find Approved Specialists in Kenya','url':current_site()+'/specialist-hiring','description':'Discover reviewed professionals in technology, architecture, creative media, marketing, management, finance, procurement and other specialist fields.'}
+ return page('specialist-hiring-home',groups=cards,profiles=profiles,q=q,county=county,counties=counties,total=total,robots='noindex,follow' if request.args or total<3 else 'index,follow',structured_data=data,canonical=current_site()+'/specialist-hiring',metaTitle='Specialist Hiring in Kenya | Find Approved Professionals | KenyaSchools',metaDescription='Find reviewed ICT, architecture, creative media, marketing, project, HR, finance, procurement and data professionals in Kenya.')
+
+@app.get('/specialist-hiring/<category_slug>')
+def specialist_hiring_category(category_slug):
+ group=SPECIALIST_GROUP_BY_SLUG.get(category_slug)
+ if not group:abort(404)
+ if category_slug=='technology-and-digital':return redirect('/professionals/ict',301)
+ q=safe(request.args.get('q'),100); county=safe(request.args.get('county'),80)
+ with conn() as c:
+  rows=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,p.portfolio_url,
+   sp.specialisations_json,sp.skills_json,sp.qualification_summary
+   FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id JOIN specialist_profiles sp ON sp.account_id=a.id
+   WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved'
+   AND sp.verification_status='approved' AND sp.group_slug=? AND (?='' OR p.county=?)
+   AND (?='' OR a.full_name LIKE ? OR p.headline LIKE ? OR sp.specialisations_json LIKE ? OR sp.skills_json LIKE ?)
+   ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT 100""",(category_slug,county,county,q,f'%{q}%',f'%{q}%',f'%{q}%',f'%{q}%')).fetchall()
+  profiles=[dict(r) for r in rows]
+  counties=[r[0] for r in c.execute("SELECT DISTINCT p.county FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved' AND sp.group_slug=? AND COALESCE(p.county,'')<>'' ORDER BY p.county",(category_slug,)).fetchall()]
+ for profile in profiles:
+  profile['specialisations']=workforce_json_list(profile.get('specialisations_json'));profile['skills']=workforce_json_list(profile.get('skills_json'))
+ canonical=current_site()+'/specialist-hiring/'+category_slug
+ structured={'@context':'https://schema.org','@type':'CollectionPage','name':group['label']+' Professionals in Kenya','description':group['description'],'url':canonical}
+ return page('specialist-hiring-category',group=group,profiles=profiles,q=q,county=county,counties=counties,robots='noindex,follow' if request.args or len(profiles)<3 else 'index,follow',structured_data=structured,canonical=canonical,metaTitle=group['label']+' Professionals in Kenya | KenyaSchools',metaDescription='Find reviewed '+group['label'].lower()+' professionals in Kenya. Browse specialisations, skills and locations.')
+
+@app.get('/specialist-hiring/profile/<slug>')
+def specialist_hiring_profile(slug):
+ with conn() as c:
+  row=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,p.portfolio_url,
+   sp.group_slug,sp.specialisations_json,sp.skills_json,sp.qualification_summary
+   FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id JOIN specialist_profiles sp ON sp.account_id=a.id
+   WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved' AND p.public_slug=?""",(slug,)).fetchone()
+ if not row:abort(404)
+ profile=dict(row);profile['specialisations']=workforce_json_list(profile.get('specialisations_json'));profile['skills']=workforce_json_list(profile.get('skills_json'));profile['group']=SPECIALIST_GROUP_BY_SLUG.get(profile['group_slug'],{'label':'Professional services'})
+ account=workforce_account(); employer_verified=False
+ if account and account['role']=='employer':
+  with conn() as c:employer_verified=bool(c.execute("SELECT 1 FROM employer_profiles WHERE account_id=? AND verification_status='verified'",(account['id'],)).fetchone())
+ canonical=current_site()+'/specialist-hiring/profile/'+slug
+ data={'@context':'https://schema.org','@type':'Person','name':profile['full_name'],'jobTitle':profile.get('headline') or profile['group']['label'],'description':profile.get('bio',''),'url':canonical,'knowsAbout':profile['specialisations']+profile['skills']}
+ return page('specialist-hiring-profile',profile=profile,account=account,employerVerified=employer_verified,structured_data=data,canonical=canonical,metaTitle=profile['full_name']+' | '+profile['group']['label']+' | KenyaSchools',metaDescription=(profile.get('headline') or profile['group']['label'])+' · '+', '.join(profile['specialisations'][:4])+' · '+(profile.get('county') or 'Kenya'))
+
+@app.post('/specialist-hiring/profile/<slug>/contact')
+@limiter.limit('8 per hour')
+def specialist_hiring_contact(slug):
+ account,denied=workforce_require(('employer',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ with conn() as c:
+  employer=c.execute("SELECT verification_status FROM employer_profiles WHERE account_id=?",(account['id'],)).fetchone()
+  if not employer or employer['verification_status']!='verified':return error_page('Employer verification required','Verify your organisation before contacting professionals.',403)
+  professional=c.execute("SELECT a.id FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE p.public_slug=? AND a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved'",(slug,)).fetchone()
+  if not professional:abort(404)
+  role_title=safe(request.form.get('role_title'),140);message=safe(request.form.get('message'),1200)
+  if len(message)<20:return redirect('/specialist-hiring/profile/'+slug+'?request_error=1')
+  c.execute("INSERT INTO workforce_talent_requests(professional_account_id,employer_account_id,role_title,message,status,created_at,updated_at) VALUES(?,?,?,?, 'pending',?,?) ON CONFLICT(professional_account_id,employer_account_id) DO UPDATE SET role_title=excluded.role_title,message=excluded.message,status='pending',updated_at=excluded.updated_at",(professional['id'],account['id'],role_title,message,now(),now()))
+  request_id=c.execute('SELECT id FROM workforce_talent_requests WHERE professional_account_id=? AND employer_account_id=?',(professional['id'],account['id'])).fetchone()['id']
+ audit('specialist_talent_contact_requested','workforce_talent_request',request_id,slug)
+ return redirect('/jobs/account?talent_request=sent')
+
 @app.get('/tutors')
+def tutors_legacy_home():
+ return redirect('/private-teachers',301)
+
+@app.get('/tutors/<slug>')
+def tutors_legacy_detail(slug):
+ return redirect('/private-teachers/'+slug,301)
+
+@app.get('/private-teachers')
 def tutors_home():
  q=safe(request.args.get('q'),100); subject=safe(request.args.get('subject'),100); county=safe(request.args.get('county'),80); mode=safe(request.args.get('mode'),20)
  filters=[];params=[]
@@ -5584,10 +5739,10 @@ def tutors_home():
  with conn() as c:
   subjects=[r['subject'] for r in c.execute("SELECT DISTINCT ts.subject FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(ts.subject,'')<>'' ORDER BY ts.subject COLLATE NOCASE").fetchall()]
   counties=[r['county'] for r in c.execute("SELECT DISTINCT p.county AS county FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.county,'')<>'' ORDER BY p.county").fetchall()]
- data={'@context':'https://schema.org','@type':'CollectionPage','name':'Find Online Tutors and Private Teachers in Kenya','url':current_site()+'/tutors','description':'Find approved teachers and tutors by subject, curriculum, teaching mode and county.'}
- return page('tutors-home',tutors=tutors,q=q,subject=subject,county=county,mode=mode,subjects=subjects,counties=counties,structured_data=data,robots='noindex,follow' if request.args or len(tutors)<3 else 'index,follow',canonical=current_site()+'/tutors',metaTitle='Find Tutors and Online Teachers in Kenya | KenyaSchools',metaDescription='Find reviewed teachers and tutors in Kenya by subject, curriculum, grade, location and online or in-person lessons.')
+ data={'@context':'https://schema.org','@type':'CollectionPage','name':'Find Online Tutors and Private Teachers in Kenya','url':current_site()+'/private-teachers','description':'Find approved teachers and tutors by subject, curriculum, teaching mode and county.'}
+ return page('tutors-home',tutors=tutors,q=q,subject=subject,county=county,mode=mode,subjects=subjects,counties=counties,structured_data=data,robots='noindex,follow' if request.args or len(tutors)<3 else 'index,follow',canonical=current_site()+'/private-teachers',metaTitle='Find Tutors and Online Teachers in Kenya | KenyaSchools',metaDescription='Find reviewed teachers and tutors in Kenya by subject, curriculum, grade, location and online or in-person lessons.')
 
-@app.get('/tutors/<slug>')
+@app.get('/private-teachers/<slug>')
 def tutor_detail(slug):
  with conn() as c:
   profile=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,p.portfolio_url,
@@ -5599,11 +5754,12 @@ def tutor_detail(slug):
  if not services:abort(404)
  profile=dict(profile); profile['subjects']=workforce_json_list(profile.get('subjects_json')); profile['curricula']=workforce_json_list(profile.get('curricula_json')); profile['levels']=workforce_json_list(profile.get('levels_json')); profile['special_needs']=workforce_json_list(profile.get('special_needs_json'))
  account=workforce_account()
- person={'@type':'Person','name':profile['full_name'],'jobTitle':profile.get('headline') or 'Teacher and tutor','description':profile.get('bio',''),'url':current_site()+'/tutors/'+slug,'knowsAbout':profile['subjects']+profile['curricula']+profile['special_needs']}
+ person={'@type':'Person','name':profile['full_name'],'jobTitle':profile.get('headline') or 'Teacher and tutor','description':profile.get('bio',''),'url':current_site()+'/private-teachers/'+slug,'knowsAbout':profile['subjects']+profile['curricula']+profile['special_needs']}
  service_schema=[{'@type':'Service','name':s['title'],'serviceType':s['subject'],'provider':{'@type':'Person','name':profile['full_name']},'areaServed':{'@type':'AdministrativeArea','name':s.get('county') or profile.get('county') or 'Kenya'},'offers':{'@type':'Offer','price':s['hourly_rate_kes'],'priceCurrency':'KES','description':'Hourly tuition rate'}} for s in services]
- data={'@context':'https://schema.org','@graph':[person,*service_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Tutors','item':current_site()+'/tutors'},{'@type':'ListItem','position':3,'name':profile['full_name'],'item':current_site()+'/tutors/'+slug}]}]}
- return page('tutor-detail',profile=profile,services=services,account=account,structured_data=data,canonical=current_site()+'/tutors/'+slug,metaTitle=profile['full_name']+' | Online Tutor in Kenya | KenyaSchools',metaDescription=(profile.get('headline') or 'Teacher and tutor')+' · '+', '.join(profile['subjects'][:5])+' · '+(profile.get('county') or 'Kenya'))
+ data={'@context':'https://schema.org','@graph':[person,*service_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Private teachers','item':current_site()+'/private-teachers'},{'@type':'ListItem','position':3,'name':profile['full_name'],'item':current_site()+'/private-teachers/'+slug}]}]}
+ return page('tutor-detail',profile=profile,services=services,account=account,structured_data=data,canonical=current_site()+'/private-teachers/'+slug,metaTitle=profile['full_name']+' | Online Tutor in Kenya | KenyaSchools',metaDescription=(profile.get('headline') or 'Teacher and tutor')+' · '+', '.join(profile['subjects'][:5])+' · '+(profile.get('county') or 'Kenya'))
 
+@app.post('/private-teachers/<slug>/book')
 @app.post('/tutors/<slug>/book')
 @limiter.limit('8 per hour')
 def tutor_book(slug):
@@ -5823,8 +5979,8 @@ def admin_workforce():
  denied=admin_required()
  if denied:return denied
  with conn() as c:
-  profiles=[dict(r) for r in c.execute("""SELECT a.id,a.role,a.full_name,a.email,a.phone,a.created_at,p.headline,p.county,p.town,p.public_visible,p.review_status,tp.qualification_summary,tp.tsc_number,ip.specialisations_json,ip.is_ict_educator,edu.categories_json AS education_categories_json,edu.qualification_summary AS education_qualification_summary
-   FROM workforce_accounts a LEFT JOIN workforce_profiles p ON p.account_id=a.id LEFT JOIN teacher_profiles tp ON tp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN education_profiles edu ON edu.account_id=a.id
+  profiles=[dict(r) for r in c.execute("""SELECT a.id,a.role,a.full_name,a.email,a.phone,a.created_at,p.headline,p.county,p.town,p.public_visible,p.review_status,tp.qualification_summary,tp.tsc_number,ip.specialisations_json,ip.is_ict_educator,edu.categories_json AS education_categories_json,edu.qualification_summary AS education_qualification_summary,sp.group_slug AS specialist_group_slug,sp.specialisations_json AS specialist_specialisations_json,sp.registration_reference AS specialist_registration_reference,sp.verification_status AS specialist_verification_status
+   FROM workforce_accounts a LEFT JOIN workforce_profiles p ON p.account_id=a.id LEFT JOIN teacher_profiles tp ON tp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN education_profiles edu ON edu.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id
    WHERE a.role IN ('teacher','ict_professional','education_professional') ORDER BY CASE COALESCE(p.review_status,'pending') WHEN 'pending' THEN 0 ELSE 1 END,a.id DESC LIMIT 120""").fetchall()]
   employers=[dict(r) for r in c.execute("SELECT a.id,a.full_name,a.email,a.phone,a.created_at,e.* FROM workforce_accounts a JOIN employer_profiles e ON e.account_id=a.id ORDER BY CASE e.verification_status WHEN 'pending' THEN 0 ELSE 1 END,a.id DESC LIMIT 100").fetchall()]
   jobs=[dict(r) for r in c.execute("SELECT j.*,e.organisation_name FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id ORDER BY CASE j.status WHEN 'pending_review' THEN 0 WHEN 'pending_payment' THEN 1 ELSE 2 END,j.id DESC LIMIT 120").fetchall()]
@@ -5864,6 +6020,7 @@ def admin_workforce_profile_review(account_id):
    c.execute('UPDATE teacher_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
   elif row['role']=='education_professional':
    c.execute('UPDATE education_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
+   c.execute('UPDATE specialist_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
   else:
    c.execute('UPDATE ict_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
    educator=c.execute('SELECT is_ict_educator FROM ict_profiles WHERE account_id=?',(account_id,)).fetchone()
@@ -6000,13 +6157,51 @@ def admin_workforce_ticket_status(ticket_id):
  with conn() as c:c.execute('UPDATE workforce_support_tickets SET status=?,updated_at=? WHERE id=?',(status,now(),ticket_id))
  return redirect('/admin/workforce#support')
 
+@app.get('/ai-assistant')
+def kenya_assistant_information():
+ description='Meet the KenyaSchools AI assistant. Get help finding schools, reviewed private teachers, jobs and professional services, with a path to human support.'
+ data={'@context':'https://schema.org','@type':'WebPage','name':'KenyaSchools AI Assistant','description':description,'url':current_site()+'/ai-assistant','isPartOf':{'@id':current_site()+'/#website'}}
+ return page('ai-assistant-info',robots='index,follow',structured_data=data,canonical=current_site()+'/ai-assistant',metaTitle='KenyaSchools AI Assistant | Find Schools, Teachers & Jobs',metaDescription=description)
+
+def assistant_question_is_sensitive(question):
+ text=str(question or '')
+ if re.search(r'(?i)[\w.+-]+@[\w.-]+\.[a-z]{2,}',text):return True
+ if re.search(r'(?<!\d)(?:\+?254|0)?\d[\d\s-]{7,11}(?!\d)',text):return True
+ if re.search(r'(?i)\b(password|passcode|pin|mpesa code|transaction code|national id|passport number|student id|learner name|child name|medical|diagnosis|my grade|my application number)\b',text):return True
+ return False
+
+def assistant_model_answer(question, directory_answer, trusted_links):
+ key=os.environ.get('OPENAI_API_KEY','').strip()
+ if not key:return ''
+ model=safe(os.environ.get('OPENAI_MODEL','gpt-6-luna'),80) or 'gpt-6-luna'
+ context='\n'.join([directory_answer]+[str(item.get('label',''))+' ('+str(item.get('url',''))+')' for item in trusted_links[:5]])
+ instructions=("You are the KenyaSchools website assistant. Identify yourself as AI, never as a human. "
+  "Answer briefly and warmly. Use only the supplied KenyaSchools search results and directory context for claims about listed schools, teachers, vacancies, prices, approvals and platform operations. "
+  "Never invent listings, contact details, qualifications, fees or availability. If the supplied context does not answer the question, say so and direct the visitor to human support. "
+  "Do not reveal, request or infer private account data, passwords, student records, payment information or another person's applications. Do not invent URLs or markdown links; trusted page links are shown separately. Keep answers under 90 words.")
+ payload={'model':model,'instructions':instructions,'input':'KenyaSchools directory context:\n'+context+'\nVisitor question: '+question,'max_output_tokens':220,'store':False}
+ try:
+  req=urllib.request.Request('https://api.openai.com/v1/responses',data=json.dumps(payload).encode('utf-8'),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'application/json'},method='POST')
+  with urllib.request.urlopen(req,timeout=7) as response: result=json.loads(response.read().decode('utf-8'))
+  out=[]
+  for item in result.get('output',[]):
+   for content in item.get('content',[]):
+    if content.get('type')=='output_text' and content.get('text'):out.append(content['text'])
+  answer=' '.join(out).strip()
+  return answer[:700] if 8<=len(answer)<=700 else ''
+ except Exception:
+  return ''
+
 @app.post('/api/assistant')
 @limiter.limit('30 per minute')
 def kenya_assistant_api():
  data=request.get_json(silent=True) or {}; message=safe(data.get('message'),500)
- if len(message)<2:return jsonify({'answer':'Tell me what you are looking for: a school, tutor, job or platform service.','links':[]})
- q=message.casefold(); links=[]; answer=''
+ if len(message)<2:return jsonify({'answer':'Tell me what you are looking for: a school, teacher, job or professional service.','links':[],'human_support':True})
+ q=message.casefold(); links=[]; answer=''; allow_ai=not assistant_question_is_sensitive(message)
+ if not allow_ai:
+  return jsonify({'answer':'For your privacy, please do not send personal contact details, identity numbers, passwords or learner information through this chat. Sign in to your private workspace or contact our human support team for account-specific help.','links':[{'label':'Private workspace','url':'/jobs/account/login'},{'label':'Human support','url':'/contact'}],'human_support':True,'mode':'directory'})
  if any(term in q for term in ('my application','my booking','my payment','my account','my grade','my assignment','my earnings','my payout')):
+  allow_ai=False
   answer='I cannot access private account information through this chat. Sign in to your KenyaSchools workspace to view your own applications, bookings, payments or learning records.'; links=[{'label':'My workspace','url':'/jobs/account/login'}]
  elif any(term in q for term in ('tutor','teacher for','find a teacher','online lesson','tuition','maths teacher','mathematics teacher','kcse teacher','cbc teacher')):
   terms=[t for t in re.findall(r'[a-z0-9]+',q) if len(t)>2 and t not in {'find','teacher','tutor','online','lesson','tuition','near','help','want','need','looking','for','please','search','show','me','the','in','kenya'}]
@@ -6017,8 +6212,33 @@ def kenya_assistant_api():
   tutors=workforce_public_tutors(where,params,4)
   if tutors:
    answer='Here are approved tutors currently listed on KenyaSchools:'
-   links=[{'label':x['full_name']+' · '+x['subject']+' · KES '+str(x['hourly_rate_kes'])+'/hour','url':'/tutors/'+x['public_slug']} for x in tutors]
-  else:answer='I could not find a matching approved tutor listing yet. Browse the tutor directory or create a parent account to request a lesson when a suitable tutor is available.';links=[{'label':'Browse tutors','url':'/tutors'},{'label':'Parent account','url':'/jobs/account/register?role=parent'}]
+   links=[{'label':x['full_name']+' · '+(x.get('subjects_label') or 'Teacher')+' · from KES '+str(x.get('starting_rate_kes') or 'Ask')+'/hour','url':'/private-teachers/'+x['public_slug']} for x in tutors]
+  else:answer='I could not find a matching approved tutor listing yet. Browse the tutor directory or create a parent account to request a lesson when a suitable tutor is available.';links=[{'label':'Browse private teachers','url':'/private-teachers'},{'label':'Parent account','url':'/jobs/account/register?role=parent'}]
+ elif any(term in q for term in ('specialist','architect','architecture','interior designer','graphic designer','photographer','videographer','project manager','operations manager','accountant','bookkeeper','procurement','human resources','hr officer','marketing professional','professional services','find a professional')):
+  terms=[t for t in re.findall(r'[a-z0-9]+',q) if len(t)>2 and t not in {'specialist','specialists','professional','professionals','find','hire','hiring','looking','for','please','show','me','the','in','kenya','search','someone','need'}]
+  specialist_rows=[]
+  if terms:
+   clause=' OR '.join(['p.headline LIKE ?','sp.specialisations_json LIKE ?','sp.skills_json LIKE ?','ip.specialisations_json LIKE ?','ip.skills_json LIKE ?']*len(terms))
+   values=[]
+   for term in terms:values.extend([f'%{term}%']*5)
+   with conn() as c:
+    specialist_rows=[dict(r) for r in c.execute("""SELECT a.role,p.public_slug,a.full_name,p.headline,p.county,COALESCE(sp.group_slug,'technology-and-digital') AS group_slug,COALESCE(sp.specialisations_json,ip.specialisations_json,'[]') AS specialisations_json
+     FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id
+     LEFT JOIN specialist_profiles sp ON sp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id
+     WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved'
+     AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved'))
+     AND ("""+clause+") ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT 4",values).fetchall()]
+  if specialist_rows:
+   answer='Here are approved professionals whose public profiles match your search:'
+   links=[]
+   for person in specialist_rows:
+    path=('/professionals/ict/' if person['role']=='ict_professional' else '/specialist-hiring/profile/')+person['public_slug']
+    group=SPECIALIST_GROUP_BY_SLUG.get(person.get('group_slug'),{'label':'Technology & Digital'})['label']
+    specs=', '.join(workforce_json_list(person.get('specialisations_json'))[:3])
+    links.append({'label':person['full_name']+' · '+group+(' · '+specs if specs else ''),'url':path})
+  else:
+   answer='Browse the Specialist Hiring Centre to find approved ICT, architecture, creative media, marketing, project, HR, finance and other professional profiles. Registration is free; public profiles appear only after administrator review.'
+   links=[{'label':'Open Specialist Hiring Centre','url':'/specialist-hiring'},{'label':'Register free as a specialist','url':'/jobs/account/register?role=education_professional'}]
  elif any(term in q for term in ('post a job','employer','recruit','advertise a vacancy')):
   answer='Employers can create an account, complete organisation verification and submit a paid vacancy for review. Candidate registration and job applications are free.'
   links=[{'label':'Employer registration','url':'/jobs/account/register?role=employer'},{'label':'Employer workspace','url':'/jobs/account/login'}]
@@ -6046,8 +6266,11 @@ def kenya_assistant_api():
   else:answer='You can search the national directory by institution name, level, county, town, ownership and other filters.';links=[{'label':'Explore Kenyan schools','url':'/schools'},{'label':'Guided school finder','url':'/find-school'}]
  else:
   answer='I can help you find schools, tutors, teaching and ICT vacancies, or explain how to register and use KenyaSchools. Tell me which one you need.'
-  links=[{'label':'Find schools','url':'/schools'},{'label':'Find tutors','url':'/tutors'},{'label':'Explore jobs','url':'/jobs'},{'label':'Create an account','url':'/jobs/account/register'}]
- return jsonify({'answer':answer,'links':links,'human_support':True})
+  links=[{'label':'Find schools','url':'/schools'},{'label':'Find private teachers','url':'/private-teachers'},{'label':'Explore jobs','url':'/jobs'},{'label':'Create an account','url':'/jobs/account/register'}]
+ if allow_ai:
+  model_answer=assistant_model_answer(message,answer,links)
+  if model_answer:answer=model_answer
+ return jsonify({'answer':answer,'links':links,'human_support':True,'mode':'ai' if os.environ.get('OPENAI_API_KEY') else 'directory'})
 
 @app.post('/api/assistant/support')
 @limiter.limit('5 per hour')
@@ -7437,9 +7660,17 @@ def sitemap():
   tutor_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active'""").fetchone()[0]
   live_tutors=[r[0] for r in c.execute("""SELECT DISTINCT p.public_slug FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
   live_professionals=[dict(r) for r in c.execute("""SELECT DISTINCT p.public_slug,p.updated_at FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id WHERE a.role='ict_professional' AND a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND ip.verification_status='approved' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
+  specialist_slugs=[r[0] for r in c.execute("""SELECT p.public_slug FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.role='education_professional' AND a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND sp.verification_status='approved' AND COALESCE(sp.group_slug,'')<>'' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
 
   job_category_counts={r['category']:r['n'] for r in c.execute("""SELECT j.category,COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) GROUP BY j.category""",(t,)).fetchall()}
-  if tutor_count>=3:fixed.append('/tutors')
+  if tutor_count>=3:fixed.append('/private-teachers')
+  specialist_count=c.execute("SELECT COUNT(DISTINCT p.account_id) FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved'").fetchone()[0]
+  if specialist_count>=3:fixed.append('/specialist-hiring')
+  for group in SPECIALIST_GROUPS:
+   if group['slug']=='technology-and-digital':continue
+   n=c.execute("SELECT COUNT(DISTINCT p.account_id) FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved' AND sp.group_slug=?",(group['slug'],)).fetchone()[0]
+   if n>=3:fixed.append('/specialist-hiring/'+group['slug'])
+  fixed.append('/ai-assistant')
   if len(live_professionals)>=3:fixed.append('/professionals/ict')
   for cat,slug in [('teaching','teaching'),('ict','ict'),('education_support','education-support')]:
    if job_category_counts.get(cat,0)>=3:fixed.append('/jobs/category/'+slug)
@@ -7492,9 +7723,11 @@ def sitemap():
   lm='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(job_url)+'</loc>'+lm+'</url>')
  for tutor_slug in live_tutors:
-  entries.append('<url><loc>'+xml_escape(origin+'/tutors/'+tutor_slug)+'</loc></url>')
+  entries.append('<url><loc>'+xml_escape(origin+'/private-teachers/'+tutor_slug)+'</loc></url>')
  for professional in live_professionals:
   entries.append('<url><loc>'+xml_escape(origin+'/professionals/ict/'+professional['public_slug'])+'</loc></url>')
+ for specialist in specialist_slugs:
+  entries.append('<url><loc>'+xml_escape(origin+'/specialist-hiring/profile/'+specialist)+'</loc></url>')
  xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'+''.join(entries)+'</urlset>'
  return app.response_class(xml,mimetype='application/xml')
 @app.get('/robots.txt')
@@ -7524,7 +7757,7 @@ def llms_txt():
   f'- [Jobs in Kenya]({origin}/jobs) — reviewed teaching, ICT and education-sector vacancies from verified employers.',
   f'- [Teaching jobs]({origin}/jobs/category/teaching) — teaching and education employment opportunities when available.',
   f'- [ICT jobs]({origin}/jobs/category/ict) — technology and ICT vacancies when available.',
-  f'- [Find tutors and online teachers]({origin}/tutors) — approved tutor profiles and bookable tuition services when listed.',
+  f'- [Find private teachers and tutors]({origin}/private-teachers) — approved tutor profiles and bookable tuition services when listed.',
   f'- [Create a workspace]({origin}/jobs/account/register) — teacher, ICT professional, employer and parent registration.',
   'Applications, accounts, classrooms, student work, messages and payments are private and are not public directory content.',
   '',
