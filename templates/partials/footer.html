@@ -41,7 +41,7 @@
 </footer>
 {% if not request.path.startswith('/admin') and not request.path.startswith('/jobs/account') and not request.path.startswith('/classroom/') %}
 <div class="ks-assistant" id="ks-assistant" data-assistant-widget>
-  <button class="ks-assistant-launch" type="button" aria-expanded="false" aria-controls="ks-assistant-panel"><img class="ks-assistant-icon" src="/images/kenyanschools-assistant.svg?v=ks-release-51-admin-indexing" width="30" height="30" alt=""><span>Ask KenyaSchools</span></button>
+  <button class="ks-assistant-launch" type="button" aria-expanded="false" aria-controls="ks-assistant-panel"><img class="ks-assistant-icon" src="/images/kenyanschools-assistant.svg?v=ks-release-52-data-seo" width="30" height="30" alt=""><span>Ask KenyaSchools</span></button>
   <section class="ks-assistant-panel" id="ks-assistant-panel" hidden aria-label="KenyaSchools automated assistant">
     <header><div><strong>KenyaSchools Assistant</strong><small>{{ 'AI-assisted support · Not a human' if assistantAiEnabled else 'Automated support · Not a human' }}</small></div><button type="button" class="ks-assistant-close" aria-label="Close assistant">×</button></header>
     <div class="ks-assistant-messages" aria-live="polite"><p class="ks-assistant-note">I’m an AI assistant, not a human. I can help find schools, teachers, jobs and services, but I may make mistakes. Verify important details with the provider. Your question may be processed by our AI service; never share passwords or private learner or payment information.</p></div>
@@ -50,10 +50,10 @@
     <form class="ks-assistant-support-form" hidden><input name="name" maxlength="120" placeholder="Your name"><input name="email" type="email" maxlength="180" placeholder="Email address"><input name="topic" maxlength="100" placeholder="Subject"><textarea name="message" maxlength="1800" rows="3" placeholder="How can our team help?" required></textarea><button type="submit">Send to support</button></form>
   </section>
 </div>
-<script src="/js/workforce.js?v=ks-release-51-admin-indexing" defer></script>
+<script src="/js/workforce.js?v=ks-release-52-data-seo" defer></script>
 {% endif %}
 {% include 'partials/cookie-consent.html' %}
 {% if request.path == '/' %}<script src="/js/ad-screen-one.js?v=ks-release-45-screen-one-restore" defer></script>{% endif %}
-<script src="/js/app.js?v=ks-release-51-admin-indexing" defer></script>
+<script src="/js/app.js?v=ks-release-52-data-seo" defer></script>
 </body>
 </html>

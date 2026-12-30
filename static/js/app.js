@@ -588,7 +588,7 @@
   }
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-release-51-admin-indexing', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
+    window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js?v=ks-release-52-data-seo', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {}));
   }
 
   // Admin inbox appearance: themes are local to this browser and do not alter site data.

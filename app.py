@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-51-admin-indexing'
+APP_RELEASE='ks-2026-12-30-kenyanschools-52-data-seo'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -3813,7 +3813,7 @@ def _gsc_refresh_snapshot():
  base='https://www.googleapis.com/webmasters/v3/sites/'+encoded
  aggregate=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',body_base)
  daily=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['date'],'rowLimit':28})
- queries=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['query'],'rowLimit':50})
+ queries=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['query'],'rowLimit':250})
  pages=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['page'],'rowLimit':40})
  countries_devices=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['country','device'],'rowLimit':40})
  sitemaps=_gsc_http_json(base+'/sitemaps',token,'GET')
@@ -3857,7 +3857,19 @@ def admin_search_performance():
     applicant_counts=[dict(x) for x in c.execute("SELECT pathway,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY pathway ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
     source_counts=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(acquisition_source,''),'not_measured') AS source,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY COALESCE(NULLIF(acquisition_source,''),'not_measured') ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
   except Exception:applicant_counts=[];source_counts=[]
+ # Query opportunities are derived only from Search Console observations; they are not estimated keyword volumes.
+ keyword_opportunities=[]
+ for qrow in report.get('queries',[]):
+  try: impressions=int(qrow.get('impressions',0)); clicks=int(qrow.get('clicks',0)); position=float(qrow.get('position',0)); ctr=float(qrow.get('ctr',0))
+  except (TypeError,ValueError): continue
+  query=safe(qrow.get('query'),180)
+  if impressions<8 or position<1 or position>30: continue
+  low_ctr=ctr<3.0 and impressions>=15
+  keyword_opportunities.append({**qrow,'query':query,'opportunity':'Improve snippet and intent match' if low_ctr else 'Strengthen page and internal links','priority':('High' if impressions>=50 and low_ctr else ('Medium' if impressions>=20 else 'Watch'))})
+ keyword_opportunities.sort(key=lambda x:(0 if x['priority']=='High' else 1 if x['priority']=='Medium' else 2,-x['impressions'],x['position']))
+ keyword_opportunities=keyword_opportunities[:20]
  ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Search Visibility | Kenya Schools',activeAdminPage='search-performance',gscProperty=_gsc_site_property(),gscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),gscReport=report,gscError=settings.get('gsc_last_report_error',''),gscInspection=inspection,gscHistory=history,gscApplicantCounts=applicant_counts,gscSourceCounts=source_counts)
+ ctx.update(gscKeywordOpportunities=keyword_opportunities)
  with conn() as c:indexing_stats={r['status']:r['n'] for r in c.execute('SELECT status,COUNT(*) AS n FROM google_indexing_queue GROUP BY status').fetchall()}
  ctx.update(googleIndexingStats=indexing_stats,googleIndexingConfigured=bool(os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_FILE') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')))
  return render_template('admin-search-performance.html',**ctx)
@@ -4101,6 +4113,16 @@ def global_opportunity_listings():
  return page('global-listings',offers=offers,destinations=GLOBAL_DESTINATIONS,
              selectedCountry=country,selectedType=offer_type,flags=global_service_flags(),
              canonical=current_site()+'/opportunities-abroad/listings',robots='index,follow')
+
+@app.get('/opportunities-abroad/type/<offer_type>')
+def seo_abroad_type(offer_type):
+ type_map={'scholarships':('scholarship','Scholarships for Kenyan Students','Explore verified scholarship and funding opportunities relevant to Kenyan students. Review eligibility, official provider details and deadlines before applying.'),'study':('study','Study Abroad Opportunities for Kenyans','Explore reviewed overseas study opportunities, courses and institutions for Kenyan applicants.'),'overseas-jobs':('employment','Overseas Jobs for Kenyans','Explore verified overseas employment opportunities that are open to Kenyan applicants. Check eligibility, employer details and official requirements.')}
+ config=type_map.get(offer_type)
+ if not config:abort(404)
+ kind,title,description=config
+ offers=public_global_offers(offer_type=kind)
+ items=[{**offer,'title':offer['title'],'url':current_site()+'/global-opportunity/'+str(offer['id']),'summary':offer.get('country','')+' · '+offer.get('institution_or_employer','')} for offer in offers]
+ return render_workforce_seo_collection(kind='opportunities',title=title,description=description,canonical=current_site()+'/opportunities-abroad/type/'+offer_type,items=items,keywords=[title.lower(),'verified '+title.lower(),'international opportunities for Kenyans'],related=[('All opportunities abroad','/opportunities-abroad'),('Explore destinations','/opportunities-abroad/map')])
 
 @app.get('/global-opportunity/<int:offer_id>')
 def global_opportunity_detail(offer_id):
@@ -5549,6 +5571,49 @@ def workforce_post_job():
  audit('workforce_job_submitted','workforce_job',job_id,title+' · '+plan)
  return redirect('/jobs/account?job_submitted=1')
 
+def render_workforce_seo_collection(*, kind, title, description, canonical, items, keywords=None, intro=None, min_indexable=3, related=None, as_of=None, category_label='', force_noindex=False, metrics=None):
+ """Render a useful, server-side collection page from approved live inventory only."""
+ items=list(items or [])
+ indexable=(len(items)>=min_indexable and not force_noindex)
+ schema_items=[]
+ for item in items[:50]:
+  label=item.get('title') or item.get('full_name') or item.get('name') or 'Listing'
+  url=item.get('url') or item.get('profile_url') or item.get('href') or ''
+  if url:schema_items.append({'@type':'ListItem','position':len(schema_items)+1,'name':label,'url':url})
+ canonical_url=canonical.rstrip('/')
+ data={'@context':'https://schema.org','@graph':[
+  {'@type':'CollectionPage','@id':canonical_url+'#page','name':title,'description':description,'url':canonical_url,'numberOfItems':len(items),'mainEntity':{'@type':'ItemList','numberOfItems':len(schema_items),'itemListElement':schema_items}},
+  {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':title,'item':canonical_url}]}
+ ]}
+ return page('seo-collection',seoKind=kind,seoTitle=title,seoDescription=description,seoIntro=intro or description,
+  seoItems=items,seoKeywords=keywords or [],seoRelated=related or [],seoCount=len(items),seoMetrics=metrics or [],seoAsOf=as_of or datetime.now(timezone.utc).date().isoformat(),
+  canonical=canonical_url,robots='index,follow' if indexable else 'noindex,follow',structured_data=data,
+  metaTitle=(title+' | KenyaSchools')[:65],metaDescription=(description+' Browse current reviewed listings on KenyaSchools.')[:160])
+
+def workforce_county_by_slug(slug, source='profiles'):
+ """Resolve a county slug against real approved public records; never trust arbitrary slugs."""
+ if source=='jobs':
+  sql="SELECT DISTINCT j.county AS county FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) AND COALESCE(j.county,'')<>''"
+  args=(now(),)
+ elif source=='teachers':
+  sql="SELECT DISTINCT p.county AS county FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.county,'')<>''"
+  args=()
+ else:
+  sql="SELECT DISTINCT p.county AS county FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND COALESCE(p.county,'')<>'' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved'))"
+  args=()
+ with conn() as c:
+  rows=c.execute(sql,args).fetchall()
+ for row in rows:
+  name=row['county'] if isinstance(row,dict) or hasattr(row,'keys') else row[0]
+  if slugify(name)==slug:return name
+ return ''
+
+SEO_JOB_CATEGORY_META={
+ 'teaching':{'label':'Teaching jobs','phrase':'teaching jobs in Kenya','desc':'Find current teaching vacancies in Kenyan schools and education organisations, including subject teaching, class teaching and education roles.'},
+ 'ict':{'label':'ICT jobs','phrase':'ICT jobs in Kenya','desc':'Find current ICT jobs in Kenya, including cybersecurity, software engineering, networking, cloud, data, IT support and digital technology roles.'},
+ 'education-support':{'label':'Education support jobs','phrase':'education support jobs in Kenya','desc':'Find current school and education support vacancies in administration, libraries, laboratories, counselling and school operations.'},
+}
+
 @app.get('/jobs')
 def jobs_home():
  jobs=workforce_active_jobs(limit=40)
@@ -5557,11 +5622,17 @@ def jobs_home():
   for category in ('teaching','ict','education_support'):
    counts[category]=c.execute("SELECT COUNT(*) FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) AND e.verification_status='verified' AND a.account_status='active' AND j.category=?",(now(),category)).fetchone()[0]
   employers=c.execute("SELECT COUNT(*) FROM employer_profiles WHERE verification_status='verified'").fetchone()[0]
+  job_county_links=[dict(r) for r in c.execute("""SELECT j.county,COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) AND e.verification_status='verified' AND a.account_status='active' AND COALESCE(j.county,'')<>'' GROUP BY j.county HAVING COUNT(*)>=3 ORDER BY n DESC,j.county LIMIT 15""",(now(),)).fetchall()]
+  for item in job_county_links:item['slug']=slugify(item['county'])
+  job_type_links=[]
+  for type_slug,type_label,type_value in [('internships','Internships','Internship'),('part-time','Part-time','Part-time'),('contract','Contract','Contract'),('freelance','Freelance','Freelance')]:
+   n=c.execute("""SELECT COUNT(*) FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE lower(j.employment_type)=lower(?) AND j.status='published' AND j.payment_status='confirmed' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) AND e.verification_status='verified' AND a.account_status='active'""",(type_value,now())).fetchone()[0]
+   if n>=3:job_type_links.append({'label':type_label,'slug':type_slug,'count':n})
  data={'@context':'https://schema.org','@graph':[
   {'@type':'CollectionPage','name':'Jobs in Kenya | Teaching, ICT & Education Careers','url':current_site()+'/jobs','description':'Explore reviewed teaching, ICT and education-sector vacancies in Kenya. Apply directly through KenyaSchools.'},
   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Jobs','item':current_site()+'/jobs'}]}
  ]}
- return page('jobs-home',jobs=jobs,counts=counts,verifiedEmployers=employers,structured_data=data,canonical=current_site()+'/jobs',metaTitle='Jobs in Kenya | Teaching, ICT & Education Careers | KenyaSchools',metaDescription='Find teaching jobs, ICT vacancies and education-sector careers in Kenya. Explore verified employer listings and apply free.')
+ return page('jobs-home',jobs=jobs,counts=counts,verifiedEmployers=employers,jobCountyLinks=job_county_links,jobTypeLinks=job_type_links,structured_data=data,canonical=current_site()+'/jobs',metaTitle='Jobs in Kenya | Teaching, ICT & Education Careers | KenyaSchools',metaDescription='Find teaching jobs, ICT vacancies and education-sector careers in Kenya. Explore verified employer listings and apply free.')
 
 @app.get('/jobs/category/<category_slug>')
 def jobs_category(category_slug):
@@ -5584,6 +5655,57 @@ def jobs_category(category_slug):
   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Jobs','item':current_site()+'/jobs'},{'@type':'ListItem','position':3,'name':labels[category_slug],'item':canonical}]}
  ]}
  return page('jobs-category',jobs=jobs,category=category,label=labels[category_slug],county=county,q=q,robots='noindex,follow' if noindex else 'index,follow',structured_data=schema,canonical=canonical,metaTitle=titles[category_slug],metaDescription=description[category_slug])
+
+@app.get('/jobs/teaching-jobs-kenya')
+def seo_jobs_teaching_alias():
+ return seo_jobs_category_alias('teaching')
+
+@app.get('/jobs/ict-jobs-kenya')
+def seo_jobs_ict_alias():
+ return seo_jobs_category_alias('ict')
+
+@app.get('/jobs/education-support-jobs-kenya')
+def seo_jobs_education_alias():
+ return seo_jobs_category_alias('education-support')
+
+def seo_jobs_category_alias(category_slug):
+ return redirect('/jobs/category/'+category_slug,301)
+
+@app.get('/jobs/remote-jobs-kenya')
+def seo_remote_jobs_kenya():
+ jobs=workforce_active_jobs("AND (lower(j.workplace_type) LIKE '%remote%' OR lower(j.workplace_type) LIKE '%hybrid%')",[],100)
+ items=[{**job,'url':current_site()+'/jobs/'+job['slug'],'summary':(job.get('organisation_name') or 'Verified employer')+' · '+(job.get('employment_type') or 'Role')} for job in jobs]
+ return render_workforce_seo_collection(kind='jobs',title='Remote Jobs in Kenya',description='Explore currently published remote and hybrid vacancies open to Kenyan applicants. Review each employer, work arrangement and application deadline.',canonical=current_site()+'/jobs/remote-jobs-kenya',items=items,keywords=['remote jobs in Kenya','work from home jobs Kenya','hybrid jobs Kenya','online jobs in Kenya'],related=[('All ICT jobs','/jobs/category/ict'),('All jobs','/jobs')])
+
+@app.get('/jobs/type/<type_slug>')
+def seo_jobs_employment_type(type_slug):
+ type_map={'internships':('Internship','Internship Opportunities in Kenya','Find current verified internship opportunities across teaching, ICT and education support.'),'part-time':('Part-time','Part-time Jobs in Kenya','Browse current verified part-time vacancies in teaching, ICT and education support.'),'contract':('Contract','Contract Jobs in Kenya','Find current fixed-term and contract vacancies from reviewed employers.'),'freelance':('Freelance','Freelance Jobs in Kenya','Explore current freelance and project-based roles published by verified employers.')}
+ config=type_map.get(type_slug)
+ if not config:abort(404)
+ employment_type,title,description=config
+ jobs=workforce_active_jobs('AND lower(j.employment_type)=lower(?)',[employment_type],100)
+ items=[{**job,'title':job['title'],'url':current_site()+'/jobs/'+job['slug'],'summary':(job.get('organisation_name') or 'Verified employer')+' · '+(job.get('county') or job.get('workplace_type') or 'Kenya')} for job in jobs]
+ return render_workforce_seo_collection(kind='jobs',title=title,description=description,canonical=current_site()+'/jobs/type/'+type_slug,items=items,keywords=[title.lower(),employment_type.lower()+' vacancies Kenya','apply for '+employment_type.lower()+' jobs Kenya'],related=[('All jobs','/jobs'),('ICT jobs','/jobs/category/ict'),('Teaching jobs','/jobs/category/teaching')])
+
+@app.get('/jobs/<category_slug>/in/<county_slug>')
+def seo_jobs_category_county(category_slug,county_slug):
+ meta=SEO_JOB_CATEGORY_META.get(category_slug)
+ if not meta:abort(404)
+ county=workforce_county_by_slug(county_slug,'jobs')
+ if not county:abort(404)
+ category={'teaching':'teaching','ict':'ict','education-support':'education_support'}[category_slug]
+ jobs=workforce_active_jobs('AND j.category=? AND lower(j.county)=lower(?)',[category,county],100)
+ items=[{**job,'url':current_site()+'/jobs/'+job['slug'],'summary':(job.get('organisation_name') or 'Verified employer')+' · '+(job.get('employment_type') or 'Role')} for job in jobs]
+ title=f"{meta['label']} in {county}, Kenya"
+ return render_workforce_seo_collection(kind='jobs',title=title,description=f"Browse current verified {meta['label'].lower()} in {county}, Kenya. Review role requirements, employer details, work arrangements and application deadlines before applying.",canonical=current_site()+f'/jobs/{category_slug}/in/{county_slug}',items=items,keywords=[title,f'{meta["label"]} {county}',f'{meta["label"]} vacancies in {county}'],related=[('All '+meta['label'],'/jobs/category/'+category_slug),('Jobs in Kenya','/jobs')])
+
+@app.get('/jobs/county/<county_slug>')
+def seo_jobs_county(county_slug):
+ county=workforce_county_by_slug(county_slug,'jobs')
+ if not county:abort(404)
+ jobs=workforce_active_jobs('AND lower(j.county)=lower(?)',[county],100)
+ items=[{**job,'url':current_site()+'/jobs/'+job['slug'],'summary':(job.get('organisation_name') or 'Verified employer')+' · '+(job.get('employment_type') or 'Role')} for job in jobs]
+ return render_workforce_seo_collection(kind='jobs',title=f'Jobs in {county}, Kenya',description=f'Explore current verified job vacancies in {county}, Kenya, including teaching, ICT and education support opportunities.',canonical=current_site()+f'/jobs/county/{county_slug}',items=items,keywords=[f'jobs in {county}',f'vacancies in {county}',f'careers in {county}'],related=[('Teaching jobs','/jobs/teaching-jobs-kenya'),('ICT jobs','/jobs/ict-jobs-kenya'),('All jobs','/jobs')])
 
 @app.get('/jobs/<slug>')
 def job_detail(slug):
@@ -5772,9 +5894,11 @@ def specialist_hiring_home():
   counts_count=len(profiles)
  else:counts_count=0
  with conn() as c:
-  counties=[r[0] for r in c.execute("SELECT DISTINCT county FROM workforce_profiles WHERE public_visible=1 AND review_status='approved' AND COALESCE(county,'')<>'' ORDER BY county").fetchall()]
+  county_links=[dict(r) for r in c.execute("""SELECT p.county,COUNT(DISTINCT p.account_id) AS n FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND COALESCE(p.county,'')<>'' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved')) GROUP BY p.county HAVING COUNT(DISTINCT p.account_id)>=3 ORDER BY n DESC,p.county LIMIT 15""",).fetchall()]
+  for item in county_links:item['slug']=slugify(item['county'])
+  counties=[r['county'] for r in county_links]
  data={'@context':'https://schema.org','@type':'CollectionPage','name':'Find Approved Specialists in Kenya','url':current_site()+'/specialist-hiring','description':'Discover reviewed professionals in technology, architecture, creative media, marketing, management, finance, procurement and other specialist fields.'}
- return page('specialist-hiring-home',groups=cards,profiles=profiles,q=q,county=county,counties=counties,total=total,robots='noindex,follow' if request.args or total<3 else 'index,follow',structured_data=data,canonical=current_site()+'/specialist-hiring',metaTitle='Specialist Hiring in Kenya | Find Approved Professionals | KenyaSchools',metaDescription='Find reviewed ICT, architecture, creative media, marketing, project, HR, finance, procurement and data professionals in Kenya.')
+ return page('specialist-hiring-home',groups=cards,profiles=profiles,q=q,county=county,counties=counties,countyLinks=county_links,total=total,robots='noindex,follow' if request.args or total<3 else 'index,follow',structured_data=data,canonical=current_site()+'/specialist-hiring',metaTitle='Specialist Hiring in Kenya | Find Approved Professionals | KenyaSchools',metaDescription='Find reviewed ICT, architecture, creative media, marketing, project, HR, finance, procurement and data professionals in Kenya.')
 
 @app.get('/specialist-hiring/<category_slug>')
 def specialist_hiring_category(category_slug):
@@ -5797,6 +5921,53 @@ def specialist_hiring_category(category_slug):
  canonical=current_site()+'/specialist-hiring/'+category_slug
  structured={'@context':'https://schema.org','@type':'CollectionPage','name':group['label']+' Professionals in Kenya','description':group['description'],'url':canonical}
  return page('specialist-hiring-category',group=group,profiles=profiles,q=q,county=county,counties=counties,robots='noindex,follow' if request.args or len(profiles)<3 else 'index,follow',structured_data=structured,canonical=canonical,metaTitle=group['label']+' Professionals in Kenya | KenyaSchools',metaDescription='Find reviewed '+group['label'].lower()+' professionals in Kenya. Browse specialisations, skills and locations.')
+
+@app.get('/specialist-hiring/county/<county_slug>')
+def seo_specialist_county_all(county_slug):
+ county=workforce_county_by_slug(county_slug,'specialists')
+ if not county:abort(404)
+ with conn() as c:
+  rows=c.execute("""SELECT a.full_name,a.role AS candidate_role,p.headline,p.county,p.public_slug,p.experience_years,
+   COALESCE(sp.group_slug,'technology-and-digital') AS group_slug,
+   COALESCE(ip.specialisations_json,sp.specialisations_json,'[]') AS specialisations_json
+   FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id
+   LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id
+   WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND lower(p.county)=lower(?)
+   AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved'))
+   ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT 100""",(county,)).fetchall()
+ items=[]
+ for row in rows:
+  person=dict(row); group=SPECIALIST_GROUP_BY_SLUG.get(person['group_slug'],{'label':'Technology & Digital'})
+  profile_url=('/professionals/ict/' if person['candidate_role']=='ict_professional' else '/specialist-hiring/profile/')+person['public_slug']
+  skills=workforce_json_list(person.get('specialisations_json'))
+  items.append({**person,'title':person['full_name'],'url':current_site()+profile_url,'summary':group['label']+' · '+', '.join(skills[:3])})
+ title=f'Approved Specialists and Professionals in {county}'
+ return render_workforce_seo_collection(kind='specialists',title=title,description=f'Find reviewed, opted-in professionals in {county}, Kenya across technology, architecture, design, media, marketing, finance, operations and other non-clinical specialist fields.',canonical=current_site()+'/specialist-hiring/county/'+county_slug,items=items,keywords=[f'specialists in {county}',f'professionals for hire {county}',f'hire a professional in {county}'],related=[('All specialist hiring','/specialist-hiring'),('ICT professionals','/professionals/ict')])
+
+@app.get('/specialist-hiring/<category_slug>/in/<county_slug>')
+def seo_specialist_county(category_slug,county_slug):
+ group=SPECIALIST_GROUP_BY_SLUG.get(category_slug)
+ if not group:abort(404)
+ county=workforce_county_by_slug(county_slug,'specialists')
+ if not county:abort(404)
+ if category_slug=='technology-and-digital':
+  with conn() as c:
+   rows=c.execute("""SELECT a.full_name,p.headline,p.county,p.public_slug,p.experience_years,ip.specialisations_json AS specialisations_json
+    FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id JOIN ict_profiles ip ON ip.account_id=a.id
+    WHERE a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved' AND lower(p.county)=lower(?) ORDER BY p.experience_years DESC LIMIT 100""",(county,)).fetchall()
+  profiles=[dict(r) for r in rows]; prefix='/professionals/ict/'
+ else:
+  with conn() as c:
+   rows=c.execute("""SELECT a.full_name,p.headline,p.county,p.public_slug,p.experience_years,sp.specialisations_json
+    FROM workforce_accounts a JOIN workforce_profiles p ON p.account_id=a.id JOIN specialist_profiles sp ON sp.account_id=a.id
+    WHERE a.role='education_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND sp.verification_status='approved' AND sp.group_slug=? AND lower(p.county)=lower(?) ORDER BY p.experience_years DESC LIMIT 100""",(category_slug,county)).fetchall()
+  profiles=[dict(r) for r in rows]; prefix='/specialist-hiring/profile/'
+ items=[]
+ for person in profiles:
+  specs=workforce_json_list(person.get('specialisations_json'))
+  items.append({**person,'title':person['full_name'],'url':current_site()+prefix+person['public_slug'],'summary':(person.get('headline') or group['label'])+' · '+', '.join(specs[:3])})
+ title=f'{group["label"]} in {county}, Kenya'
+ return render_workforce_seo_collection(kind='specialists',title=title,description=f'Find reviewed {group["label"].lower()} professionals in {county}, Kenya. Browse opt-in profiles, specialisations and professional experience.',canonical=current_site()+f'/specialist-hiring/{category_slug}/in/{county_slug}',items=items,keywords=[title,f'hire {group["label"].lower()} {county}',f'{group["label"].lower()} professionals in {county}'],related=[('All '+group['label'],'/specialist-hiring/'+category_slug),('All specialist hiring','/specialist-hiring')])
 
 @app.get('/specialist-hiring/profile/<slug>')
 def specialist_hiring_profile(slug):
@@ -5851,10 +6022,71 @@ def tutors_home():
  where=' AND '+' AND '.join(filters) if filters else ''
  tutors=workforce_public_tutors(where,params,100)
  with conn() as c:
-  subjects=[r['subject'] for r in c.execute("SELECT DISTINCT ts.subject FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(ts.subject,'')<>'' ORDER BY ts.subject COLLATE NOCASE").fetchall()]
-  counties=[r['county'] for r in c.execute("SELECT DISTINCT p.county AS county FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.county,'')<>'' ORDER BY p.county").fetchall()]
+  subjects=[r['subject'] for r in c.execute("SELECT ts.subject FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(ts.subject,'')<>'' GROUP BY lower(ts.subject),ts.subject HAVING COUNT(DISTINCT a.id)>=3 ORDER BY ts.subject COLLATE NOCASE").fetchall()]
+  counties=[r['county'] for r in c.execute("SELECT p.county AS county FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.county,'')<>'' GROUP BY p.county HAVING COUNT(DISTINCT a.id)>=3 ORDER BY p.county").fetchall()]
+ subject_links=[{'name':x,'slug':slugify(x)} for x in subjects]
+ county_links=[{'name':x,'slug':slugify(x)} for x in counties]
+ curriculum_links=[]
+ for curriculum_slug,curriculum_label in [('cbc','CBC'),('junior-school','Junior School'),('kcse','KCSE'),('igcse','IGCSE'),('cambridge','Cambridge'),('ib','IB')]:
+  with conn() as c:n=c.execute("""SELECT COUNT(DISTINCT a.id) FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved' AND lower(tp.curricula_json) LIKE ?""",(f'%{curriculum_label.lower()}%',)).fetchone()[0]
+  if n>=3:curriculum_links.append({'label':curriculum_label,'slug':curriculum_slug,'count':n})
+ with conn() as c:home_tutor_count=c.execute("""SELECT COUNT(DISTINCT a.id) FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND ts.delivery_mode IN ('in_person','both') AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved'""").fetchone()[0]
  data={'@context':'https://schema.org','@type':'CollectionPage','name':'Find Online Tutors and Private Teachers in Kenya','url':current_site()+'/private-teachers','description':'Find approved teachers and tutors by subject, curriculum, teaching mode and county.'}
- return page('tutors-home',tutors=tutors,q=q,subject=subject,county=county,mode=mode,subjects=subjects,counties=counties,structured_data=data,robots='noindex,follow' if request.args or len(tutors)<3 else 'index,follow',canonical=current_site()+'/private-teachers',metaTitle='Find Tutors and Online Teachers in Kenya | KenyaSchools',metaDescription='Find reviewed teachers and tutors in Kenya by subject, curriculum, grade, location and online or in-person lessons.')
+ return page('tutors-home',tutors=tutors,q=q,subject=subject,county=county,mode=mode,subjects=subjects,counties=counties,subjectLinks=subject_links,countyLinks=county_links,curriculumLinks=curriculum_links,homeTutorCount=home_tutor_count,structured_data=data,robots='noindex,follow' if request.args or len(tutors)<3 else 'index,follow',canonical=current_site()+'/private-teachers',metaTitle='Find Tutors and Online Teachers in Kenya | KenyaSchools',metaDescription='Find reviewed teachers and tutors in Kenya by subject, curriculum, grade, location and online or in-person lessons.')
+
+@app.get('/private-teachers/home-tutors-kenya')
+def seo_private_teachers_home():
+ tutors=workforce_public_tutors("AND ts.delivery_mode IN ('in_person','both')",[],100)
+ items=[{**person,'url':current_site()+'/private-teachers/'+person['public_slug'],'title':person['full_name'],'summary':(person.get('subjects_label') or 'Private tuition')+' · '+(person.get('county') or 'Kenya')} for person in tutors]
+ return render_workforce_seo_collection(kind='tutors',title='Home Tutors and In-Person Private Teachers in Kenya',description='Find reviewed home tutors and in-person private teachers in Kenya. Browse approved teachers by subject, grade, curriculum and county.',canonical=current_site()+'/private-teachers/home-tutors-kenya',items=items,keywords=['home tutors in Kenya','private home teachers Kenya','in person tutors Kenya','home tuition Kenya'],related=[('Online tutors','/private-teachers/online'),('All private teachers','/private-teachers')])
+
+@app.get('/private-teachers/curriculum/<curriculum_slug>')
+def seo_private_teachers_curriculum(curriculum_slug):
+ choices={'cbc':('CBC','CBC Tutors and Teachers in Kenya'),'junior-school':('Junior School','Junior School Tutors in Kenya'),'kcse':('KCSE','KCSE Tutors in Kenya'),'igcse':('IGCSE','IGCSE Tutors in Kenya'),'cambridge':('Cambridge','Cambridge Curriculum Tutors in Kenya'),'ib':('IB','IB Curriculum Tutors in Kenya')}
+ config=choices.get(curriculum_slug)
+ if not config:abort(404)
+ label,title=config
+ tutors=workforce_public_tutors('AND lower(tp.curricula_json) LIKE ?',[f'%{label.lower()}%'],100)
+ items=[{**person,'title':person['full_name'],'url':current_site()+'/private-teachers/'+person['public_slug'],'summary':(person.get('subjects_label') or 'Private tuition')+' · '+(person.get('county') or 'Kenya')} for person in tutors]
+ return render_workforce_seo_collection(kind='tutors',title=title,description=f'Find reviewed private teachers and tutors who list {label} curriculum experience in Kenya. Compare approved teacher profiles, subjects, lesson formats and available rates.',canonical=current_site()+'/private-teachers/curriculum/'+curriculum_slug,items=items,keywords=[title.lower(),label.lower()+' private tutors Kenya',label.lower()+' online teachers Kenya'],related=[('All private teachers','/private-teachers'),('Browse by subject','/private-teachers')])
+
+@app.get('/private-teachers/subject/<subject_slug>')
+def seo_private_teachers_subject(subject_slug):
+ with conn() as c:
+  subjects=c.execute("SELECT ts.subject AS subject,COUNT(DISTINCT a.id) AS n FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved' GROUP BY lower(ts.subject),ts.subject ORDER BY ts.subject COLLATE NOCASE").fetchall()
+ subject=next((r['subject'] for r in subjects if slugify(r['subject'])==subject_slug),'')
+ if not subject:abort(404)
+ tutors=workforce_public_tutors('AND lower(ts.subject)=lower(?)',[subject],100)
+ items=[{**person,'url':current_site()+'/private-teachers/'+person['public_slug'],'title':person['full_name'],'summary':(person.get('headline') or 'Approved private teacher')+' · '+(person.get('county') or 'Kenya')+' · '+subject} for person in tutors]
+ title=f'{subject} Tutors in Kenya'
+ return render_workforce_seo_collection(kind='tutors',title=title,description=f'Find reviewed private {subject.lower()} teachers and online tutors in Kenya. Compare approved teacher profiles, teaching levels, location, lesson format and published rates.',canonical=current_site()+'/private-teachers/subject/'+subject_slug,items=items,keywords=[title,f'online {subject.lower()} tutor Kenya',f'private {subject.lower()} teacher Kenya',f'{subject.lower()} tuition Kenya'],related=[('All private teachers','/private-teachers'),('Online tutors','/private-teachers/online')])
+
+@app.get('/private-teachers/subject/<subject_slug>/in/<county_slug>')
+def seo_private_teachers_subject_county(subject_slug,county_slug):
+ county=workforce_county_by_slug(county_slug,'teachers')
+ if not county:abort(404)
+ with conn() as c:
+  subjects=c.execute("SELECT DISTINCT ts.subject FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved'").fetchall()
+ subject=next((r[0] for r in subjects if slugify(r[0])==subject_slug),'')
+ if not subject:abort(404)
+ tutors=workforce_public_tutors('AND lower(ts.subject)=lower(?) AND lower(p.county)=lower(?)',[subject,county],100)
+ items=[{**person,'url':current_site()+'/private-teachers/'+person['public_slug'],'title':person['full_name'],'summary':(person.get('headline') or 'Approved private teacher')+' · '+county+' · '+subject} for person in tutors]
+ title=f'{subject} Tutors in {county}'
+ return render_workforce_seo_collection(kind='tutors',title=title,description=f'Find approved {subject.lower()} tutors in {county}, Kenya. Compare real teacher profiles and available online or in-person lesson options.',canonical=current_site()+f'/private-teachers/subject/{subject_slug}/in/{county_slug}',items=items,keywords=[title,f'{subject.lower()} teacher in {county}',f'online {subject.lower()} tuition {county}'],related=[('All '+subject+' tutors','/private-teachers/subject/'+subject_slug),('All private teachers','/private-teachers')])
+
+@app.get('/private-teachers/county/<county_slug>')
+def seo_private_teachers_county(county_slug):
+ county=workforce_county_by_slug(county_slug,'teachers')
+ if not county:abort(404)
+ tutors=workforce_public_tutors('AND lower(p.county)=lower(?)',[county],100)
+ items=[{**person,'url':current_site()+'/private-teachers/'+person['public_slug'],'title':person['full_name'],'summary':(person.get('subjects_label') or 'Private tuition')+' · '+(person.get('headline') or 'Approved teacher')} for person in tutors]
+ return render_workforce_seo_collection(kind='tutors',title=f'Private Teachers and Tutors in {county}',description=f'Find reviewed private teachers and tutors in {county}, Kenya. Search by subject, grade, curriculum and lesson format.',canonical=current_site()+'/private-teachers/county/'+county_slug,items=items,keywords=[f'private teachers in {county}',f'tutors in {county}',f'home tutors {county}',f'online tutors {county}'],related=[('Find all private teachers','/private-teachers')])
+
+@app.get('/private-teachers/online')
+def seo_private_teachers_online():
+ tutors=workforce_public_tutors("AND ts.delivery_mode IN ('online','both')",[],100)
+ items=[{**person,'url':current_site()+'/private-teachers/'+person['public_slug'],'title':person['full_name'],'summary':(person.get('subjects_label') or 'Online tuition')+' · '+(person.get('county') or 'Kenya')} for person in tutors]
+ return render_workforce_seo_collection(kind='tutors',title='Online Tutors and Teachers in Kenya',description='Find approved online tutors in Kenya for school subjects, revision and additional learning support. Compare teacher profiles, levels and available lesson rates.',canonical=current_site()+'/private-teachers/online',items=items,keywords=['online tutors in Kenya','online teachers Kenya','online tuition Kenya','virtual tutoring Kenya'],related=[('All private teachers','/private-teachers')])
 
 @app.get('/private-teachers/<slug>')
 def tutor_detail(slug):
@@ -7750,6 +7982,22 @@ def referral_partner_status(rid):
 
 @app.post('/admin/errors/clear')
 def clear_errors():return admin_action('DELETE FROM admin_errors',(),'admin_error_log_cleared','admin',None)
+@app.get('/insights/kenya-education-market')
+def public_market_insights():
+ with conn() as c:
+  jobs_by_category=[dict(r) for r in c.execute("""SELECT j.category,COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) GROUP BY j.category ORDER BY n DESC""",(now(),)).fetchall()]
+  tutors=c.execute("""SELECT COUNT(DISTINCT a.id) AS n,COUNT(ts.id) AS services,MIN(NULLIF(ts.hourly_rate_kes,0)) AS min_rate,MAX(NULLIF(ts.hourly_rate_kes,0)) AS max_rate FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved'""").fetchone()
+  specialist_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved'))""").fetchone()[0]
+  offers_count=c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified' AND (deadline='' OR date(deadline)>=date('now'))").fetchone()[0]
+ sample={'tutors':int(tutors['n'] or 0),'tutor_services':int(tutors['services'] or 0),'min_rate':tutors['min_rate'],'max_rate':tutors['max_rate'],'specialists':int(specialist_count or 0),'jobs':sum(int(x['n']) for x in jobs_by_category),'opportunities':int(offers_count or 0)}
+ total=sample['tutors']+sample['specialists']+sample['jobs']+sample['opportunities']
+ title='Kenya Education, Teaching and Professional Opportunities: Live Platform Snapshot'
+ description='A dated snapshot of currently approved teaching, employment, specialist and international opportunity listings published on KenyaSchools.'
+ report_indexable=(sample['jobs']>=5 or sample['tutors']>=5 or sample['specialists']>=5 or sample['opportunities']>=5)
+ result=render_workforce_seo_collection(kind='insights',title=title,description=description,canonical=current_site()+'/insights/kenya-education-market',items=[{'title':f"{x['category'].replace('_',' ').title()} vacancies",'url':current_site()+'/jobs/category/'+('education-support' if x['category']=='education_support' else x['category']),'summary':f"{x['n']} current reviewed listings"} for x in jobs_by_category]+[{'title':'Private teacher and tutor directory','url':current_site()+'/private-teachers','summary':f"{sample['tutors']} approved tutor profiles"},{'title':'Specialist hiring directory','url':current_site()+'/specialist-hiring','summary':f"{sample['specialists']} approved specialists"},{'title':'Verified opportunities abroad','url':current_site()+'/opportunities-abroad/listings','summary':f"{sample['opportunities']} current verified opportunities"}],keywords=['Kenya education employment data','teaching jobs Kenya report','private tutor availability Kenya','specialist professionals Kenya'],related=[('Jobs in Kenya','/jobs'),('Private teachers','/private-teachers'),('Specialist hiring','/specialist-hiring'),('Opportunities abroad','/opportunities-abroad')],as_of=datetime.now(timezone.utc).date().isoformat(),force_noindex=not report_indexable,metrics=[('Active teaching and ICT vacancies',sample['jobs']),('Approved private teacher profiles',sample['tutors']),('Approved specialist professionals',sample['specialists']),('Verified international opportunities',sample['opportunities']),('Published tutor services',sample['tutor_services'])]+([('Listed hourly rate range',f"KES {int(sample['min_rate']):,}–{int(sample['max_rate']):,}")] if sample['min_rate'] and sample['max_rate'] else []))
+ # Keep the data snapshot visible on the report, while withholding indexing until a useful sample exists.
+ return result
+
 @app.get('/sitemap.xml')
 @app.get('/site.xml')
 def sitemap():
@@ -7808,6 +8056,48 @@ def sitemap():
    for locality in localities:fixed.append(url_prefix+slugify(locality['county'])+'/'+slugify(locality['locality']))
   subcounty_pages=c.execute("SELECT county,sub_county,COUNT(*) AS n FROM schools WHERE status='published' AND category='school' AND COALESCE(county,'')<>'' AND COALESCE(sub_county,'')<>'' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY county,sub_county HAVING COUNT(*)>=3",(t,)).fetchall()
   for locality in subcounty_pages:fixed.append('/schools-in-sub-county/'+slugify(locality['county'])+'/'+slugify(locality['sub_county']))
+  # Additional workforce landing pages are emitted only when there are at least
+  # three real, approved, currently available records behind the destination.
+  # This prevents empty or near-duplicate county/subject URLs from entering Search.
+  for cat,slug in [('teaching','teaching'),('ict','ict'),('education_support','education-support')]:
+   active_count=c.execute("""SELECT COUNT(*) FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.category=? AND j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now'))""",(cat,t)).fetchone()[0]
+   if active_count>=3:fixed.append('/jobs/category/'+slug)
+  remote_count=c.execute("""SELECT COUNT(*) FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (lower(j.workplace_type) LIKE '%remote%' OR lower(j.workplace_type) LIKE '%hybrid%') AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now'))""",(t,)).fetchone()[0]
+  if remote_count>=3:fixed.append('/jobs/remote-jobs-kenya')
+  for type_slug,type_value in [('internships','Internship'),('part-time','Part-time'),('contract','Contract'),('freelance','Freelance')]:
+   type_count=c.execute("""SELECT COUNT(*) FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE lower(j.employment_type)=lower(?) AND j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now'))""",(type_value,t)).fetchone()[0]
+   if type_count>=3:fixed.append('/jobs/type/'+type_slug)
+  job_localities=c.execute("""SELECT j.county, j.category, COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND COALESCE(j.county,'')<>'' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) GROUP BY j.county,j.category HAVING COUNT(*)>=3""",(t,)).fetchall()
+  for item in job_localities:
+   slugcat={'teaching':'teaching','ict':'ict','education_support':'education-support'}.get(item['category'])
+   if slugcat:fixed.append('/jobs/'+slugcat+'/in/'+slugify(item['county']))
+  job_counties=c.execute("""SELECT j.county,COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND COALESCE(j.county,'')<>'' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) GROUP BY j.county HAVING COUNT(*)>=3""",(t,)).fetchall()
+  for item in job_counties:fixed.append('/jobs/county/'+slugify(item['county']))
+  tutor_subjects=c.execute("""SELECT ts.subject,COUNT(DISTINCT a.id) AS n FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved' GROUP BY lower(ts.subject),ts.subject HAVING COUNT(DISTINCT a.id)>=3""").fetchall()
+  for item in tutor_subjects:fixed.append('/private-teachers/subject/'+slugify(item['subject']))
+  tutor_counties=c.execute("""SELECT p.county,COUNT(DISTINCT a.id) AS n FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved' AND COALESCE(p.county,'')<>'' GROUP BY p.county HAVING COUNT(DISTINCT a.id)>=3""").fetchall()
+  for item in tutor_counties:fixed.append('/private-teachers/county/'+slugify(item['county']))
+  tutor_subject_counties=c.execute("""SELECT ts.subject,p.county,COUNT(DISTINCT a.id) AS n FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved' AND COALESCE(p.county,'')<>'' GROUP BY lower(ts.subject),p.county HAVING COUNT(DISTINCT a.id)>=3""").fetchall()
+  for item in tutor_subject_counties:fixed.append('/private-teachers/subject/'+slugify(item['subject'])+'/in/'+slugify(item['county']))
+  online_tutors=c.execute("""SELECT COUNT(DISTINCT a.id) FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND ts.delivery_mode IN ('online','both') AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved'""").fetchone()[0]
+  if online_tutors>=3:fixed.append('/private-teachers/online')
+  home_tutors=c.execute("""SELECT COUNT(DISTINCT a.id) FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND ts.delivery_mode IN ('in_person','both') AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved'""").fetchone()[0]
+  if home_tutors>=3:fixed.append('/private-teachers/home-tutors-kenya')
+  for curriculum_slug,curriculum_label in [('cbc','cbc'),('junior-school','junior school'),('kcse','kcse'),('igcse','igcse'),('cambridge','cambridge'),('ib','ib')]:
+   curriculum_count=c.execute("""SELECT COUNT(DISTINCT a.id) FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved' AND lower(tp.curricula_json) LIKE ?""",(f'%{curriculum_label}%',)).fetchone()[0]
+   if curriculum_count>=3:fixed.append('/private-teachers/curriculum/'+curriculum_slug)
+  specialist_counties=c.execute("""SELECT p.county,COALESCE(sp.group_slug,'technology-and-digital') AS group_slug,COUNT(DISTINCT p.account_id) AS n FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND COALESCE(p.county,'')<>'' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved')) GROUP BY p.county,group_slug HAVING COUNT(DISTINCT p.account_id)>=3""").fetchall()
+  for item in specialist_counties:
+   if item['group_slug'] in SPECIALIST_GROUP_BY_SLUG:fixed.append('/specialist-hiring/'+item['group_slug']+'/in/'+slugify(item['county']))
+  specialist_county_totals=c.execute("""SELECT p.county,COUNT(DISTINCT p.account_id) AS n FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND COALESCE(p.county,'')<>'' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved')) GROUP BY p.county HAVING COUNT(DISTINCT p.account_id)>=3""").fetchall()
+  for item in specialist_county_totals:fixed.append('/specialist-hiring/county/'+slugify(item['county']))
+  for offer_type,slug in [('scholarship','scholarships'),('study','study'),('employment','overseas-jobs')]:
+   n=c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified' AND opportunity_type=? AND (deadline='' OR date(deadline)>=date('now'))",(offer_type,)).fetchone()[0]
+   if n>=3:fixed.append('/opportunities-abroad/type/'+slug)
+  if len(live_jobs)>=5 or tutor_count>=5 or specialist_count>=5 or c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified' AND (deadline='' OR date(deadline)>=date('now'))").fetchone()[0]>=5:
+   fixed.append('/insights/kenya-education-market')
+  fixed=list(dict.fromkeys(fixed))
+
   # Grade 10 and C1-C4 pages are published only when source-backed records exist.
   grade_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (COALESCE(senior_school_cluster,'') IN ('C1','C2','C3','C4') OR lower(levels) LIKE '%senior school%') AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(t,)).fetchone()[0]
   if grade_count<3:
