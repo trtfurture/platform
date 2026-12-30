@@ -290,7 +290,7 @@ PORT=int(os.environ.get('PORT','10000'))
 # The custom domain is the public canonical origin. Override only when deploying a deliberate staging copy.
 SITE=(os.environ.get('CANONICAL_SITE_URL') or ('https://kenyanschools.co.ke' if PROD else f'http://localhost:{PORT}')).rstrip('/')
 # Separate commercial site for school websites, portals and custom digital systems.
-PORTALS_SITE_URL=(os.environ.get('PORTALS_SITE_URL') or 'https://portal.kenyanschools.co.ke').rstrip('/')
+PORTALS_SITE_URL='https://portal.kenyanschools.co.ke'
 PORTALS_SCHOOL_PORTALS_URL=PORTALS_SITE_URL+'/school-portals'
 ADMIN_USERNAME=os.environ.get('ADMIN_USERNAME','admin')
 ADMIN_PASSWORD=os.environ.get('ADMIN_PASSWORD','')
@@ -3257,29 +3257,8 @@ def referral_redirect(code):
  return response
 
 @app.route('/invite-and-earn',methods=['GET','POST'])
-@limiter.limit('5 per hour',methods=['POST'])
 def invite_and_earn():
- if request.method=='GET':
-  return page('invite',registered=False,invalid=request.args.get('invalid')=='1',metaTitle='Invite & Earn KES 1,000 | Kenya Schools',metaDescription='Refer a new school to Kenya Schools and earn a KES 1,000 reward when it completes its first eligible paid advert.')
- if safe(request.form.get('website_url'),150):return redirect('/invite-and-earn?registered=1')
- name=safe(request.form.get('full_name'),120); phone=safe(request.form.get('phone'),50); email=safe(request.form.get('email'),160)
- digits=normalise_contact(phone)
- if len(digits)==9:phone='+254'+digits
- if not name or len(digits)!=9 or digits[0] not in ('1','7'):
-  return page('invite',registered=False,error='Enter your name and a valid mobile number.',metaTitle='Invite & Earn KES 1,000 | Kenya Schools',metaDescription='Join the Kenya Schools referral programme.')
- if request.form.get('accept_terms')!='1':
-  return page('invite',registered=False,error='Please read and accept the referral programme terms to continue.',metaTitle='Invite & Earn KES 1,000 | Kenya Schools',metaDescription='Join the Kenya Schools referral programme.')
- code=secrets.token_hex(6).upper(); token=secrets.token_urlsafe(32); token_hash=sha256(token.encode()).hexdigest()
- try:
-  with conn() as c:
-   prior=c.execute('SELECT phone FROM referral_partners').fetchall()
-   if any(normalise_contact(row['phone'])==digits for row in prior):raise sqlite3.IntegrityError('phone already registered')
-   c.execute('INSERT INTO referral_partners(full_name,phone,email,code,dashboard_token_hash,status,created_at) VALUES(?,?,?,?,?,?,?)',(name,phone,email,code,token_hash,'active',now()))
- except sqlite3.IntegrityError:
-  return page('invite',registered=False,error='A referral profile already exists for this phone number. Use its saved private dashboard link, or contact the Kenya Schools team for help recovering access.',metaTitle='Invite & Earn KES 1,000 | Kenya Schools',metaDescription='Join the Kenya Schools referral programme.')
- audit('referral_partner_registered','referrer',None,f'{name} registered a referral profile')
- dashboard_url=current_site()+'/invite/dashboard/'+token
- return page('invite',registered=True,referralLink=current_site()+'/r/'+code,dashboardUrl=dashboard_url,metaTitle='Your Kenya Schools Invite Link',metaDescription='Your referral profile is ready. Save your private dashboard link.')
+ return redirect('/',code=301)
 
 @app.get('/invite/dashboard/<token>')
 def invite_dashboard(token):
@@ -3368,44 +3347,10 @@ def advertise_post():
  response=redirect(f'/advertise?sent=1&tier={tier}&days={duration_days}')
  response.delete_cookie('schools_referral',path='/')
  return response
-@app.get('/school-portal')
+@app.route('/school-portal',methods=['GET','POST'])
 def portal():
- pricing=portal_pricing()
- return page('portal',sent=request.args.get('sent')=='1',portalPackages=PORTAL_PACKAGES,portalFeatures=PORTAL_FEATURES,portalPricing=pricing,metaTitle='School Website & Portal Development | Kenya Schools')
-@app.post('/school-portal')
-@limiter.limit('8 per hour')
-def portal_post():
- name=safe(request.form.get('contact_name'),120); inst=safe(request.form.get('institution'),160); phone=safe(request.form.get('phone'),60)
- email=safe(request.form.get('email'),160)
- if not name or not inst or not phone:return error_page('Please complete the request','Enter your name, institution and phone number so we can follow up.')
- package=safe(request.form.get('package'),20)
- selected=request.form.getlist('features')
- try: quote=calculate_portal_quote(package,selected,portal_pricing())
- except ValueError as exc:return error_page('Choose a portal package',str(exc))
- custom=safe(request.form.get('requirements'),2000)
- brief=safe(request.form.get('message'),1500)
- requirements={'package':package,'features':[item['key'] for item in quote['features']],'custom_requirements':custom,'message':brief}
- tracking_code='KS-'+secrets.token_hex(4).upper()
- access_token=secrets.token_urlsafe(32)
- pricing_ready=bool(quote['pricing_configured'])
- status='new' if pricing_ready else 'awaiting_quote'
- amount=quote['deposit_amount'] if pricing_ready else None
- account_id=None
- try: account_id=get_or_create_customer(name,phone,email)
- except Exception: pass
- with conn() as c:
-  cur=c.execute('INSERT INTO portal_enquiries(contact_name,institution,phone,email,message,created_at,tracking_code,access_token_hash,requirements_json,quote_breakdown_json,quote_total,deposit_amount,portal_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-   (name,inst,phone,email,brief,now(),tracking_code,sha256(access_token.encode()).hexdigest(),json.dumps(requirements),json.dumps(quote),quote.get('first_year_total') if pricing_ready else None,amount,status,now()))
-  portal_id=cur.lastrowid
-  payment_notes=json.dumps({'quote':quote,'development_total':quote.get('one_time_total'),'first_year_total':quote.get('first_year_total'),'deposit_percent':quote.get('deposit_percent'),'deposit_amount':amount,'balance_after_deposit':quote.get('balance_after_deposit')},ensure_ascii=False)
-  if account_id:
-   c.execute('INSERT INTO payment_records(account_id,purpose,tier,duration_days,amount,status,notes,created_at,portal_enquiry_id) VALUES(?,?,?,?,?,?,?,?,?)',
-    (account_id,'School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',payment_notes,now(),portal_id))
-  else:
-   c.execute('INSERT INTO payment_records(purpose,tier,duration_days,amount,status,notes,created_at,portal_enquiry_id) VALUES(?,?,?,?,?,?,?,?)',
-    ('School portal development',package,365,str(amount if amount is not None else ''),'awaiting_payment' if pricing_ready else 'awaiting_quote',payment_notes,now(),portal_id))
- audit('school_portal_request_received','portal',portal_id,inst+' · '+tracking_code)
- return redirect('/track-portal/'+tracking_code+'?key='+access_token)
+ # Legacy estimator URLs now lead to the dedicated portal service subdomain.
+ return redirect(PORTALS_SCHOOL_PORTALS_URL,code=301)
 
 @app.get('/track-portal/<tracking_code>')
 def track_portal(tracking_code):
@@ -4632,12 +4577,19 @@ def global_automation_tick(force=False,run_type='scheduled'):
 
 @app.get('/my-opportunities/welcome')
 def global_account_welcome():
- return page('global-account-welcome',reference=safe(request.args.get('ref'),40),accountId=session.get('global_new_account_id',''),robots='noindex,nofollow',metaTitle='Your Global Opportunities Account')
+ response=make_response(page('global-account-welcome',reference=safe(request.args.get('ref'),40),accountId=session.get('global_new_account_id',''),robots='noindex,nofollow',metaTitle='Your Global Opportunities Account'))
+ response.headers['Cache-Control']='private, no-store, max-age=0'
+ response.headers['Pragma']='no-cache'
+ return response
 
 @app.route('/my-opportunities/login',methods=['GET','POST'])
 @limiter.limit('8 per 15 minutes',methods=['POST'])
 def global_applicant_login():
- if request.method=='GET':return page('global-account-login',error='',robots='noindex,nofollow',metaTitle='Applicant Sign In')
+ if request.method=='GET':
+   response=make_response(page('global-account-login',error='',robots='noindex,nofollow',metaTitle='Applicant Sign In'))
+   response.headers['Cache-Control']='private, no-store, max-age=0'
+   response.headers['Pragma']='no-cache'
+   return response
  account_id=safe(request.form.get('account_id'),40).upper(); password=request.form.get('password') or ''; applicant=global_account_row(account_id)
  if not applicant or not applicant.get('password_hash'):
   return page('global-account-login',error='Account ID or password was not recognised.',robots='noindex,nofollow',metaTitle='Applicant Sign In'),401
@@ -4664,7 +4616,11 @@ def global_applicant_dashboard():
   applications=[dict(r) for r in c.execute('SELECT * FROM global_application_requests WHERE applicant_id=? ORDER BY id DESC',(applicant['id'],)).fetchall()]
   used_match_ids={r['match_id'] for r in applications}
   pending=c.execute("SELECT COUNT(*) FROM global_matches WHERE applicant_id=? AND status='pending_review'",(applicant['id'],)).fetchone()[0]
- return page('global-account-dashboard',applicant=applicant,matches=matches,payments=payments,notifications=notifications,applications=applications,usedMatchIds=used_match_ids,pendingMatches=pending,monitoringExpired=bool(applicant.get('monitoring_ends_at') and applicant.get('monitoring_ends_at')<=now()),plans=global_plan_catalog(),destinations=GLOBAL_DESTINATIONS,flags=global_service_flags(),applicantCSRF=session.get('globalApplicantCSRF',''),robots='noindex,nofollow',metaTitle='My Global Opportunities Dashboard')
+ response=make_response(page('global-account-dashboard',applicant=applicant,matches=matches,payments=payments,notifications=notifications,applications=applications,usedMatchIds=used_match_ids,pendingMatches=pending,monitoringExpired=bool(applicant.get('monitoring_ends_at') and applicant.get('monitoring_ends_at')<=now()),plans=global_plan_catalog(),destinations=GLOBAL_DESTINATIONS,flags=global_service_flags(),applicantCSRF=session.get('globalApplicantCSRF',''),robots='noindex,nofollow',metaTitle='My Global Opportunities Dashboard'))
+ response.headers['Cache-Control']='private, no-store, max-age=0'
+ response.headers['Pragma']='no-cache'
+ response.headers['Vary']='Cookie'
+ return response
 
 @app.post('/my-opportunities/profile/countries')
 def global_applicant_update_countries():
@@ -6202,7 +6158,7 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
-  fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/school-portal','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+  fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
   if international_count>=3:fixed.append('/international-schools-in-kenya')
   for category in ('school','college','university'):
    if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
