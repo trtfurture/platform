@@ -90,3 +90,83 @@
     } catch (_) {}
   }
 })();
+
+
+(() => {
+  const root = document.querySelector('main.admin-shell[data-admin-site]');
+  if (!root) return;
+  const content = root.querySelector('.admin-content');
+  const welcome = content?.querySelector('#overview');
+  if (!content || !welcome || welcome.dataset.disclosuresReady === '1') return;
+  welcome.dataset.disclosuresReady = '1';
+
+  const panels = [...content.querySelectorAll(':scope > section.admin-panel')];
+  if (!panels.length) return;
+  const activeSection = (document.body.dataset.adminPage || '').trim();
+  const isOverview = !activeSection || activeSection === 'overview';
+
+  const setExpanded = (panel, expanded) => {
+    panel.classList.toggle('is-expanded', expanded);
+    panel.classList.toggle('is-collapsed', !expanded);
+    const toggle = panel.querySelector(':scope > .admin-panel-heading .admin-panel-disclosure-toggle');
+    const region = panel.querySelector(':scope > .admin-panel-disclosure-content');
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Collapse' : 'Expand';
+    }
+    if (region) region.hidden = !expanded;
+  };
+
+  panels.forEach((panel, index) => {
+    const heading = panel.querySelector(':scope > .admin-panel-heading');
+    if (!heading) return;
+    if (!panel.id) panel.id = `admin-panel-${index + 1}`;
+
+    const region = document.createElement('div');
+    region.className = 'admin-panel-disclosure-content';
+    region.id = `${panel.id}-content`;
+    let afterHeading = false;
+    [...panel.childNodes].forEach((node) => {
+      if (node === heading) { afterHeading = true; return; }
+      if (afterHeading) region.appendChild(node);
+    });
+    panel.appendChild(region);
+
+    // A fresh admin landing view starts tidy; nested open editors and histories
+    // are also closed until an administrator chooses to inspect that section.
+    region.querySelectorAll('details[open]').forEach((details) => details.removeAttribute('open'));
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'admin-panel-disclosure-toggle';
+    toggle.setAttribute('aria-controls', region.id);
+    toggle.addEventListener('click', () => setExpanded(panel, !panel.classList.contains('is-expanded')));
+    heading.appendChild(toggle);
+
+    setExpanded(panel, !isOverview && panel.id === activeSection);
+  });
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'admin-disclosure-toolbar';
+  toolbar.setAttribute('aria-label', 'Dashboard section controls');
+  const label = document.createElement('span');
+  label.textContent = 'Dashboard sections';
+  const expandAll = document.createElement('button');
+  expandAll.type = 'button';
+  expandAll.textContent = 'Expand all';
+  const collapseAll = document.createElement('button');
+  collapseAll.type = 'button';
+  collapseAll.textContent = 'Collapse sections';
+  expandAll.addEventListener('click', () => panels.forEach((panel) => setExpanded(panel, true)));
+  collapseAll.addEventListener('click', () => panels.forEach((panel) => setExpanded(panel, false)));
+  toolbar.append(label, expandAll, collapseAll);
+  welcome.appendChild(toolbar);
+
+  const openHashPanel = () => {
+    const id = decodeURIComponent((location.hash || '').slice(1));
+    const panel = panels.find((item) => item.id === id);
+    if (panel) setExpanded(panel, true);
+  };
+  window.addEventListener('hashchange', openHashPanel);
+  if (location.hash) window.setTimeout(openHashPanel, 0);
+})();

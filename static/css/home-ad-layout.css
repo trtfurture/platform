@@ -484,3 +484,53 @@
     animation: none !important;
   }
 }
+
+/* Release 53 — concise school, careers and advertiser discovery blocks. */
+.home-school-spotlight{max-width:1120px;padding-top:34px;padding-bottom:34px}
+.home-growth-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin:0 0 16px}
+.home-growth-heading .eyebrow,.home-careers-ad .eyebrow,.home-advertise-feature .eyebrow{display:block;margin-bottom:7px;color:#a47a3f;font-size:9px;font-weight:900;letter-spacing:.16em;text-transform:uppercase}
+.home-growth-heading h2,.home-careers-ad h2,.home-advertise-feature h2{margin:0;color:#17334a;font:800 clamp(21px,2.5vw,30px)/1.12 Manrope,sans-serif;letter-spacing:-.04em}
+.home-growth-heading .text-link{font-size:11px;font-weight:800;white-space:nowrap}
+.home-school-spotlight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.home-school-spotlight-card{min-width:0;overflow:hidden;border:1px solid #e3eaf0;border-radius:14px;background:#fff;box-shadow:0 10px 30px rgba(20,44,67,.07)}
+.home-school-spotlight-image{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;background:#e7edf0}
+.home-school-spotlight-image img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .35s ease}
+.home-school-spotlight-card:hover .home-school-spotlight-image img{transform:scale(1.035)}
+.home-school-spotlight-image>span{position:absolute;left:11px;bottom:11px;padding:5px 8px;border:1px solid rgba(255,255,255,.35);border-radius:6px;background:rgba(16,39,58,.78);color:#fff;font-size:9px;font-weight:800;letter-spacing:.04em}
+.home-school-spotlight-copy{padding:13px 15px 12px}
+.home-school-spotlight-copy h3{margin:0 0 5px;font:800 15px/1.25 Manrope,sans-serif;letter-spacing:-.02em}
+.home-school-spotlight-copy h3 a{color:#183750;text-decoration:none}
+.home-school-spotlight-copy p{margin:0 0 9px;color:#748596;font-size:11px}
+.home-school-spotlight-view{display:inline-flex;align-items:center;gap:5px;color:#176c6b;font-size:10px;font-weight:900;text-decoration:none}
+.home-school-photo-credit{display:block;margin-top:9px;color:#8a98a3;font-size:8px;line-height:1.4}
+.home-school-photo-credit a{color:#738392;text-decoration:underline;text-underline-offset:2px}
+.home-careers-ad{display:flex;align-items:center;justify-content:space-between;gap:26px;max-width:1120px;margin:0 auto 18px;padding:26px 30px;border:1px solid rgba(211,185,139,.33);border-radius:16px;background:radial-gradient(circle at 88% 20%,rgba(54,119,128,.46),transparent 34%),linear-gradient(112deg,#102c43 0%,#173d55 62%,#164c55 100%);box-shadow:0 16px 36px rgba(12,39,58,.16)}
+.home-careers-ad .eyebrow{color:#e6c58e}
+.home-careers-ad h2{color:#fff}
+.home-careers-ad-copy p{margin:8px 0 0;color:#d3e0e8;font-size:13px}
+.home-careers-ad-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:flex-end}
+.home-careers-ad-actions .button{min-height:41px;padding:11px 16px;font-size:11px;font-weight:900;white-space:nowrap}
+.home-careers-secondary{color:#f3e6d0;font-size:10px;font-weight:800;text-decoration:none;white-space:nowrap}
+.home-advertise-feature{display:flex;align-items:center;justify-content:space-between;gap:22px;max-width:1120px;margin:0 auto 38px;padding:20px 24px;border:1px solid #e5e9e9;border-radius:14px;background:linear-gradient(110deg,#f4f7f4,#f7f9fb)}
+.home-advertise-feature .eyebrow{margin-bottom:5px}
+.home-advertise-feature h2{font-size:clamp(17px,2vw,23px)}
+.home-advertise-feature p{margin:5px 0 0;color:#667989;font-size:11px}
+.home-advertise-feature .button{min-height:40px;padding:10px 16px;font-size:10px;font-weight:900;white-space:nowrap}
+.home-page-main .ad-contact-strip .home-advertise-link{display:inline-flex;align-items:center;gap:6px;padding:9px 12px;border-radius:8px;background:#173e57;color:#fff;font-size:10px;font-weight:900;text-decoration:none}
+@media(max-width:760px){
+ .home-school-spotlight{padding-top:26px;padding-bottom:26px}
+ .home-school-spotlight-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+ .home-growth-heading{align-items:flex-start}
+ .home-school-spotlight-copy{padding:11px}
+ .home-school-spotlight-copy h3{font-size:13px}
+ .home-careers-ad{align-items:flex-start;flex-direction:column;gap:17px;margin:0 14px 14px;padding:21px}
+ .home-careers-ad-actions{justify-content:flex-start}
+ .home-advertise-feature{align-items:flex-start;flex-direction:column;margin:0 14px 28px;padding:18px}
+}
+@media(max-width:440px){
+ .home-school-spotlight-grid{grid-template-columns:1fr}
+ .home-growth-heading{flex-direction:column;gap:8px}
+ .home-careers-ad h2{font-size:22px}
+ .home-careers-ad-copy p{font-size:12px}
+ .home-advertise-feature h2{font-size:19px}
+}

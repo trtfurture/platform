@@ -2,7 +2,7 @@
 /* Release 13: single-screen, independent admin workspaces */
 .admin-shell{min-height:100vh;background:#f4f7fb}.admin-layout{align-items:flex-start;gap:18px}.admin-sidebar{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:hidden;overscroll-behavior:contain;width:210px;flex:0 0 210px;padding:10px;border-radius:16px;background:#172b46;scrollbar-width:none}.admin-sidebar a{display:flex;align-items:center;min-height:29px;padding:6px 8px;margin:1px 0;border-radius:8px;font-size:11px;line-height:1.15;color:#e9f1fa;text-decoration:none}.admin-sidebar a:hover,.admin-sidebar a:focus-visible{background:#2a4261}.admin-sidebar .admin-side-label{padding:8px 8px 3px;color:#9fb5cd;font-size:8px;font-weight:800;letter-spacing:.13em}.admin-sidebar .side-count{margin-left:auto}.admin-side-help{display:none}
 .admin-content{min-width:0;flex:1}.admin-content>.admin-welcome{padding:22px 24px;border-radius:16px}.admin-content>.admin-stats{margin:14px 0}.admin-content>.admin-panel{padding:22px;border-radius:16px;box-shadow:0 8px 30px rgba(25,47,76,.055)}
-body[data-admin-page="overview"] .admin-content>*:not(#overview):not(.admin-stats){display:none!important}
+body[data-admin-page="overview"] .admin-content>*:not(#overview):not(.admin-stats):not(#admin-traffic){display:none!important}
 body[data-admin-page="institutions"] .admin-content>*:not(#institutions){display:none!important}
 body[data-admin-page="claims"] .admin-content>*:not(#claims){display:none!important}
 body[data-admin-page="reviews"] .admin-content>*:not(#reviews){display:none!important}
@@ -99,3 +99,27 @@ body[data-admin-page="inbox"] .ks-chat-layout{height:calc(100vh - 220px);min-hei
 .admin-sidebar-v13 .admin-nav-sub{margin-left:5px;min-height:32px;padding:7px 9px;font-size:10px}
 .admin-sidebar-v13 .admin-nav-caption-spaced{margin-top:8px}
 @media(max-width:900px){.admin-sidebar-v13 .admin-nav-sub{flex:1 1 150px;margin:1px 2px;min-height:31px;border-left:0;border-bottom:1px solid rgba(221,234,246,.14);border-radius:6px;padding:6px 8px}.admin-sidebar-v13 .admin-nav-caption-spaced{width:100%}}
+
+/* Release 53 — compact admin overview with accessible expand/collapse panels. */
+.admin-disclosure-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin-top:12px}
+.admin-disclosure-toolbar span{margin-right:auto;color:#718295;font-size:10px;font-weight:800;letter-spacing:.04em}
+.admin-disclosure-toolbar button,.admin-panel-disclosure-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:6px 10px;border:1px solid #dce5eb;border-radius:8px;background:#fff;color:#38536a;font:800 10px/1.1 'DM Sans',sans-serif;cursor:pointer}
+.admin-disclosure-toolbar button:hover,.admin-panel-disclosure-toggle:hover{border-color:#9bb4c6;background:#f5f8fa;color:#173a54}
+.admin-panel-disclosure-toggle{flex:0 0 auto;margin-left:auto;white-space:nowrap}
+.admin-panel-disclosure-toggle::before{content:'＋';font-size:12px;line-height:1}
+.admin-panel.is-expanded .admin-panel-disclosure-toggle::before{content:'−'}
+.admin-panel-disclosure-content{min-width:0}
+.admin-panel.is-collapsed{padding-top:15px!important;padding-bottom:15px!important}
+.admin-panel.is-collapsed>.admin-panel-heading{margin-bottom:0!important}
+.admin-panel.is-collapsed>.admin-panel-disclosure-content{display:none!important}
+.admin-panel>.admin-panel-heading{display:flex;align-items:center;gap:12px}
+.admin-panel>.admin-panel-heading>div{min-width:0}
+.admin-panel>.admin-panel-heading h2{margin-bottom:0}
+.admin-welcome{flex-wrap:wrap}.admin-welcome .admin-disclosure-toolbar{width:100%;flex:1 0 100%;padding-top:3px}
+@media(max-width:620px){
+ .admin-disclosure-toolbar{justify-content:flex-start}
+ .admin-disclosure-toolbar span{flex:1 1 100%;margin-bottom:2px}
+ .admin-panel>.admin-panel-heading{align-items:flex-start;flex-wrap:wrap}
+ .admin-panel-disclosure-toggle{margin-left:auto}
+ .admin-panel.is-collapsed{padding:13px!important}
+}

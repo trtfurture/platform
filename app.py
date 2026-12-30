@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-52-data-seo'
+APP_RELEASE='ks-2026-12-30-kenyanschools-53-home-growth'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1970,7 +1970,13 @@ def page(template,**kwargs):
  elif template=='advertise':
   ctx.update(metaTitle='List Your Institution | Kenya Schools',metaDescription='Create a school listing, showcase your campus, publish admissions information and reach parents and learners searching for institutions in Kenya.')
  elif template=='portal':
-  ctx.update(metaTitle='School Websites & Management Portals in Kenya | Kenya Schools',metaDescription='Explore school website design and management portal options in Kenya. Compare portal packages, admissions features, parent and student access, academic reporting and integrations, then request an itemised estimate.')
+  portal_url=current_site()+'/school-portal'
+  ctx.update(metaTitle='School Websites & Management Portals in Kenya | Kenya Schools',metaDescription='Explore school website design and management portal options in Kenya. Compare portal packages, admissions features, parent and student access, academic reporting and integrations, then request an itemised estimate.',canonical=portal_url)
+  ctx['structured_data']={'@context':'https://schema.org','@graph':[
+   {'@type':'WebPage','@id':portal_url+'#webpage','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':portal_url,'inLanguage':'en-KE','isPartOf':{'@id':current_site()+'/#website'},'about':[{'@type':'Thing','name':'School website design in Kenya'},{'@type':'Thing','name':'School management portals'},{'@type':'Thing','name':'School admissions and parent portals'}]},
+   {'@type':'Service','@id':portal_url+'#service','name':'School websites and management portals','serviceType':'School website design and digital school portal development','provider':{'@id':current_site()+'/#organization'},'areaServed':{'@type':'Country','name':'Kenya'},'url':portal_url},
+   {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'School websites and portals','item':portal_url}]}
+  ]}
  elif template=='campus':
   ctx.update(metaTitle='Student Accommodation, Hostels & Rentals in Kenya | Kenya Schools',metaDescription='Explore student hostels, rental accommodation and campus-area services. Find places near colleges and universities.')
  elif template=='opportunities-abroad':
@@ -2531,8 +2537,13 @@ def home():
   for slug in ('kenya-utalii-college','potterhouse-school','sabis-international-school-runda'):
    row=c.execute("SELECT * FROM schools WHERE slug=? AND status='published'",(slug,)).fetchone()
    if row: showcase_text.append(dict(row))
+ # A small campus spotlight uses existing published directory records only.
+ # This keeps the homepage fresh without creating or changing school records.
+ school_spotlight_slugs=('brookhouse-school','alliance-high-school','mangu-high-school')
+ school_spotlight_by_slug={row['slug']:row for row in active_schools("AND slug IN (?,?,?)",school_spotlight_slugs)}
+ school_spotlights=[school_spotlight_by_slug[slug] for slug in school_spotlight_slugs if slug in school_spotlight_by_slug and school_spotlight_by_slug[slug].get('cover_path')]
  vvip=feature_rotation(active_schools("AND promotion_tier='vvip' AND promotion_expires_at>?",[now()]),3)
- return page('home',manual_featured=manual_featured,photo_featured=photo_featured,photo_more=photo_more,showcase_text=showcase_text,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory,sideAds=active_side_ads())
+ return page('home',schoolSpotlights=school_spotlights,manual_featured=manual_featured,photo_featured=photo_featured,photo_more=photo_more,showcase_text=showcase_text,text_featured=text_featured,vvip=vvip,counts=counts,counties=COUNTIES,countyDirectory=countyDirectory,sideAds=active_side_ads())
 _DISCOVERY_ACTIVE=set()
 _DISCOVERY_ACTIVE_LOCK=threading.Lock()
 def _queue_background_discovery(query):
@@ -8166,7 +8177,12 @@ def llms_txt():
   f'- [Jobs in Kenya]({origin}/jobs) — reviewed teaching, ICT and education-sector vacancies from verified employers.',
   f'- [Teaching jobs]({origin}/jobs/category/teaching) — teaching and education employment opportunities when available.',
   f'- [ICT jobs]({origin}/jobs/category/ict) — technology and ICT vacancies when available.',
+  f'- [Education support jobs]({origin}/jobs/category/education-support) — school administration and support vacancies when available.',
+  f'- [Specialist hiring]({origin}/specialist-hiring) — reviewed professionals across technology, design, marketing, finance, operations and related fields when profiles are available.',
+  f'- [ICT professionals]({origin}/professionals/ict) — reviewed public technology professional profiles when available.',
   f'- [Find private teachers and tutors]({origin}/private-teachers) — approved tutor profiles and bookable tuition services when listed.',
+  f'- [School websites and management portals]({origin}/school-portal) — configure a school website, admissions features, parent/student access and digital services.',
+  f'- [Advertise with Kenya Schools]({origin}/advertise) — submit an institution profile and explore promotional placements.',
   f'- [Create a workspace]({origin}/jobs/account/register) — teacher, ICT professional, employer and parent registration.',
   'Applications, accounts, classrooms, student work, messages and payments are private and are not public directory content.',
   '',

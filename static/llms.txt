@@ -2,6 +2,15 @@
 
 > Kenya Schools is an independent Kenyan education discovery directory for schools, colleges, TVET institutions and universities. It also provides a supervised information and interest-registration hub for Kenyans researching international study, scholarships and overseas work information.
 
+## Jobs, private teachers and school technology
+- [Jobs in Kenya](https://kenyanschools.co.ke/jobs) — reviewed teaching, ICT and education-sector vacancies from verified employers.
+- [Teaching jobs](https://kenyanschools.co.ke/jobs/category/teaching) — current teaching roles when approved vacancies are available.
+- [ICT jobs](https://kenyanschools.co.ke/jobs/category/ict) — technology vacancies when approved listings are available.
+- [Specialist hiring](https://kenyanschools.co.ke/specialist-hiring) — reviewed professional profiles across technology, design, marketing, finance and operations when available.
+- [Private teachers and tutors](https://kenyanschools.co.ke/private-teachers) — approved teacher profiles and tuition services when published.
+- [School websites and management portals](https://kenyanschools.co.ke/school-portal) — configure a school website, admissions tools and optional parent/student services.
+- [Professional workspace registration](https://kenyanschools.co.ke/jobs/account/register) — registration for teachers, ICT professionals, employers and parents.
+
 ## Study abroad, scholarships and overseas work information
 - [Study and Work Abroad hub](https://kenyanschools.co.ke/opportunities-abroad) — destination guides, opportunity discovery and private interest registration for Kenyan applicants.
 - [Public verified opportunity listings](https://kenyanschools.co.ke/opportunities-abroad/listings) — public listings appear only after the applicable service authorisation checks and manual review.
@@ -42,7 +51,7 @@ An interest profile is not a university, employer or visa application. No admiss
 - [Colleges and TVET](https://kenyanschools.co.ke/directory/college) — college and technical training directory.
 - [Universities](https://kenyanschools.co.ke/directory/university) — university directory.
 - [Advertise with Kenya Schools](https://kenyanschools.co.ke/advertise) — institution advertising information.
-- [Kenya Schools portal estimator](https://kenyanschools.co.ke/school-portal) — configure an institution website or portal request within the directory.
+- [School portal packages](https://portal.kenyanschools.co.ke/school-portals) — explore school website and management portal packages, demonstrations and project enquiries.
 - [Portals by Toror Technology](https://portal.kenyanschools.co.ke/) — separate commercial service site for websites, mobile apps, school portals and custom software development.
 - [School portal packages](https://portal.kenyanschools.co.ke/school-portals) — Basic, VIP and VVIP school portal information and demonstrations.
 

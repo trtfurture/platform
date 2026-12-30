@@ -42,9 +42,34 @@
       </div>
     </section>
     <section class="container ad-contact-strip" aria-label="Advertise with Kenya Schools">
-    <div><span class="eyebrow">WANT YOUR SCHOOL HERE?</span><strong>Let's put your school in front of families and learners.</strong></div>
-      <nav aria-label="Advertising contact options">{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a><a href="/advertise#packages">Book a screen</a><a href="/contact?subject=School%20advertising%20enquiry">Inbox us</a></nav>
+    <div><span class="eyebrow">FOR SCHOOL OWNERS</span><strong>Families are searching. Let them see your school.</strong></div>
+      <nav aria-label="Advertising contact options"><a class="home-advertise-link" href="/advertise#packages">Advertise with us today <span aria-hidden="true">↗</span></a>{% if supportWhatsappUrl %}<a href="{{ supportWhatsappUrl }}" target="_blank" rel="noopener">WhatsApp</a>{% endif %}<a href="mailto:{{ publicSettings.contact_email }}">Email</a></nav>
     </section>
+  </section>
+
+  <section class="container home-school-spotlight" aria-labelledby="home-school-spotlight-title">
+    <div class="home-growth-heading"><div><span class="eyebrow">CAMPUS SPOTLIGHT</span><h2 id="home-school-spotlight-title">A closer look at Kenyan schools.</h2></div><a class="text-link" href="/schools">Explore the directory <span aria-hidden="true">→</span></a></div>
+    <div class="home-school-spotlight-grid">
+      {% for school in schoolSpotlights %}
+      {% set spotlightCredit=photoAttribution(school.cover_path) %}
+      <article class="home-school-spotlight-card">
+        <a class="home-school-spotlight-image" href="/school/{{ school.slug }}"><img src="{{ school.cover_path }}" alt="{{ school.name }} campus" loading="lazy"><span>{{ school.category|title if school.category!='school' else 'School' }}</span></a>
+        <div class="home-school-spotlight-copy"><h3><a href="/school/{{ school.slug }}">{{ school.name }}</a></h3><p>{{ join_nonempty([school.town, school.county]) or 'Kenya' }}</p><a class="home-school-spotlight-view" href="/school/{{ school.slug }}">View school <span aria-hidden="true">↗</span></a>
+          {% if spotlightCredit %}<small class="home-school-photo-credit">Photo: <a href="{{ spotlightCredit.source }}" target="_blank" rel="noopener">{{ spotlightCredit.author }}</a> · <a href="{{ spotlightCredit.licenseUrl }}" target="_blank" rel="noopener">{{ spotlightCredit.licenseLabel }}</a></small>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="container home-careers-ad" aria-label="Professional job opportunities">
+    <div class="home-careers-ad-copy"><span class="eyebrow">CAREERS &amp; OPPORTUNITIES</span><h2>We’re creating job opportunities.</h2><p>For teachers, ICT specialists and other professionals.</p></div>
+    <div class="home-careers-ad-actions"><a class="button button-primary" href="/jobs">Explore opportunities <span aria-hidden="true">↗</span></a><a class="home-careers-secondary" href="/specialist-hiring">Professional directory</a></div>
+  </section>
+
+  <section class="container home-advertise-feature" aria-label="Promote your institution">
+    <div><span class="eyebrow">REACH THE RIGHT AUDIENCE</span><h2>Show families what makes your school special.</h2><p>Share your campus, admissions details and contact information.</p></div>
+    <a class="button button-dark" href="/advertise">Advertise with us today <span aria-hidden="true">↗</span></a>
   </section>
 
   <div class="ks-home-dark-zone">
