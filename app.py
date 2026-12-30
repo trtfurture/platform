@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-55.1-admin-growth-workspace'
+APP_RELEASE='ks-2026-12-30-restore-reconciliation-56'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -2098,7 +2098,36 @@ def create_backup():
 # live row. Event/history tables are deduplicated by their contents so a
 # backup that contains the same earlier events plus newer events adds only
 # the missing activity.
-MERGE_RESTORE_SKIP_TABLES = {'sessions'}  # session tokens are ephemeral and must not be resurrected.
+MERGE_RESTORE_SKIP_TABLES = {'sessions'}  # Short-lived authentication sessions are intentionally not restored.
+MERGE_RESTORE_IMMUTABLE_TABLES = {
+ 'visitor_events','audit_events','admin_errors','global_engine_runs','global_service_audit',
+ 'site_ad_clicks','site_ad_impressions','site_ad_versions','message_replies',
+ 'institution_review_import_sources','institution_review_import_map','workforce_ledger_entries',
+}
+MERGE_RESTORE_MAX_COUNTER_COLUMNS = {
+ 'views','view_count','profile_views','visit_count','visits','click_count','clicks',
+ 'impression_count','impressions','pageviews','page_views','session_count','sessions_count',
+}
+MERGE_RESTORE_STABLE_IDENTITY_COLUMNS = {
+ 'schools':('slug',),
+ 'visitor_events':('path','visitor_key','user_agent','referrer','created_at'),
+ 'audit_events':('action','record_type','record_id','detail','created_at'),
+ 'admin_errors':('level','message','route','stack','created_at'),
+ 'global_engine_runs':('run_type','status','feeds_checked','items_imported','matches_created','errors_count','summary','started_at','finished_at'),
+ 'global_service_audit':('action','record_type','record_id','detail','created_at'),
+ 'message_replies':('message_type','message_id','channel','recipient','reply_text','created_at'),
+ 'message_thread_replies':('message_type','message_id','sender_type','reply_text','created_at'),
+ 'institution_review_import_sources':('review_id','source_import_batch','source_review_number','source_school_name','source_school_context','topic_tag','imported_at'),
+ 'enquiries':('school_id','name','email','phone','created_at'),
+ 'portal_enquiries':('contact_name','institution','phone','email','created_at'),
+ 'contact_messages':('name','email','phone','subject','created_at'),
+ 'site_ads':('target_url','slot','placement','created_at'),
+ 'site_ad_scenes':('ad_id','sort_order','created_at'),
+ 'site_ad_versions':('ad_id','action','before_json','after_json','changed_by','created_at'),
+ 'site_ad_clicks':('ad_id','created_at'),
+ 'site_ad_impressions':('ad_id','slot','created_at'),
+ 'institution_reviews':('school_id','reviewer_name','review_text','rating','created_at'),
+}
 MERGE_RESTORE_IDENTITY_COLUMNS = {
  'enquiries': ('school_id','name','email','phone','message','created_at'),
  'portal_enquiries': ('contact_name','institution','phone','email','message','created_at'),
@@ -2178,19 +2207,20 @@ def _merge_restore_pk_key(data, primary):
 def _merge_restore_find_row(target, table, meta, data):
  primary=meta['primary']
  lookups=[]
- if primary and primary != ['id'] and all(name in data for name in primary) and not any(data.get(name) is None for name in primary):
-  lookups.append(tuple(primary))
+ # Prefer declared unique business keys first. They allow a record to be
+ # matched even when two database snapshots assigned it different IDs.
  for signature in meta['unique']:
   if all(name in data for name in signature) and not any(data.get(name) is None for name in signature):
    lookups.append(signature)
  custom=MERGE_RESTORE_IDENTITY_COLUMNS.get(table,())
  if custom and all(name in data for name in custom) and any(data.get(name) not in (None,'') for name in custom):
   lookups.append(tuple(custom))
- # Integer-ID tables with no natural key can still deduplicate the overlapping
- # portion of an older snapshot by comparing every shared non-ID field.
+ if primary and all(name in data for name in primary) and not any(data.get(name) is None for name in primary):
+  lookups.append(tuple(primary))
  if primary == ['id']:
   exact=tuple(name for name in data if name!='id')
-  if exact and any(data.get(name) not in (None,'') for name in exact): lookups.append(exact)
+  if exact and any(data.get(name) not in (None,'') for name in exact):
+   lookups.append(exact)
  seen=set()
  for signature in lookups:
   if signature in seen: continue
@@ -2198,8 +2228,96 @@ def _merge_restore_find_row(target, table, meta, data):
   where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in signature)
   values=[data.get(name) for name in signature]
   row=target.execute(f'SELECT * FROM {_merge_restore_quote(table)} WHERE {where} LIMIT 1',values).fetchone()
-  if row is not None: return row
+  if row is None: continue
+  if primary == ['id'] and signature == ('id',):
+   existing=dict(row)
+   if table in MERGE_RESTORE_IMMUTABLE_TABLES:
+    # Append-only history is a duplicate only when every stored field matches.
+    # IDs can collide across database branches, even within the same second.
+    comparable=[name for name in data if name not in primary and name in existing]
+    if any(data.get(name)!=existing.get(name) for name in comparable):
+     continue
+   stable=MERGE_RESTORE_STABLE_IDENTITY_COLUMNS.get(table,())
+   distinct=False
+   if stable and all(name in data and name in existing for name in stable):
+    for name in stable:
+     left=data.get(name); right=existing.get(name)
+     if left not in (None,'') and right not in (None,'') and left != right:
+      distinct=True; break
+   source_created=next((data.get(name) for name in ('created_at','started_at','occurred_at','imported_at') if data.get(name) not in (None,'')),None)
+   target_created=next((existing.get(name) for name in ('created_at','started_at','occurred_at','imported_at') if existing.get(name) not in (None,'')),None)
+   if source_created is not None and target_created is not None:
+    source_stamp=_merge_restore_timestamp(source_created)
+    target_stamp=_merge_restore_timestamp(target_created)
+    if source_stamp is not None and target_stamp is not None and abs(source_stamp-target_stamp)>1.0:
+     distinct=True
+   if distinct:
+    # Same integer ID, different creation/identity: import as a separate row
+    # with a fresh destination ID and remap child records to it.
+    continue
+  return row
  return None
+
+
+def _merge_restore_timestamp(value):
+ if value in (None,''): return None
+ try:
+  return float(value)
+ except (TypeError,ValueError):
+  pass
+ try:
+  from datetime import datetime, timezone
+  raw=str(value).strip().replace('Z','+00:00')
+  parsed=datetime.fromisoformat(raw)
+  if parsed.tzinfo is None: parsed=parsed.replace(tzinfo=timezone.utc)
+  return parsed.timestamp()
+ except Exception:
+  return None
+
+
+def _merge_restore_update_matched(target, table, meta, existing, data):
+ # Append-only activity is retained as an event, not rewritten by a restore.
+ if table in MERGE_RESTORE_IMMUTABLE_TABLES:
+  return False
+ existing_data=dict(existing)
+ primary=set(meta['primary'])
+ stamp_columns=('updated_at','modified_at','edited_at','reviewed_at','moderated_at',
+                'last_checked_at','last_success_at','last_login_at','confirmed_at',
+                'paid_at','submitted_at','last_seen_at')
+ source_stamp=next((_merge_restore_timestamp(data.get(name)) for name in stamp_columns
+                    if data.get(name) not in (None,'') and name in meta['columns']),None)
+ target_stamp=next((_merge_restore_timestamp(existing_data.get(name)) for name in stamp_columns
+                    if existing_data.get(name) not in (None,'') and name in meta['columns']),None)
+ source_is_older=source_stamp is not None and target_stamp is not None and source_stamp < target_stamp
+ has_ordered_timestamp=source_stamp is not None and target_stamp is not None
+ updates=[]; values=[]
+ for name,source_value in data.items():
+  if name in primary or name not in meta['columns']:
+   continue
+  current=existing_data.get(name)
+  value=source_value
+  # Cumulative metrics must never roll backwards. Events are deduplicated in
+  # their history tables; these denormalised counters retain the highest
+  # known total rather than adding overlapping snapshots twice.
+  if name in MERGE_RESTORE_MAX_COUNTER_COLUMNS and current is not None and source_value is not None:
+   try: value=max(float(current),float(source_value))
+   except (TypeError,ValueError): value=source_value
+   if isinstance(current,int) and float(value).is_integer(): value=int(value)
+  elif source_is_older:
+   continue
+  elif not has_ordered_timestamp and source_value in (None,'') and current not in (None,''):
+   # Without update times, a blank live field is not evidence that a value in
+   # the restore snapshot should be erased.
+   continue
+  if value != current:
+   updates.append(f'{_merge_restore_quote(name)}=?')
+   values.append(value)
+ if not updates:
+  return False
+ where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in meta['primary'])
+ values.extend(existing_data.get(name) for name in meta['primary'])
+ target.execute(f'UPDATE {_merge_restore_quote(table)} SET {", ".join(updates)} WHERE {where}',values)
+ return True
 
 
 def _merge_restore_table_order(source, tables):
@@ -2284,28 +2402,38 @@ def _merge_restore_mapped_relation(table, column, data, id_maps, target):
 
 
 def merge_database_backup(source, target, media_path_map=None):
- """Merge a validated, migrated SQLite backup into the existing live DB."""
+ """Merge the live database into a restored-backup database without dropping records."""
  media_path_map=media_path_map or {}
  tables=[row['name'] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()]
  created=_merge_restore_create_missing_tables(source,target,tables)
  meta={table:_merge_restore_table_meta(target,table) for table in tables if _merge_restore_table_exists(target,table)}
  id_maps={table:{} for table in tables}
- totals={table:{'added':0,'matched':0,'skipped':0} for table in tables}
+ totals={table:{'source':0,'added':0,'matched':0,'updated':0,'skipped':0} for table in tables}
+ unresolved_relations=0
  target.execute('PRAGMA defer_foreign_keys=ON')
  for table in _merge_restore_table_order(source,tables):
-  if table in MERGE_RESTORE_SKIP_TABLES or table not in meta: continue
+  if table in MERGE_RESTORE_SKIP_TABLES or table not in meta:
+   continue
   table_meta=meta[table]
-  source_columns={row['name'] for row in source.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()}
+  source_info=source.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
+  source_columns={row['name'] for row in source_info}
+  missing_columns=source_columns-table_meta['columns']
+  if missing_columns:
+   raise ValueError(f'Cannot restore every field in {table}; the destination schema is missing: {", ".join(sorted(missing_columns))}.')
   columns=sorted(table_meta['columns'] & source_columns)
-  if not columns: continue
+  if not columns:
+   count=source.execute(f'SELECT COUNT(*) FROM {_merge_restore_quote(table)}').fetchone()[0]
+   if count: raise ValueError(f'The destination has no compatible columns for populated table {table}.')
+   continue
   primary=table_meta['primary']
   fks=source.execute(f'PRAGMA foreign_key_list({_merge_restore_quote(table)})').fetchall()
   order_by=','.join(_merge_restore_quote(name) for name in primary) if primary else 'rowid'
-  for source_row in source.execute(f'SELECT * FROM {_merge_restore_quote(table)} ORDER BY {order_by}').fetchall():
+  rows=source.execute(f'SELECT * FROM {_merge_restore_quote(table)} ORDER BY {order_by}').fetchall()
+  totals[table]['source']=len(rows)
+  for source_row in rows:
    data={name:source_row[name] for name in columns}
    source_key=_merge_restore_pk_key(data,primary)
-   # Remap declared foreign keys from source IDs to the destination IDs.
-   missing_parent=False
+   # Rewrite declared foreign keys using the source->restored ID map.
    for fk in fks:
     column=fk['from']; parent=fk['table']; parent_column=fk['to'] or 'id'
     value=data.get(column)
@@ -2317,18 +2445,19 @@ def merge_database_backup(source, target, media_path_map=None):
      parent_meta=meta.get(parent) or _merge_restore_table_meta(target,parent)
      check_column=parent_column if parent_column in parent_meta['columns'] else (parent_meta['primary'][0] if parent_meta['primary'] else parent_column)
      if not target.execute(f'SELECT 1 FROM {_merge_restore_quote(parent)} WHERE {_merge_restore_quote(check_column)}=? LIMIT 1',(value,)).fetchone():
-      missing_parent=True; break
+      raise ValueError(f'Cannot restore {table}: its {column} value {value} has no matching {parent} record.')
     else:
-     missing_parent=True; break
-   if missing_parent:
-    totals[table]['skipped']+=1
-    continue
+     raise ValueError(f'Cannot restore {table}: required parent table {parent} is missing.')
+   # Resolve polymorphic and legacy relationships that pre-date declared FKs.
    for column in MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}):
     if not _merge_restore_mapped_relation(table,column,data,id_maps,target):
-     missing_parent=True; break
-   if missing_parent:
-    totals[table]['skipped']+=1
-    continue
+     unresolved_relations+=1
+     # Preserve the actual record even when an old polymorphic pointer has no
+     # surviving parent. Clear only a nullable pointer; otherwise retain its
+     # scalar value because no SQL foreign key constraint exists for it.
+     column_info=table_meta['info'].get(column,{})
+     if not column_info.get('notnull'):
+      data[column]=None
    if media_path_map:
     for name,value in tuple(data.items()):
      if isinstance(value,str):
@@ -2340,6 +2469,8 @@ def merge_database_backup(source, target, media_path_map=None):
     if primary:
      id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
     totals[table]['matched']+=1
+    if _merge_restore_update_matched(target,table,table_meta,existing,data):
+     totals[table]['updated']+=1
     continue
    names=list(data)
    quoted=','.join(_merge_restore_quote(name) for name in names)
@@ -2354,8 +2485,8 @@ def merge_database_backup(source, target, media_path_map=None):
     if primary: id_maps[table][source_key]=inserted_key
     totals[table]['added']+=1
    except sqlite3.IntegrityError as exc:
-    # An overlapping integer ID may carry a different row in the newer live
-    # database. Append it with a fresh ID instead of overwriting that row.
+    # An overlapping ID caused by independently-created snapshots is assigned
+    # a fresh ID. A natural-key collision is then matched to its existing row.
     if primary==['id'] and 'id' in data:
      retry=dict(data); retry.pop('id',None)
      try:
@@ -2366,22 +2497,51 @@ def merge_database_backup(source, target, media_path_map=None):
       totals[table]['added']+=1
      except sqlite3.IntegrityError:
       existing=_merge_restore_find_row(target,table,table_meta,data)
-      if existing is None: raise ValueError(f'Could not merge a record in {table}: {exc}') from exc
+      if existing is None: raise ValueError(f'Could not reconcile a record in {table}: {exc}') from exc
       if primary: id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
       totals[table]['matched']+=1
+      if _merge_restore_update_matched(target,table,table_meta,existing,data):
+       totals[table]['updated']+=1
     else:
      existing=_merge_restore_find_row(target,table,table_meta,data)
-     if existing is None: raise ValueError(f'Could not merge a record in {table}: {exc}') from exc
+     if existing is None: raise ValueError(f'Could not reconcile a record in {table}: {exc}') from exc
      if primary: id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
      totals[table]['matched']+=1
- # Verify that every row in the merged database still satisfies declared FKs.
+     if _merge_restore_update_matched(target,table,table_meta,existing,data):
+      totals[table]['updated']+=1
+  if totals[table]['added']+totals[table]['matched'] != totals[table]['source']:
+   raise ValueError(f'Incomplete restore for {table}: {totals[table]["added"]} added, {totals[table]["matched"]} matched, {totals[table]["source"]} in the live database.')
+ # Preserve self-referential links after every parent ID has a destination map.
+ for table, relations in MERGE_RESTORE_MANUAL_RELATIONS.items():
+  if table not in id_maps or not _merge_restore_table_exists(source,table): continue
+  primary=meta.get(table,{}).get('primary',[])
+  if not primary: continue
+  for column,(parent,parent_key) in relations.items():
+   if parent != table: continue
+   for source_row in source.execute(f'SELECT * FROM {_merge_restore_quote(table)}').fetchall():
+    child_source_key=_merge_restore_pk_key(dict(source_row),primary)
+    child_target_key=id_maps.get(table,{}).get(child_source_key)
+    parent_source_value=source_row[column] if column in source_row.keys() else None
+    parent_target_value=id_maps.get(table,{}).get(parent_source_value)
+    if child_target_key is None or parent_target_value is None: continue
+    where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in primary)
+    target.execute(f'UPDATE {_merge_restore_quote(table)} SET {_merge_restore_quote(column)}=? WHERE {where}',
+                   [parent_target_value]+list(child_target_key if isinstance(child_target_key,tuple) else (child_target_key,)))
+ # Every source record in every persistent table must be accounted for.
+ for table,counts in totals.items():
+  if table in MERGE_RESTORE_SKIP_TABLES: continue
+  if counts['added']+counts['matched'] != counts['source']:
+   raise ValueError(f'Not all records from {table} were reconciled.')
  violation=target.execute('PRAGMA foreign_key_check').fetchone()
  if violation:
-  raise ValueError(f'The merged backup has a relationship conflict in {violation[0]}. No records were committed.')
+  raise ValueError(f'The merged restored database has a relationship conflict in {violation[0]}. No records were committed.')
  return {'tables_created':created,'tables':totals,
          'rows_added':sum(item['added'] for item in totals.values()),
          'rows_matched':sum(item['matched'] for item in totals.values()),
-         'rows_skipped':sum(item['skipped'] for item in totals.values())}
+         'rows_updated':sum(item['updated'] for item in totals.values()),
+         'rows_skipped':sum(item['skipped'] for item in totals.values()),
+         'unresolved_relations':unresolved_relations,
+         'tables_merged':sum(1 for table,item in totals.items() if item['source']>0)}
 
 
 def _restore_media_sha256(path):
@@ -2424,6 +2584,118 @@ def prepare_restore_media(media_files):
   path_map['uploads/'+original_relative.as_posix()]='uploads/'+final_relative.as_posix()
   copies.append((final_relative,source_path,destination))
  return path_map,copies
+
+
+def apply_restore_media_path_map(database, path_map):
+ """Rewrite paths in the uploaded backup DB only, before live rows are merged."""
+ if not path_map: return 0
+ changed=0
+ tables=[row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
+ for table in tables:
+  info=database.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
+  for column in info:
+   name=column['name']
+   for old_path,new_path in path_map.items():
+    if old_path==new_path: continue
+    cursor=database.execute(
+     f'UPDATE {_merge_restore_quote(table)} SET {_merge_restore_quote(name)}=replace({_merge_restore_quote(name)},?,?) '
+     f'WHERE typeof({_merge_restore_quote(name)})="text" AND instr({_merge_restore_quote(name)},?)>0',
+     (old_path,new_path,old_path))
+    changed+=max(cursor.rowcount,0)
+ return changed
+
+
+def prepare_restore_static_media(static_media_files):
+ """Plan additive static-media restore; retain colliding live files by renaming imports."""
+ copies=[]; already_present=0; path_map={}
+ allowed_extensions={'.png','.jpg','.jpeg','.webp','.gif','.svg','.mp4','.webm','.avif'}
+ for relative,source_path in static_media_files:
+  relative=Path(relative)
+  if not relative.parts or any(part in ('','.','..') for part in relative.parts):
+   raise ValueError('The backup contains an invalid static-media path.')
+  if relative.parts[0] != 'static' or len(relative.parts)<3 or relative.parts[1] not in ('images','media','videos'):
+   continue
+  if relative.suffix.lower() not in allowed_extensions:
+   continue
+  destination=BASE/relative
+  source_path=Path(source_path)
+  source_hash=_restore_media_sha256(source_path)
+  final_relative=relative
+  if destination.is_file():
+   try: existing_hash=_restore_media_sha256(destination)
+   except OSError: existing_hash=''
+   if existing_hash==source_hash:
+    already_present+=1
+    continue
+   stem=destination.stem; suffix=destination.suffix
+   destination=destination.with_name(f'{stem}-imported-{source_hash[:10]}{suffix}')
+   final_relative=destination.relative_to(BASE)
+   counter=2
+   while destination.exists():
+    try:
+     if _restore_media_sha256(destination)==source_hash: break
+    except OSError: pass
+    destination=destination.with_name(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}')
+    final_relative=destination.relative_to(BASE)
+    counter+=1
+  path_map['/'+relative.as_posix()]='/'+final_relative.as_posix()
+  path_map[relative.as_posix()]=final_relative.as_posix()
+  copies.append((final_relative,source_path,destination))
+ return copies,already_present,path_map
+
+
+def copy_restore_media_safely(media_copies, path_map, namespace):
+ """Create restore media files exclusively, re-planning names if a live upload races the restore."""
+ created=[]
+ for relative,source_path,destination in media_copies:
+  relative=Path(relative); source_path=Path(source_path); destination=Path(destination)
+  source_hash=_restore_media_sha256(source_path)
+  original_relative=relative
+  while True:
+   destination.parent.mkdir(parents=True,exist_ok=True)
+   if destination.exists():
+    try: existing_hash=_restore_media_sha256(destination) if destination.is_file() else ''
+    except OSError: existing_hash=''
+    if existing_hash==source_hash:
+     break
+    stem=original_relative.stem; suffix=original_relative.suffix
+    base=destination.parent/(f'{stem}-imported-{source_hash[:10]}{suffix}')
+    candidate=base; counter=2
+    while candidate.exists():
+     try:
+      if _restore_media_sha256(candidate)==source_hash:
+       destination=candidate
+       break
+     except OSError: pass
+     candidate=destination.parent/(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}')
+     counter+=1
+    else:
+     destination=candidate
+    if destination.is_file() and _restore_media_sha256(destination)==source_hash:
+     break
+   try:
+    descriptor=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o644)
+   except FileExistsError:
+    # Another live request created this path after our existence check.
+    continue
+   try:
+    with os.fdopen(descriptor,'wb') as output, source_path.open('rb') as input_file:
+     shutil.copyfileobj(input_file,output)
+    try: shutil.copystat(source_path,destination,follow_symlinks=True)
+    except OSError: pass
+    created.append(destination)
+    break
+   except Exception:
+    destination.unlink(missing_ok=True)
+    raise
+  final_relative=destination.relative_to(UPLOAD if namespace=='uploads' else BASE)
+  old_value=(('uploads/' if namespace=='uploads' else 'static/')+original_relative.as_posix() if namespace=='uploads' else original_relative.as_posix())
+  new_value=(('uploads/' if namespace=='uploads' else '')+final_relative.as_posix())
+  old_url='/'+old_value; new_url='/'+new_value
+  for key,value in list(path_map.items()):
+   if value in (old_value,old_url):
+    path_map[key]=new_value if not key.startswith('/') else new_url
+ return created
 
 
 # Selective content restore is intentionally allow-listed. These are customer
@@ -8275,12 +8547,18 @@ def admin_restore():
  uploaded_file=request.files.get('backup_file')
  if not uploaded_file or not uploaded_file.filename:return error_page('Choose a backup','Select a complete ZIP, SQLite or JSON backup file first.')
  tmp=DATA/f'restore-{secrets.token_hex(6)}.sqlite'
+ live_snapshot=DATA/f'restore-live-snapshot-{secrets.token_hex(6)}.sqlite'
  rollback=None
  swapped=False
  finalized=False
  media_created=[]
+ zip_tmp=None
+ staged_media_dir=None
  try:
   media_files=[]
+  static_media_files=[]
+  archive_backup_manifest={}
+  archive_media_found=set()
   zip_restore=uploaded_file.filename.lower().endswith('.zip')
   staged_media_dir=DATA/f'restore-media-{secrets.token_hex(6)}'
   zip_tmp=DATA/f'restore-archive-{secrets.token_hex(6)}.zip'
@@ -8288,27 +8566,99 @@ def admin_restore():
    uploaded_file.save(zip_tmp)
    staged_media_dir.mkdir(parents=True,exist_ok=True)
    total_uncompressed=0
+   database_info=None
+   manifest_info=None
    with zipfile.ZipFile(zip_tmp,'r') as archive:
-    names=archive.namelist()
-    if 'database.sqlite' not in names: raise ValueError('The ZIP archive does not contain database.sqlite.')
-    manifest=json.loads(archive.read('manifest.json').decode('utf-8')) if 'manifest.json' in names else {}
-    if manifest.get('format')!='kenya-schools-full-archive' or manifest.get('version')!=1: raise ValueError('Unrecognised full archive format.')
+    infos=[]
+    database_candidates=[]
+    manifest_candidates=[]
     for info in archive.infolist():
      if info.is_dir(): continue
      name=Path(info.filename)
-     if name.is_absolute() or '..' in name.parts or '\\' in info.filename or ':' in info.filename: raise ValueError('The archive contains an unsafe file path.')
-     total_uncompressed += info.file_size
-     if total_uncompressed > 1500*1024*1024: raise ValueError('The expanded archive exceeds the 1.5 GB safety limit.')
-     if info.filename=='database.sqlite':
-      with archive.open(info) as source_file, open(tmp,'wb') as target_file: shutil.copyfileobj(source_file,target_file)
-     elif info.filename.startswith('uploads/'):
-      relative=Path(*name.parts[1:])
-      if not relative.parts or any(part in ('','.','..') for part in relative.parts): raise ValueError('The archive contains an invalid media path.')
-      destination=staged_media_dir/relative
+     if name.is_absolute() or not name.parts or '..' in name.parts or '\\' in info.filename or ':' in info.filename:
+      raise ValueError('The archive contains an unsafe file path.')
+     if getattr(info,'flag_bits',0)&0x1:
+      raise ValueError('Encrypted ZIP entries are not supported. Export an unencrypted full backup.')
+     total_uncompressed+=info.file_size
+     if total_uncompressed>1500*1024*1024:
+      raise ValueError('The expanded archive exceeds the 1.5 GB safety limit.')
+     infos.append((info,name))
+     if name.name.lower()=='database.sqlite': database_candidates.append((info,name))
+     elif name.name.lower()=='manifest.json': manifest_candidates.append((info,name))
+    if not database_candidates:
+     raise ValueError('The ZIP archive does not contain database.sqlite. The file may be a source-code update rather than a full backup.')
+    # Full project backups may wrap the application in one parent folder.
+    # Select the manifest beside database.sqlite instead of requiring ZIP-root paths.
+    for candidate_info,candidate_name in database_candidates:
+     sibling=next(((mi,mn) for mi,mn in manifest_candidates if mn.parent==candidate_name.parent),None)
+     if sibling:
+      try:
+       candidate_manifest=json.loads(archive.read(sibling[0]).decode('utf-8'))
+      except Exception:
+       continue
+      if candidate_manifest.get('format')=='kenya-schools-full-archive' and candidate_manifest.get('version')==1:
+       if database_info is not None:
+        raise ValueError('The archive contains more than one valid complete database. Keep only one database.sqlite and its manifest.')
+       database_info=candidate_info; manifest_info=sibling[0]
+    if database_info is None:
+     # A legacy full archive may place its manifest at the top level.
+     for candidate_info,candidate_name in database_candidates:
+      valid=None
+      for mi,mn in manifest_candidates:
+       try: parsed=json.loads(archive.read(mi).decode('utf-8'))
+       except Exception: continue
+       if parsed.get('format')=='kenya-schools-full-archive' and parsed.get('version')==1:
+        valid=(candidate_info,mi); break
+      if valid:
+       if database_info is not None:
+        raise ValueError('The archive contains more than one valid complete database.')
+       database_info,manifest_info=valid
+    if database_info is None or manifest_info is None:
+     raise ValueError('The ZIP archive has no recognised Kenya Schools full-backup manifest beside database.sqlite.')
+    manifest=json.loads(archive.read(manifest_info).decode('utf-8'))
+    database_member_name=next(name for info,name in infos if info is database_info)
+    backup_manifest_member=next(((info,name) for info,name in infos
+                                  if name.name.lower()=='backup-manifest.json' and name.parent==database_member_name.parent),None)
+    if backup_manifest_member:
+     try:
+      archive_backup_manifest=json.loads(archive.read(backup_manifest_member[0]).decode('utf-8'))
+     except Exception as exc:
+      raise ValueError('The complete-backup manifest is unreadable; the restore was not started.') from exc
+     if not isinstance(archive_backup_manifest,dict):
+      raise ValueError('The complete-backup manifest has an unsupported structure.')
+    for info,name in infos:
+     parts=name.parts
+     if info is database_info or info is manifest_info: 
+      if info is database_info:
+       with archive.open(info) as source_file, open(tmp,'wb') as target_file:
+        shutil.copyfileobj(source_file,target_file)
+      continue
+     # Uploads can be at ZIP root or beneath a project folder.
+     if 'uploads' in parts:
+      upload_index=parts.index('uploads')
+      relative=Path(*parts[upload_index+1:])
+      if not relative.parts or any(part in ('','.','..') for part in relative.parts):
+       raise ValueError('The archive contains an invalid uploaded-media path.')
+      destination=staged_media_dir/'uploads'/relative
       destination.parent.mkdir(parents=True,exist_ok=True)
-      with archive.open(info) as source_file, open(destination,'wb') as target_file: shutil.copyfileobj(source_file,target_file)
-   for media in staged_media_dir.rglob('*'):
-    if media.is_file(): media_files.append((media.relative_to(staged_media_dir),media))
+      with archive.open(info) as source_file, open(destination,'wb') as target_file:
+       shutil.copyfileobj(source_file,target_file)
+      media_files.append((relative,destination))
+      archive_media_found.add('uploads/'+relative.as_posix())
+      continue
+     # Restore missing static images/media additively. Never extract templates,
+     # code, CSS or JavaScript from a backup into the running application.
+     if 'static' in parts:
+      static_index=parts.index('static')
+      relative=Path(*parts[static_index:])
+      if len(relative.parts)>=3 and relative.parts[1] in ('images','media','videos'):
+       destination=staged_media_dir/'static'/Path(*relative.parts[1:])
+       destination.parent.mkdir(parents=True,exist_ok=True)
+       with archive.open(info) as source_file, open(destination,'wb') as target_file:
+        shutil.copyfileobj(source_file,target_file)
+       if relative.suffix.lower() in {'.png','.jpg','.jpeg','.webp','.gif','.svg','.mp4','.webm','.avif'}:
+        static_media_files.append((relative,destination))
+        archive_media_found.add(relative.as_posix())
   else:
    raw=uploaded_file.read()
   if not zip_restore and uploaded_file.filename.lower().endswith('.json'):
@@ -8329,20 +8679,52 @@ def admin_restore():
   elif not zip_restore:
    tmp.write_bytes(raw)
 
-  # Validate the uploaded source before touching the live database.
+  # Validate the uploaded snapshot before touching the live database.
   source=sqlite3.connect(tmp,timeout=30)
   try:
    source_integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
    source_tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+   source_fk=source.execute('PRAGMA foreign_key_check').fetchone()
+   source_table_count=source.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchone()[0]
+   source_record_total=0
+   source_record_counts={}
+   for table_row in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
+    table_name=table_row[0]
+    row_count=source.execute(f'SELECT COUNT(*) FROM "{table_name.replace(chr(34), chr(34)*2)}"').fetchone()[0]
+    source_record_counts[table_name]=row_count
+    source_record_total+=row_count
+   if archive_backup_manifest:
+    database_manifest=archive_backup_manifest.get('database') or {}
+    expected_size=database_manifest.get('size_bytes')
+    if expected_size is not None and int(expected_size)!=tmp.stat().st_size:
+     raise ValueError('The database file size does not match the complete-backup manifest; the backup may be incomplete.')
+    expected_counts=database_manifest.get('record_counts') or {}
+    if not isinstance(expected_counts,dict):
+     raise ValueError('The complete-backup record-count manifest is invalid.')
+    for table_name,expected_count in expected_counts.items():
+     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,127}',str(table_name)) or table_name not in source_record_counts:
+      raise ValueError(f'The complete backup is missing its manifest-listed table: {table_name}.')
+     if source_record_counts[table_name]!=int(expected_count):
+      raise ValueError(f'The backup is incomplete: {table_name} contains {source_record_counts[table_name]} records, but its manifest expects {expected_count}.')
+    if 'media_files' in archive_backup_manifest:
+     expected_media=archive_backup_manifest.get('media_files')
+     if not isinstance(expected_media,list) or any(not isinstance(item,str) for item in expected_media):
+      raise ValueError('The complete-backup media manifest is invalid.')
+     expected_media_set={Path(item).as_posix() for item in expected_media}
+     missing_media=sorted(expected_media_set-archive_media_found)
+     if missing_media:
+      preview=', '.join(missing_media[:5])
+      raise ValueError(f'The complete backup is missing {len(missing_media)} manifest-listed media files: {preview}.')
+     declared_media_count=archive_backup_manifest.get('media_file_count')
+     if declared_media_count is not None and int(declared_media_count)!=len(expected_media_set):
+      raise ValueError('The complete-backup media count does not match its manifest list.')
   finally:
    source.close()
-  if source_integrity!='ok' or not {'schools','properties','enquiries'}.issubset(source_tables):
-   raise ValueError('Backup is not a valid Kenya Schools database')
+  if source_integrity!='ok' or source_fk is not None or not {'schools','properties','enquiries'}.issubset(source_tables):
+   raise ValueError('The uploaded backup is not a complete, consistent Kenya Schools database.')
 
-  # Migrate the staged copy using the exact same complete migration function
-  # used at application startup. The old implementation replaced the live DB
-  # first and applied only a partial list of migrations, which left columns
-  # such as enquiries.deleted_at missing and made /admin return HTTP 500.
+  # Bring the uploaded database up to the running application's schema before
+  # it becomes the base of the restored site.
   staged=sqlite3.connect(tmp,timeout=30)
   staged.row_factory=sqlite3.Row
   staged.execute('PRAGMA foreign_keys=ON')
@@ -8354,6 +8736,7 @@ def admin_restore():
    staged.execute('PRAGMA journal_mode=DELETE')
    staged.commit()
    migrated_integrity=staged.execute('PRAGMA integrity_check').fetchone()[0]
+   migrated_fk=staged.execute('PRAGMA foreign_key_check').fetchone()
    migrated_tables={row[0] for row in staged.execute("SELECT name FROM sqlite_master WHERE type='table'")}
    required_columns={
     'schools':{'photos_json','whatsapp','manual_featured_rank','promotion_expires_at','requested_tier','requested_duration_days'},
@@ -8363,7 +8746,8 @@ def admin_restore():
     'site_ads':{'placement','video_path','sort_order','active'},
     'payment_records':{'school_id','referral_id','duration_days','paid_at','portal_enquiry_id'},
    }
-   if migrated_integrity!='ok':raise ValueError('The migrated backup did not pass SQLite integrity validation')
+   if migrated_integrity!='ok' or migrated_fk is not None:
+    raise ValueError('The migrated backup did not pass SQLite integrity and relationship validation.')
    expected_tables={'schools','properties','enquiries','admin_errors','site_ads','site_ad_clicks','site_ad_versions','site_ad_impressions','school_claim_requests','message_thread_replies','message_access','referral_partners','school_referrals','referral_rewards'}
    if not expected_tables.issubset(migrated_tables):
     raise ValueError('The backup is missing required Kenya Schools application tables')
@@ -8374,58 +8758,108 @@ def admin_restore():
   finally:
    staged.close()
 
-  # Full restores now merge into the existing live database. Before importing
-  # rows, plan and copy media additively so an archive can never overwrite a
-  # newer live image/video that happens to use the same filename.
+  # Stage media paths additively. Existing uploads and static assets are never
+  # overwritten; conflicting backup files receive unique imported names and
+  # references inside the restored database are remapped to those files.
   media_path_map,media_copies=prepare_restore_media(media_files)
-  for _relative,source_path,destination in media_copies:
-   destination.parent.mkdir(parents=True,exist_ok=True)
-   if not destination.exists():
-    shutil.copy2(source_path,destination)
-    media_created.append(destination)
+  static_copies,static_already_present,static_path_map=prepare_restore_static_media(static_media_files)
+  media_path_map.update(static_path_map)
+  media_created.extend(copy_restore_media_safely(media_copies,media_path_map,'uploads'))
+  media_created.extend(copy_restore_media_safely(static_copies,media_path_map,'static'))
 
+  # The uploaded snapshot is the restored database. Take a consistent live
+  # snapshot only after acquiring DB_LOCK, then merge every live row into the
+  # restored database. Requests resume against the unified database after swap.
   with DB_LOCK:
    rollback=create_backup()
-   merge_source=sqlite3.connect(f'file:{tmp}?mode=ro',uri=True,timeout=30)
-   merge_source.row_factory=sqlite3.Row
+   with conn() as live:
+    live.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    live_copy=sqlite3.connect(live_snapshot,timeout=30)
+    try:
+     live.backup(live_copy)
+     live_copy.commit()
+    finally:
+     live_copy.close()
+   live_source=sqlite3.connect(f'file:{live_snapshot}?mode=ro',uri=True,timeout=30)
+   live_source.row_factory=sqlite3.Row
+   restored=sqlite3.connect(tmp,timeout=30)
+   restored.row_factory=sqlite3.Row
+   restored.execute('PRAGMA foreign_keys=ON')
+   restored.execute('PRAGMA busy_timeout=30000')
    try:
-    if merge_source.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
-     raise ValueError('The staged backup failed its final integrity check.')
-    with conn() as live:
-     live.execute('BEGIN IMMEDIATE')
-     merge_result=merge_database_backup(merge_source,live,media_path_map)
-     merge_detail=(f"Merged {uploaded_file.filename}; {merge_result['rows_added']} new rows added; "
-                   f"{merge_result['rows_matched']} existing rows matched; pre-restore copy {rollback.name}")
-     live.execute('INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',
-       ('database_backup_merged','database',None,merge_detail,now()))
+    live_integrity=live_source.execute('PRAGMA integrity_check').fetchone()[0]
+    if live_integrity!='ok':raise ValueError('The live site snapshot failed SQLite integrity validation.')
+    live_fk=live_source.execute('PRAGMA foreign_key_check').fetchone()
+    if live_fk is not None:raise ValueError(f'The live database has an existing foreign-key issue in {live_fk[0]}; restore was not committed.')
+    restored.execute('BEGIN IMMEDIATE')
+    # The imported backup's file references must follow any conflict-renamed
+    # uploaded media. Apply the path map before live records are merged so
+    # current live paths continue pointing at their untouched files.
+    apply_restore_media_path_map(restored,media_path_map)
+    merge_result=merge_database_backup(live_source,restored)
+    restored.execute('PRAGMA foreign_key_check')
+    final_fk=restored.execute('PRAGMA foreign_key_check').fetchone()
+    if final_fk is not None:raise ValueError(f'The combined database has a foreign-key issue in {final_fk[0]}.')
+    restored.commit()
+    final_integrity=restored.execute('PRAGMA integrity_check').fetchone()[0]
+    if final_integrity!='ok':raise ValueError('The combined restored database failed its final integrity check.')
+    restored.execute('PRAGMA journal_mode=DELETE')
+    restored.commit()
+   except Exception:
+    restored.rollback()
+    raise
    finally:
-    merge_source.close()
+    restored.close(); live_source.close()
+   # Atomic activation: no request can open the old DB while the file is swapped.
+   Path(str(DB)+'-wal').unlink(missing_ok=True)
+   Path(str(DB)+'-shm').unlink(missing_ok=True)
+   os.replace(tmp,DB)
+   swapped=True
+   with conn() as activated:
+    activated.execute('PRAGMA journal_mode=WAL')
+    check=activated.execute('PRAGMA integrity_check').fetchone()[0]
+    fk_check=activated.execute('PRAGMA foreign_key_check').fetchone()
+    if check!='ok' or fk_check is not None:
+     raise ValueError('The activated restored database did not pass its final integrity checks.')
   finalized=True
 
-  # Database rows and imported media are reconciled without replacing
-  # existing live uploads. Remove only temporary extraction files.
-  zip_tmp.unlink(missing_ok=True)
-  shutil.rmtree(staged_media_dir,ignore_errors=True)
+  media_imported=len(media_created)
+  live_rows=merge_result['rows_added']+merge_result['rows_matched']
+  restore_detail=(f"Restored backup {uploaded_file.filename}; backup base retained {source_record_total} original records across {source_table_count} tables; "
+                  f"live reconciliation processed {live_rows} records ({merge_result['rows_added']} live-only records added, "
+                  f"{merge_result['rows_matched']} matched, {merge_result['rows_updated']} updated); "
+                  f"{media_imported} media files imported; 0 persistent records skipped; "
+                  f"pre-restore copy {rollback.name}")
   try:
-   audit('database_restored','database',None,
-         f'Merged {uploaded_file.filename}; {merge_result["rows_added"]} records added, '
-         f'{merge_result["rows_matched"]} existing records matched, '
-         f'{merge_result["rows_skipped"]} records skipped; pre-restore copy {rollback.name}')
+   audit('database_restored','database',None,restore_detail)
   except Exception:
-   app.logger.exception('Backup merged, but its secondary audit event could not be written')
-  return redirect('/admin?merged=1')
+   app.logger.exception('Restored database is active, but its audit event could not be written')
+  zip_tmp.unlink(missing_ok=True)
+  live_snapshot.unlink(missing_ok=True)
+  shutil.rmtree(staged_media_dir,ignore_errors=True)
+  return redirect('/admin?merged=1&backup_records='+str(source_record_total)+
+                  '&backup_tables='+str(source_table_count)+
+                  '&live_processed='+str(live_rows)+
+                  '&added='+str(merge_result['rows_added'])+
+                  '&matched='+str(merge_result['rows_matched'])+
+                  '&updated='+str(merge_result['rows_updated'])+
+                  '&media='+str(media_imported)+
+                  '&tables='+str(merge_result['tables_merged']))
  except Exception as e:
   tmp.unlink(missing_ok=True)
-  try: zip_tmp.unlink(missing_ok=True)
+  try:
+   if zip_tmp: zip_tmp.unlink(missing_ok=True)
   except Exception: pass
-  try: shutil.rmtree(staged_media_dir,ignore_errors=True)
+  try:
+   if live_snapshot: live_snapshot.unlink(missing_ok=True)
+  except Exception: pass
+  try:
+   if staged_media_dir: shutil.rmtree(staged_media_dir,ignore_errors=True)
   except Exception: pass
   if not finalized:
    for imported_media in media_created:
     try: imported_media.unlink(missing_ok=True)
     except OSError: pass
-  # A failed merge is rolled back by the SQLite transaction; keep the live DB
-  # and admin session untouched. The pre-merge snapshot remains downloadable.
   if swapped and not finalized and rollback and rollback.exists():
    try:
     with DB_LOCK:
@@ -8433,10 +8867,10 @@ def admin_restore():
      Path(str(DB)+'-shm').unlink(missing_ok=True)
      shutil.copy2(rollback,DB)
    except Exception as rollback_error:
-    app.logger.exception('Automatic database rollback failed: %s',rollback_error)
+    app.logger.exception('Automatic restore rollback failed: %s',rollback_error)
   log_error(e,'/admin/restore')
-  app.logger.exception('Database restore rejected; existing live data retained')
-  return error_page('Restore not completed','The backup could not be safely restored. Your previous database and admin session have been kept. Check the admin error log or contact support.',400)
+  app.logger.exception('Full backup restore/reconciliation failed; previous live database retained')
+  return error_page('Restore not completed','The full backup could not be safely reconciled with live data. No persistent records were intentionally skipped or deleted; the previous live database was retained. Check the secure admin error log for the exact table or relationship that needs attention.',400)
 
 @app.post('/admin/payments/<int:rid>/update')
 def admin_payment_update(rid):
