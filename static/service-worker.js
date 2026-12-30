@@ -1,20 +1,20 @@
-const CACHE_VERSION = 'kenya-schools-pwa-release-50-fast-shell-20261230';
+const CACHE_VERSION = 'kenya-schools-pwa-release-51-admin-indexing-shell-20261230';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 // Keep first-install downloads small. Other assets are cached automatically when requested.
 const SHELL = [
   '/', '/offline.html', '/manifest.webmanifest?v=ks-brand-original-20261229',
-  '/css/site.css?v=ks-release-50-fast', '/css/site-premium-dark.css?v=ks-release-50-fast',
-  '/css/assistant.css?v=ks-release-50-fast', '/css/evolve-1.css?v=ks-release-50-fast',
-  '/css/home-ad-layout.css?v=ks-release-50-fast', '/js/app.js?v=ks-release-50-fast',
-  '/js/workforce.js?v=ks-release-50-fast',
+  '/css/site.css?v=ks-release-51-admin-indexing', '/css/site-premium-dark.css?v=ks-release-51-admin-indexing',
+  '/css/assistant.css?v=ks-release-51-admin-indexing', '/css/evolve-1.css?v=ks-release-51-admin-indexing',
+  '/css/home-ad-layout.css?v=ks-release-51-admin-indexing', '/js/app.js?v=ks-release-51-admin-indexing',
+  '/js/workforce.js?v=ks-release-51-admin-indexing',
   '/images/schools-icon-192.png?v=ks-brand-original-20261229',
   '/images/schools-mark.svg?v=ks-brand-original-20261229',
   '/images/apple-touch-icon.png?v=ks-brand-original-20261229',
   '/images/favicon-48.png?v=ks-brand-original-20261229',
   '/images/favicon-32.png?v=ks-brand-original-20261229',
-  '/images/kenyanschools-assistant.svg?v=ks-release-50-fast',
+  '/images/kenyanschools-assistant.svg?v=ks-release-51-admin-indexing',
   '/images/kenya-schools-profile.jpg?v=ks-brand-original-20261229',
   '/images/kenya-flag.webp?v=ks-brand-original-20261229'
 ];

@@ -1,7 +1,7 @@
 (() => {
   const root = document.querySelector('[data-admin-inbox],[data-admin-site]');
   if (root) {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v=ks-release-50-fast', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {});
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/service-worker.js?v=ks-release-51-admin-indexing', { updateViaCache: 'none' }).then((registration) => registration.update()).catch(() => {});
     const endpoint = root.dataset.notificationEndpoint || '/admin/notifications';
     const toast = root.querySelector('[data-admin-toast]');
     const countNodes = [...document.querySelectorAll('[data-notification-count]')];
