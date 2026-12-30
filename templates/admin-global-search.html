@@ -1,0 +1,23 @@
+{% include 'partials/head.html' %}
+<main class="admin-shell" data-admin-site data-notification-endpoint="/admin/notifications">
+{% include 'partials/admin-topbar.html' %}
+<div class="admin-layout">{% include 'partials/admin-nav.html' %}<div class="admin-content admin-search-content">
+  <header class="admin-page-heading"><div><span class="eyebrow">WORKSPACE SEARCH</span><h1>Search Kenya Schools</h1><p>Find institution profiles, enquiries, messages, global opportunities and jobs from one place.</p></div></header>
+  <form class="admin-search-large" action="/admin/search" method="get"><input type="search" name="q" value="{{ globalSearchQuery }}" minlength="2" maxlength="120" placeholder="Enter a name, email, institution, message or title…" required><button class="button button-dark" type="submit">Search</button></form>
+  {% if globalSearchQuery|length < 2 %}<div class="growth-empty">Enter at least two characters to search the administration records.</div>
+  {% else %}<p class="admin-search-result-count">{{ globalSearchCount }} result{{ '' if globalSearchCount==1 else 's' }} for <strong>“{{ globalSearchQuery }}”</strong></p>
+    {% for key,label in [('institutions','Institutions'),('enquiries','School enquiries'),('messages','Website messages'),('opportunities','Global opportunities'),('jobs','Jobs & learning')] %}
+      <section class="admin-panel admin-search-results"><div class="admin-panel-heading"><h2>{{ label }}</h2><span>{{ globalSearchResults[key]|length }} results</span></div>
+      {% if globalSearchResults[key] %}<div class="admin-search-result-list">
+        {% for item in globalSearchResults[key] %}<article>
+          {% if key=='institutions' %}<a href="/school/{{ item.slug }}" target="_blank" rel="noopener"><strong>{{ item.name }}</strong></a><small>{{ item.category|title }} · {{ item.county }} · {{ item.status }}</small><a class="admin-search-open" href="/admin/directory?q={{ item.name|urlencode }}">Manage institution →</a>
+          {% elif key=='enquiries' %}<strong>{{ item.name }} · {{ item.school_name or 'General enquiry' }}</strong><small>{{ item.email }} · {{ formatDate(item.created_at) }}</small><p>{{ item.message|truncate(220,true) }}</p><a class="admin-search-open" href="/admin/inbox">Open inbox →</a>
+          {% elif key=='messages' %}<strong>{{ item.subject or 'Website message' }} · {{ item.name }}</strong><small>{{ item.email }} · {{ formatDate(item.created_at) }}</small><p>{{ item.message|truncate(220,true) }}</p><a class="admin-search-open" href="/admin/inbox">Open inbox →</a>
+          {% elif key=='opportunities' %}<strong>{{ item.title }}</strong><small>{{ item.opportunity_type|title }} · {{ item.country }} · {{ item.status }}</small><a class="admin-search-open" href="/admin/global-opportunities">Manage opportunities →</a>
+          {% elif key=='jobs' %}<strong>{{ item.title }}</strong><small>{{ item.location }} · {{ item.status }}</small><a class="admin-search-open" href="/admin/workforce">Manage jobs →</a>{% endif %}
+        </article>{% endfor %}</div>{% else %}<p class="admin-search-empty">No matching {{ label|lower }}.</p>{% endif %}
+      </section>
+    {% endfor %}
+  {% endif %}
+  <footer class="admin-footer">Search is restricted to authenticated administration users. Sensitive message content is displayed only inside this protected workspace.</footer>
+</div></div><script src="/js/admin-workspace.js?v=ks-release-55-admin-growth-workspace" defer></script></main></body></html>

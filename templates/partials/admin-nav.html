@@ -1,26 +1,52 @@
-<aside class="admin-sidebar admin-sidebar-v13" aria-label="Admin workspace navigation">
-  <div class="admin-nav-caption">WORKSPACE</div>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='overview' else '' }}" href="/admin"><span class="admin-nav-icon">⌂</span><span>Overview</span></a>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='directory-manager' else '' }}" href="/admin/directory"><span class="admin-nav-icon nav-gold">⌕</span><span>Search institutions</span></a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='institution-discovery' else '' }}" href="/admin/institution-discovery">Institution discovery desk</a>
-  <div class="admin-nav-caption admin-nav-caption-spaced">OPERATIONS</div>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='payments' else '' }}" href="/admin/payments"><span class="admin-nav-icon nav-gold">▤</span><span>Payments & sales</span></a>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='global-opportunities' else '' }}" href="/admin/global-opportunities"><span class="admin-nav-icon nav-orange">◎</span><span>Global opportunities</span></a>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='workforce' else '' }}" href="/admin/workforce"><span class="admin-nav-icon nav-gold">⌘</span><span>Jobs &amp; learning</span></a>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='marketplace' else '' }}" href="/admin/marketplace"><span class="admin-nav-icon nav-orange">⌂</span><span>Accommodation</span></a>
-  <div class="admin-nav-caption admin-nav-caption-spaced">CUSTOMERS & TRUST</div>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='claims' else '' }}" href="/admin/claims">Profile claims</a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='institution-updates' else '' }}" href="/admin/institution-updates">Profile corrections &amp; fees</a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='archive' else '' }}" href="/admin/archive">Archived conversations</a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='portal-pricing' else '' }}" href="/admin/portal-pricing">Portal pricing</a>
-  <div class="admin-nav-caption admin-nav-caption-spaced">GROWTH & VISIBILITY</div>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='featured' else '' }}" href="/admin/featured">Featured order</a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='visitors' else '' }}" href="/admin/visitors">Visitors &amp; traffic</a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='leadership-scorecard' else '' }}" href="/admin/leadership-scorecard">Leadership scorecard</a>
-  <div class="admin-nav-caption admin-nav-caption-spaced">SETTINGS & SYSTEM</div>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='settings' else '' }}" href="/admin/settings">Business settings</a>
-  <a class="admin-nav-link {{ 'is-active' if activeAdminPage=='system' else '' }}" href="/admin/system#system"><span class="admin-nav-icon nav-gold">↻</span><span>Backup &amp; restore</span></a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='system' else '' }}" href="/admin/system#system">System health &amp; error log</a>
-  <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='selective-restore' else '' }}" href="/admin/selective-restore">Selective content restore</a>
-  <div class="admin-sidebar-bottom"><span class="admin-online-dot"></span><span>Kenya Schools workspace</span></div>
+<aside class="admin-sidebar admin-sidebar-v13" id="admin-sidebar" aria-label="Admin workspace navigation">
+  <div class="admin-nav-brand"><span class="admin-nav-brand-mark">KS</span><span class="admin-nav-brand-copy"><strong>WORKSPACE</strong><small>Platform operations</small></span></div>
+  <a class="admin-nav-link {{ 'is-active' if activeAdminPage|default('overview')=='overview' else '' }}" href="/admin" title="Overview"><span class="admin-nav-link-icon">⌂</span><span class="admin-nav-link-label">Overview</span></a>
+
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['institutions','directory-manager','institution-discovery','claims','institution-updates','reviews'] else '' }}>
+    <summary title="Institutions & Directory"><span class="admin-nav-group-icon">▦</span><span class="admin-nav-group-label">Institutions &amp; Directory</span><span class="admin-nav-chevron">⌄</span></summary>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='institutions' else '' }}" href="/admin/institutions" title="Institution management">Management</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='directory-manager' else '' }}" href="/admin/directory" title="Institution directory">Directory editor</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='institution-discovery' else '' }}" href="/admin/institution-discovery" title="Institution discovery">Discovery desk</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='claims' else '' }}" href="/admin/claims" title="Profile claims">Profile claims</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='institution-updates' else '' }}" href="/admin/institution-updates" title="Profile corrections">Profile corrections</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='reviews' else '' }}" href="/admin/reviews" title="Reviews and suggestions">Reviews &amp; suggestions</a>
+  </details>
+
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['inbox','archive'] else '' }}>
+    <summary title="Communications & Inbox"><span class="admin-nav-group-icon">✉</span><span class="admin-nav-group-label">Communications &amp; Inbox</span><span class="admin-nav-chevron">⌄</span></summary>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='inbox' and not inboxNotificationsView|default(false) else '' }}" href="/admin/inbox" title="Messages and enquiries">Messages &amp; enquiries</a>
+    <a class="admin-nav-sub {{ 'is-active' if inboxNotificationsView|default(false) else '' }}" href="/admin/inbox?view=notifications" title="Unread notifications">Notifications &amp; alerts <b class="side-count" data-notification-count hidden>0</b></a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='archive' else '' }}" href="/admin/archive" title="Archived conversations">Archived conversations</a>
+  </details>
+
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['payments','portal-pricing','ad-studio','featured'] else '' }}>
+    <summary title="Business & Revenue"><span class="admin-nav-group-icon">◈</span><span class="admin-nav-group-label">Business &amp; Revenue</span><span class="admin-nav-chevron">⌄</span></summary>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='payments' else '' }}" href="/admin/payments" title="Payments and sales">Payments &amp; sales</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='portal-pricing' else '' }}" href="/admin/portal-pricing" title="Portal pricing">Portal pricing</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage in ['ad-studio','featured'] else '' }}" href="/admin/ad-studio" title="Advertising and featured placements">Advertising &amp; featured</a>
+  </details>
+
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['growth','visitors','search-performance','leadership-scorecard'] else '' }}>
+    <summary title="Growth & Visibility"><span class="admin-nav-group-icon">↗</span><span class="admin-nav-group-label">Growth &amp; Visibility</span><span class="admin-nav-chevron">⌄</span></summary>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='growth' else '' }}" href="/admin/growth" title="Growth overview">Growth overview</a>
+    <a class="admin-nav-sub" href="/admin/growth#traffic" title="Visitors and traffic">Visitors &amp; traffic</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='search-performance' else '' }}" href="/admin/search-performance" title="Google Search performance">Google Search</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='leadership-scorecard' else '' }}" href="/admin/leadership-scorecard" title="Institution performance">Institution performance</a>
+  </details>
+
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['workforce','global-opportunities','marketplace'] else '' }}>
+    <summary title="Platform Services"><span class="admin-nav-group-icon">◇</span><span class="admin-nav-group-label">Platform Services</span><span class="admin-nav-chevron">⌄</span></summary>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='workforce' else '' }}" href="/admin/workforce" title="Jobs and learning">Jobs &amp; learning</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='global-opportunities' else '' }}" href="/admin/global-opportunities" title="Global opportunities">Global opportunities</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='marketplace' else '' }}" href="/admin/marketplace" title="Accommodation">Accommodation</a>
+  </details>
+
+  <details class="admin-nav-group" {{ 'open' if activeAdminPage in ['settings','system','selective-restore'] else '' }}>
+    <summary title="System & Settings"><span class="admin-nav-group-icon">⚙</span><span class="admin-nav-group-label">System &amp; Settings</span><span class="admin-nav-chevron">⌄</span></summary>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='settings' else '' }}" href="/admin/settings" title="Business settings">Business settings</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='system' else '' }}" href="/admin/system#system" title="System health and error logs">System health &amp; logs</a>
+    <a class="admin-nav-sub {{ 'is-active' if activeAdminPage=='selective-restore' else '' }}" href="/admin/selective-restore" title="Backups and selective restore">Backups &amp; restore</a>
+  </details>
+  <div class="admin-sidebar-bottom"><span class="admin-online-dot"></span><span>Kenya Schools · Secure admin</span></div>
 </aside>
+<button class="admin-sidebar-backdrop" type="button" data-admin-nav-close aria-label="Close navigation"></button>

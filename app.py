@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-54-merge-analytics-discovery'
+APP_RELEASE='ks-2026-12-30-kenyanschools-55.1-admin-growth-workspace'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -2748,7 +2748,7 @@ def enforce_canonical_origin():
 @app.before_request
 def record_public_visit():
  path=request.path or '/'
- if path.startswith(('/admin','/static','/css','/js','/images','/uploads','/healthz','/pulse_receiver')) or path in ('/favicon.ico','/robots.txt','/sitemap.xml'):
+ if path.startswith(('/admin','/static','/css','/js','/images','/uploads','/healthz','/pulse_receiver','/track-portal','/ad-qr')) or path in ('/favicon.ico','/robots.txt','/sitemap.xml','/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt'):
   return
  # Optional analytics and attribution are off until the visitor opts in.
  if request.cookies.get('schools_analytics') != '1':
@@ -2783,7 +2783,7 @@ def record_public_visit():
    session['acq_first_touch']={'source':acquisition_source,'landing_path':safe(captured.get('landing_path'),240) or path[:240],
     'referrer_host':referrer_host[:160],'utm_source':utm_source,'utm_medium':utm_medium,
     'utm_campaign':utm_campaign,'recorded_at':safe(captured.get('recorded_at'),50) or now()}
-  # Daily pseudonymous key; no IP address is stored.
+  # Stable pseudonymous browser key; no IP address is stored.
   from hashlib import sha256
   raw=(request.cookies.get('schools_visit') or secrets.token_urlsafe(24))
   key=sha256(raw.encode()).hexdigest()
@@ -4148,7 +4148,7 @@ def _gsc_refresh_snapshot():
  aggregate=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',body_base)
  daily=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['date'],'rowLimit':28})
  queries=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['query'],'rowLimit':250})
- pages=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['page'],'rowLimit':40})
+ pages=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['page'],'rowLimit':250})
  countries_devices=_gsc_http_json(base+'/searchAnalytics/query',token,'POST',{**body_base,'dimensions':['country','device'],'rowLimit':40})
  sitemaps=_gsc_http_json(base+'/sitemaps',token,'GET')
  totals=(aggregate.get('rows') or [{}])[0]
@@ -4166,11 +4166,203 @@ def _gsc_refresh_snapshot():
   snapshot={'snapshot_date':datetime.now(timezone.utc).date().isoformat(),'refreshed_at':report['refreshed_at'],'start_date':report['start_date'],'end_date':report['end_date'],**report['totals']}
   if history and history[-1].get('snapshot_date')==snapshot['snapshot_date']:history[-1]=snapshot
   else:history.append(snapshot)
-  history=history[-24:]
+  history=history[-1095:]
   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_json',?)",(json.dumps(report,ensure_ascii=False),))
   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_report_history_json',?)",(json.dumps(history,ensure_ascii=False),))
   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('gsc_last_report_error','')")
  return report
+
+@app.get('/admin/growth')
+def admin_growth():
+ r=admin_required()
+ if r:return r
+ # Reuse the consent-aware visitor_events table and the existing Search Console snapshot.
+ # All calendar periods are interpreted in Kenya time (UTC+3).
+ local_today=datetime.now(timezone(timedelta(hours=3))).date()
+ preset=request.args.get('range','30d')
+ allowed={'today','7d','30d','90d','6m','12m','3y','month','year','all','custom'}
+ if preset not in allowed:preset='30d'
+ group=request.args.get('group','day')
+ if group not in {'day','week','month','quarter','year'}:group='day'
+ date_from=request.args.get('date_from','').strip()
+ date_to=request.args.get('date_to','').strip()
+ try:
+  if preset=='custom':
+   start_date=datetime.strptime(date_from,'%Y-%m-%d').date()
+   end_date=datetime.strptime(date_to,'%Y-%m-%d').date()
+   if end_date<start_date or (end_date-start_date).days>3650:raise ValueError()
+  elif preset=='today':start_date=end_date=local_today
+  elif preset=='7d':end_date=local_today;start_date=end_date-timedelta(days=6)
+  elif preset=='30d':end_date=local_today;start_date=end_date-timedelta(days=29)
+  elif preset=='90d':end_date=local_today;start_date=end_date-timedelta(days=89)
+  elif preset=='6m':end_date=local_today;start_date=end_date-timedelta(days=182)
+  elif preset=='12m':end_date=local_today;start_date=end_date-timedelta(days=364)
+  elif preset=='3y':end_date=local_today;start_date=end_date-timedelta(days=1095)
+  elif preset=='month':end_date=local_today;start_date=local_today.replace(day=1)
+  elif preset=='year':end_date=local_today;start_date=local_today.replace(month=1,day=1)
+  else:start_date=None;end_date=local_today
+ except (TypeError,ValueError):
+  preset='30d';end_date=local_today;start_date=end_date-timedelta(days=29)
+  date_from=start_date.isoformat();date_to=end_date.isoformat()
+ if preset=='custom':
+  date_from=start_date.isoformat();date_to=end_date.isoformat()
+ else:
+  date_from=start_date.isoformat() if start_date else ''
+  date_to=end_date.isoformat()
+ if start_date:
+  visitor_where="date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?"
+  visitor_params=(start_date.isoformat(),end_date.isoformat())
+ else:
+  visitor_where="date(datetime(created_at,'+3 hours'))<=?"
+  visitor_params=(end_date.isoformat(),)
+ # Keep raw events permanently, but exclude technical PWA, tracking and image endpoints from page-view analytics.
+ visitor_where += " AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"
+ visitor_where_v=visitor_where.replace('created_at','v.created_at').replace('path','v.path')
+ group_expr={
+  'day':"date(datetime(created_at,'+3 hours'))",
+  'week':"strftime('%Y-W%W',datetime(created_at,'+3 hours'))",
+  'month':"strftime('%Y-%m',datetime(created_at,'+3 hours'))",
+  'quarter':"(strftime('%Y',datetime(created_at,'+3 hours')) || '-Q' || CAST(((CAST(strftime('%m',datetime(created_at,'+3 hours')) AS INTEGER)-1)/3)+1 AS INTEGER))",
+  'year':"strftime('%Y',datetime(created_at,'+3 hours'))"
+ }[group]
+ with conn() as c:
+  totals=c.execute(f'''WITH ordered AS (
+    SELECT visitor_key,created_at,LAG(created_at) OVER(PARTITION BY visitor_key ORDER BY datetime(created_at),id) AS previous_at
+    FROM visitor_events WHERE {visitor_where}
+   ) SELECT COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS visitors,
+    COALESCE(SUM(CASE WHEN previous_at IS NULL OR (julianday(datetime(created_at))-julianday(datetime(previous_at)))>(30.0/1440.0) THEN 1 ELSE 0 END),0) AS sessions
+   FROM ordered''',visitor_params).fetchone()
+  history=[dict(row) for row in c.execute(f'''WITH ordered AS (
+    SELECT visitor_key,created_at,LAG(created_at) OVER(PARTITION BY visitor_key ORDER BY datetime(created_at),id) AS previous_at
+    FROM visitor_events WHERE {visitor_where}
+   ), periods AS (
+    SELECT {group_expr} AS period,visitor_key,created_at,
+     CASE WHEN previous_at IS NULL OR (julianday(datetime(created_at))-julianday(datetime(previous_at)))>(30.0/1440.0) THEN 1 ELSE 0 END AS session_start
+    FROM ordered
+   ) SELECT period,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS pageviews,SUM(session_start) AS sessions
+     FROM periods GROUP BY period ORDER BY period''',visitor_params).fetchall()]
+  top_pages=[dict(row) for row in c.execute(f'''SELECT path,COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS visitors
+    FROM visitor_events WHERE {visitor_where} GROUP BY path ORDER BY pageviews DESC LIMIT 12''',visitor_params).fetchall()]
+
+  # Comparable previous period: immediately preceding window of the same duration.
+  previous_totals=None
+  comparison_label=''
+  if start_date:
+   period_days=(end_date-start_date).days+1
+   previous_end=start_date-timedelta(days=1)
+   previous_start=previous_end-timedelta(days=period_days-1)
+   prev_where="date(datetime(created_at,'+3 hours')) BETWEEN ? AND ? AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"
+   prev_params=(previous_start.isoformat(),previous_end.isoformat())
+   previous_totals=c.execute(f'''WITH ordered AS (
+     SELECT visitor_key,created_at,LAG(created_at) OVER(PARTITION BY visitor_key ORDER BY datetime(created_at),id) AS previous_at
+     FROM visitor_events WHERE {prev_where}
+    ) SELECT COUNT(*) AS pageviews,COUNT(DISTINCT visitor_key) AS visitors,
+     COALESCE(SUM(CASE WHEN previous_at IS NULL OR (julianday(datetime(created_at))-julianday(datetime(previous_at)))>(30.0/1440.0) THEN 1 ELSE 0 END),0) AS sessions
+    FROM ordered''',prev_params).fetchone()
+   previous_totals=dict(previous_totals);comparison_label=f'{previous_start.isoformat()} to {previous_end.isoformat()}'
+
+  # Top institution profiles combine historic profile counters with consented period traffic.
+  institutions=[dict(row) for row in c.execute(f'''SELECT s.id,s.name,s.slug,s.county,s.category,s.views,
+      COUNT(v.id) AS period_pageviews,COUNT(DISTINCT v.visitor_key) AS period_visitors,
+      (SELECT COUNT(*) FROM enquiries e WHERE e.school_id=s.id AND date(datetime(e.created_at,'+3 hours')) BETWEEN ? AND ?) AS enquiries,
+      (SELECT COUNT(*) FROM institution_reviews ir WHERE ir.school_id=s.id AND date(datetime(ir.created_at,'+3 hours')) BETWEEN ? AND ?) AS reviews
+    FROM schools s LEFT JOIN visitor_events v ON v.path='/school/'||s.slug AND {visitor_where_v}
+    WHERE s.status='published' GROUP BY s.id ORDER BY period_pageviews DESC,s.views DESC LIMIT 80''',
+    (start_date.isoformat() if start_date else '0001-01-01',end_date.isoformat(),start_date.isoformat() if start_date else '0001-01-01',end_date.isoformat(),*visitor_params)).fetchall()]
+  needs_attention=[dict(row) for row in c.execute("""SELECT id,name,slug,county,views,cover_path,website,description,
+    CASE WHEN COALESCE(cover_path,'')='' THEN 'Add a clear campus or institution image'
+         WHEN COALESCE(website,'')='' THEN 'Add the official website'
+         WHEN COALESCE(description,'')='' THEN 'Complete the profile description'
+         ELSE 'Low lifetime profile visits — improve discovery and internal links' END AS improvement
+    FROM schools WHERE status='published' AND (COALESCE(views,0)<10 OR COALESCE(cover_path,'')='' OR COALESCE(website,'')='' OR COALESCE(description,'' )='')
+    ORDER BY COALESCE(views,0),name COLLATE NOCASE LIMIT 12""").fetchall()]
+
+  # Engagement outcomes are reported from their actual business records, not inferred from page views.
+  outcome_start=start_date.isoformat() if start_date else '0001-01-01'
+  outcomes={
+   'enquiries':c.execute("SELECT COUNT(*) FROM enquiries WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'claims':c.execute("SELECT COUNT(*) FROM school_claim_requests WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'profile_corrections':c.execute("SELECT COUNT(*) FROM school_owner_update_requests WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'institution_suggestions':c.execute("SELECT COUNT(*) FROM institution_suggestions WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'owner_registrations':c.execute("SELECT COUNT(*) FROM school_owner_accounts WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'customer_registrations':c.execute("SELECT COUNT(*) FROM customer_accounts WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'workforce_registrations':c.execute("SELECT COUNT(*) FROM workforce_accounts WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'global_profiles':c.execute("SELECT COUNT(*) FROM global_applicant_intakes WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'global_applications':c.execute("SELECT COUNT(*) FROM global_application_requests WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'workforce_applications':c.execute("SELECT COUNT(*) FROM workforce_applications WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'portal_enquiries':c.execute("SELECT COUNT(*) FROM portal_enquiries WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+   'comparison_pageviews':c.execute(f"SELECT COUNT(*) FROM visitor_events WHERE {visitor_where} AND (path LIKE '/compare-schools%' OR path LIKE '/compare%')",visitor_params).fetchone()[0],
+   'paid_directory_payments':c.execute("SELECT COUNT(*) FROM payment_records WHERE status='paid' AND date(datetime(CASE WHEN COALESCE(paid_at,'')<>'' THEN paid_at ELSE created_at END,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()[0],
+  }
+  revenue_row=c.execute("SELECT COALESCE(SUM(CAST(amount AS REAL)),0) FROM payment_records WHERE status='paid' AND date(datetime(CASE WHEN COALESCE(paid_at,'')<>'' THEN paid_at ELSE created_at END,'+3 hours')) BETWEEN ? AND ?",(outcome_start,end_date.isoformat())).fetchone()
+  outcomes['directory_revenue_kes']=round(float(revenue_row[0] or 0))
+  acquisition=[dict(row) for row in c.execute("SELECT COALESCE(NULLIF(acquisition_source,''),'not_measured') AS source,COUNT(*) AS applicants FROM global_applicant_intakes WHERE date(datetime(created_at,'+3 hours')) BETWEEN ? AND ? GROUP BY COALESCE(NULLIF(acquisition_source,''),'not_measured') ORDER BY applicants DESC LIMIT 8",(outcome_start,end_date.isoformat())).fetchall()]
+  # Referrer and device summaries are based only on available opt-in records.
+  referrer_rows=c.execute(f"SELECT referrer,visitor_key,COUNT(*) AS pageviews FROM visitor_events WHERE {visitor_where} GROUP BY referrer,visitor_key ORDER BY pageviews DESC LIMIT 20000",visitor_params).fetchall()
+  device_rows=c.execute(f"SELECT user_agent,visitor_key FROM visitor_events WHERE {visitor_where} GROUP BY visitor_key ORDER BY MAX(id) DESC LIMIT 2000",visitor_params).fetchall()
+  settings={row['key']:row['value'] for row in c.execute("SELECT key,value FROM site_settings WHERE key IN ('gsc_last_report_json','gsc_last_report_error','gsc_report_history_json','gsc_last_inspection_json')")}
+  try:google_indexing_stats={row['status']:row['n'] for row in c.execute('SELECT status,COUNT(*) AS n FROM google_indexing_queue GROUP BY status').fetchall()}
+  except Exception:google_indexing_stats={}
+
+ # Collapse referrer URLs to hostnames. This is directional only; it is not a full attribution model.
+ source_map={}
+ for row in referrer_rows:
+  ref=(row['referrer'] or '').strip()
+  host=(urlparse(ref).hostname or '').lower() if ref else ''
+  key=host.replace('www.','',1) if host else 'Direct / no referrer'
+  bucket=source_map.setdefault(key,{'source':key,'pageviews':0,'visitor_keys':set()})
+  bucket['pageviews']+=int(row['pageviews'] or 0)
+  if row['visitor_key']:bucket['visitor_keys'].add(row['visitor_key'])
+ sources=sorted([{'source':item['source'],'pageviews':item['pageviews'],'visitors':len(item['visitor_keys'])} for item in source_map.values()],key=lambda row:row['pageviews'],reverse=True)[:10]
+ devices={'Mobile':0,'Desktop':0,'Tablet':0,'Other':0}
+ for row in device_rows:
+  ua=(row['user_agent'] or '').lower()
+  if any(token in ua for token in ('ipad','tablet')):devices['Tablet']+=1
+  elif any(token in ua for token in ('mobile','android','iphone')):devices['Mobile']+=1
+  elif any(token in ua for token in ('windows','macintosh','linux','x11')):devices['Desktop']+=1
+  else:devices['Other']+=1
+ try:gsc_report=json.loads(settings.get('gsc_last_report_json') or '{}')
+ except Exception:gsc_report={}
+ try:gsc_history=json.loads(settings.get('gsc_report_history_json') or '[]')
+ except Exception:gsc_history=[]
+ try:gsc_inspection=json.loads(settings.get('gsc_last_inspection_json') or '{}')
+ except Exception:gsc_inspection={}
+ gsc_pages={}
+ for row in gsc_report.get('pages',[]):
+  page_path=urlparse(row.get('page','')).path.rstrip('/') or '/'
+  if page_path.startswith('/school/'):gsc_pages[page_path]=row
+ for school in institutions:
+  gsc=gsc_pages.get('/school/'+school['slug'],{})
+  school['gsc_clicks']=int(gsc.get('clicks',0) or 0);school['gsc_impressions']=int(gsc.get('impressions',0) or 0)
+  school['gsc_ctr']=gsc.get('ctr',0);school['gsc_position']=gsc.get('position','—')
+
+ period_label=(f'{start_date.isoformat()} to {end_date.isoformat()}' if start_date else f'All recorded history through {end_date.isoformat()}')
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Growth & Audience | Kenya Schools',activeAdminPage='growth',
+  growthRange=preset,growthGroup=group,growthStart=date_from,growthEnd=date_to,growthPeriodLabel=period_label,
+  growthTotals=dict(totals),growthPrevious=previous_totals,growthComparisonLabel=comparison_label,
+  growthHistory=history,growthTopPages=top_pages,growthInstitutions=institutions,growthNeedsAttention=needs_attention,
+  growthOutcomes=outcomes,growthSources=sources,growthDevices=devices,growthAcquisition=acquisition,
+  gscReport=gsc_report,gscHistory=gsc_history,gscInspection=gsc_inspection,googleIndexingStats=google_indexing_stats,googleIndexingConfigured=bool(os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_FILE') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),gscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),
+  gscError=settings.get('gsc_last_report_error',''),growthGroupLabel={'day':'Daily','week':'Weekly','month':'Monthly','quarter':'Quarterly','year':'Yearly'}[group])
+ return render_template('admin-growth.html',**ctx)
+
+@app.get('/admin/search')
+def admin_global_search():
+ r=admin_required()
+ if r:return r
+ query=safe(request.args.get('q'),120).strip()
+ results={'institutions':[],'enquiries':[],'messages':[],'opportunities':[],'jobs':[]}
+ if len(query)>=2:
+  like='%'+query.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+  with conn() as c:
+   results['institutions']=[dict(row) for row in c.execute("SELECT id,name,slug,county,status,category FROM schools WHERE name LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\' OR county LIKE ? ESCAPE '\\' ORDER BY CASE status WHEN 'published' THEN 0 ELSE 1 END,name COLLATE NOCASE LIMIT 15",(like,like,like)).fetchall()]
+   results['enquiries']=[dict(row) for row in c.execute("SELECT e.id,e.name,e.email,e.message,e.created_at,s.name AS school_name FROM enquiries e LEFT JOIN schools s ON s.id=e.school_id WHERE e.name LIKE ? ESCAPE '\\' OR e.email LIKE ? ESCAPE '\\' OR e.message LIKE ? ESCAPE '\\' ORDER BY e.id DESC LIMIT 12",(like,like,like)).fetchall()]
+   results['messages']=[dict(row) for row in c.execute("SELECT id,name,email,subject,message,created_at FROM contact_messages WHERE name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR subject LIKE ? ESCAPE '\\' OR message LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 12",(like,like,like,like)).fetchall()]
+   results['opportunities']=[dict(row) for row in c.execute("SELECT id,title,country,status,opportunity_type FROM global_opportunities WHERE title LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 10",(like,like)).fetchall()]
+   results['jobs']=[dict(row) for row in c.execute("SELECT id,title,county||' · '||town AS location,status FROM workforce_jobs WHERE title LIKE ? ESCAPE '\\' OR county LIKE ? ESCAPE '\\' OR town LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 10",(like,like,like)).fetchall()]
+ result_count=sum(len(items) for items in results.values())
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Admin Search | Kenya Schools',activeAdminPage='global-search',globalSearchQuery=query,globalSearchResults=results,globalSearchCount=result_count)
+ return render_template('admin-global-search.html',**ctx)
 
 @app.get('/admin/search-performance')
 def admin_search_performance():
@@ -7561,6 +7753,7 @@ def admin_dashboard(section='overview'):
  if section not in allowed_sections: abort(404)
  r=admin_required()
  if r:return r
+ if section=='visitors':return redirect('/admin/growth')
  with conn() as c:
   schools=[dict(x) for x in c.execute("SELECT * FROM schools ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'expired' THEN 1 ELSE 2 END,created_at DESC LIMIT 100").fetchall()]
   institution_suggestions=[dict(x) for x in c.execute("SELECT * FROM institution_suggestions ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'needs_info' THEN 1 ELSE 2 END,id DESC LIMIT 150").fetchall()]
@@ -7600,7 +7793,8 @@ def admin_dashboard(section='overview'):
   school_intakes=[dict(x) for x in c.execute("SELECT i.*,s.name AS school_name,o.phone,o.email FROM school_intake_notices i JOIN schools s ON s.id=i.school_id JOIN school_owner_accounts o ON o.id=i.owner_id ORDER BY CASE i.status WHEN 'pending' THEN 0 ELSE 1 END,i.id DESC LIMIT 100").fetchall()]
   school_owners=[dict(x) for x in c.execute("SELECT o.*,s.name AS school_name FROM school_owner_accounts o JOIN schools s ON s.id=o.school_id ORDER BY o.id DESC LIMIT 100").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
-  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours')"),('visitors_7d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('visitors_30d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('views_7d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('views_30d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
+  recent_activity=[dict(x) for x in c.execute('SELECT action,record_type,record_id,detail,created_at FROM audit_events ORDER BY id DESC LIMIT 8').fetchall()]
+  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('claims_pending',"SELECT COUNT(*) FROM school_claim_requests WHERE status='pending'"),('corrections_pending',"SELECT COUNT(*) FROM school_owner_update_requests WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visitors_7d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visitors_30d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('views_7d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('views_30d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days') AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
   if not settings.get('contact_email'):settings['contact_email']='tororinnovations@gmail.com'
   visitor_range_options=[('today','Today'),('7d','Last 7 days'),('30d','Last 30 days'),('3m','Last 3 months'),('6m','Last 6 months'),('1y','Last 12 months'),('3y','Last 3 years'),('all','All recorded history')]
@@ -7626,7 +7820,7 @@ def admin_dashboard(section='overview'):
    'quarter':"(strftime('%Y',datetime(created_at,'+3 hours')) || '-Q' || CAST(((CAST(strftime('%m',datetime(created_at,'+3 hours')) AS INTEGER)-1)/3)+1 AS INTEGER))",
    'year':"strftime('%Y',datetime(created_at,'+3 hours'))"
   }
-  visitor_where=visitor_period_filters[visitor_range]
+  visitor_where=visitor_period_filters[visitor_range] + " AND path NOT IN ('/service-worker.js','/manifest.webmanifest','/offline.html','/llms.txt') AND path NOT LIKE '/ad-qr/%' AND path NOT LIKE '/track-portal/%'"
   visitor_group_expr=visitor_group_expressions[visitor_group]
   visitor_range_label=dict(visitor_range_options)[visitor_range]
   visitor_group_label=dict(visitor_group_options)[visitor_group]
@@ -7658,14 +7852,17 @@ def admin_dashboard(section='overview'):
    database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
   except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,visitorHistory=visitor_history,visitorRange=visitor_range,visitorRangeLabel=visitor_range_label,visitorGroup=visitor_group,visitorGroupLabel=visitor_group_label,visitorRangeOptions=visitor_range_options,visitorGroupOptions=visitor_group_options,visitorReportUnique=visitor_report_unique,visitorReportViews=visitor_report_views,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,recentActivity=recent_activity,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,visitorHistory=visitor_history,visitorRange=visitor_range,visitorRangeLabel=visitor_range_label,visitorGroup=visitor_group,visitorGroupLabel=visitor_group_label,visitorRangeOptions=visitor_range_options,visitorGroupOptions=visitor_group_options,visitorReportUnique=visitor_report_unique,visitorReportViews=visitor_report_views,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
  if section=='inbox':
   try: selected_id=int(request.args.get('id','0') or 0)
   except (TypeError,ValueError): selected_id=0
   selected_type=safe(request.args.get('type'),20)
   with conn() as inbox_conn:
    inbox_threads,selected_thread=build_admin_inbox_threads(inbox_conn,selected_type,selected_id,mark_selected=True)
-  ctx.update(inboxThreads=inbox_threads,selectedThread=selected_thread,inboxUnreadCount=sum(1 for item in inbox_threads if item['unread']))
+  inbox_unread_count=sum(1 for item in inbox_threads if item['unread'])
+  inbox_notifications_view=request.args.get('view')=='notifications'
+  if inbox_notifications_view:inbox_threads=[item for item in inbox_threads if item['unread']]
+  ctx.update(inboxThreads=inbox_threads,selectedThread=selected_thread,inboxUnreadCount=inbox_unread_count,inboxNotificationsView=inbox_notifications_view)
   return render_template('admin-inbox.html',**ctx)
  return render_template('admin-dashboard.html',**ctx)
 @app.get('/admin/directory')

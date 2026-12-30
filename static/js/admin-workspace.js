@@ -1,3 +1,39 @@
+
+(() => {
+  const shell = document.querySelector('.admin-shell');
+  const sidebar = document.getElementById('admin-sidebar');
+  if (!shell || !sidebar) return;
+  const toggle = shell.querySelector('[data-admin-nav-toggle]');
+  const close = shell.querySelector('[data-admin-nav-close]');
+  const mobile = () => window.matchMedia('(max-width: 900px)').matches;
+  const setOpen = (open) => {
+    shell.classList.toggle('admin-nav-open', open);
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? 'Close navigation' : (mobile() ? 'Open navigation' : 'Collapse navigation'));
+    }
+  };
+  const setCollapsed = (collapsed) => {
+    shell.classList.toggle('admin-sidebar-collapsed', collapsed);
+    try { localStorage.setItem('ks_admin_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_) {}
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      toggle.setAttribute('aria-label', collapsed ? 'Expand navigation' : 'Collapse navigation');
+    }
+  };
+  let saved = false;
+  try { saved = localStorage.getItem('ks_admin_sidebar_collapsed') === '1'; } catch (_) {}
+  if (!mobile()) setCollapsed(saved);
+  else setOpen(false);
+  toggle?.addEventListener('click', () => {
+    if (mobile()) setOpen(!shell.classList.contains('admin-nav-open'));
+    else setCollapsed(!shell.classList.contains('admin-sidebar-collapsed'));
+  });
+  close?.addEventListener('click', () => setOpen(false));
+  sidebar.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => { if (mobile()) setOpen(false); }));
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && shell.classList.contains('admin-nav-open')) setOpen(false); });
+  window.addEventListener('resize', () => { if (!mobile()) setOpen(false); });
+})();
 (() => {
   const root = document.querySelector('[data-admin-inbox],[data-admin-site]');
   if (root) {
