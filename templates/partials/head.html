@@ -4,13 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#16476a">
+  <meta name="application-name" content="Kenya Schools">
+  <meta name="apple-mobile-web-app-title" content="Kenya Schools">
+  <meta name="author" content="Kenya Schools · Toror Technology and Innovations Limited">
+  <meta name="content-language" content="en-KE">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png?v=ks-brand-20261229">
   <title>{{ metaTitle }}</title>
   <meta name="description" content="{{ metaDescription }}">
-  <meta name="robots" content="{{ robots or 'index,follow' }}">
+  <meta name="robots" content="{{ robots or 'index,follow' }},max-image-preview:large,max-snippet:-1,max-video-preview:-1">
+  <meta name="googlebot" content="{{ robots or 'index,follow' }},max-image-preview:large,max-snippet:-1,max-video-preview:-1">
   <link rel="canonical" href="{{ canonical }}">
+  <link rel="alternate" hreflang="en-KE" href="{{ canonical }}">
+  <link rel="alternate" hreflang="x-default" href="{{ canonical }}">
   <link rel="alternate" type="text/plain" href="/llms.txt" title="AI-readable Kenya Schools site guide">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Kenya Schools">
@@ -21,6 +29,8 @@
   <meta property="og:image:alt" content="{{ pageImageAlt or 'Kenya Schools education directory' }}">{% endif %}
   <meta property="og:locale" content="en_KE">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ metaTitle }}">
+  <meta name="twitter:description" content="{{ metaDescription }}">
   {% if pageImage %}<meta name="twitter:image" content="{{ pageImage }}">
   <meta name="twitter:image:alt" content="{{ pageImageAlt or 'Kenya Schools education directory' }}">{% endif %}
   <link rel="manifest" href="/manifest.webmanifest?v=ks-brand-20261229">
@@ -47,7 +57,20 @@
   {% endif %}
   {% if request.path.startswith('/opportunities-abroad') or request.path.startswith('/global-opportunity/') or request.path.startswith('/admin/global-opportunities') or request.path.startswith('/my-opportunities') or request.path.startswith('/study-abroad-') %}<link rel="stylesheet" href="/css/global-opportunities.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site-premium-dark.css') }}?v=ks-release-52-data-seo">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-consistency.css') }}?v=ks-2026-12-30-discovery-1">
   {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-dark-overrides.css?v=ks-admin-dark-20261229-zero-white-4">{% endif %}
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
+  {% set schema_state = namespace(has_page=false, has_breadcrumb=false) %}
+  {% if structured_data.get('@type') in ['WebPage','CollectionPage','AboutPage','ContactPage','ProfilePage','FAQPage','SearchResultsPage'] %}{% set schema_state.has_page = true %}{% endif %}
+  {% for schema_item in structured_data.get('@graph', []) %}
+    {% if schema_item.get('@type') in ['WebPage','CollectionPage','AboutPage','ContactPage','ProfilePage','FAQPage','SearchResultsPage'] %}{% set schema_state.has_page = true %}{% endif %}
+    {% if schema_item.get('@type') == 'BreadcrumbList' %}{% set schema_state.has_breadcrumb = true %}{% endif %}
+  {% endfor %}
+  {% if not schema_state.has_page %}
+  <script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'WebPage','@id':canonical ~ '#page','url':canonical,'name':metaTitle,'description':metaDescription,'inLanguage':'en-KE','isPartOf':{'@id':siteUrl ~ '/#website'},'publisher':{'@id':siteUrl ~ '/#organization'}}|tojson }}</script>
+  {% endif %}
+  {% if not schema_state.has_breadcrumb and request.path != '/' %}
+  <script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':siteUrl ~ '/'},{'@type':'ListItem','position':2,'name':metaTitle,'item':canonical}]}|tojson }}</script>
+  {% endif %}
 </head>
 <body data-admin-page="{{ activeAdminPage|default('') }}" data-ks-home="{{ 'true' if request.path == '/' else 'false' }}">

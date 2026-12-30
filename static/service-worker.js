@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'kenya-schools-pwa-release-52-data-seo-shell-20261230';
+const CACHE_VERSION = 'kenya-schools-pwa-release-53-discovery-consistency-20261230';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
@@ -6,8 +6,10 @@ const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
 const SHELL = [
   '/', '/offline.html', '/manifest.webmanifest?v=ks-brand-original-20261229',
   '/css/site.css?v=ks-release-52-data-seo', '/css/site-premium-dark.css?v=ks-release-52-data-seo',
+  '/css/site-consistency.css?v=ks-2026-12-30-discovery-1',
   '/css/assistant.css?v=ks-release-52-data-seo', '/css/evolve-1.css?v=ks-release-52-data-seo',
   '/css/home-ad-layout.css?v=ks-release-52-data-seo', '/js/app.js?v=ks-release-52-data-seo',
+  '/js/return-hub.js?v=ks-2026-12-30-discovery-1',
   '/js/workforce.js?v=ks-release-52-data-seo',
   '/images/schools-icon-192.png?v=ks-brand-original-20261229',
   '/images/schools-mark.svg?v=ks-brand-original-20261229',

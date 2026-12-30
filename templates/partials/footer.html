@@ -9,6 +9,9 @@
   <div><strong><span id="compare-selection-count">0</span> schools selected</strong><small>Compare up to three institutions.</small></div>
   <div><a class="button button-dark" id="compare-selection-link" href="/compare-schools">Compare</a><button class="mini-button" type="button" data-clear-compare>Clear</button></div>
 </div>
+{% if not request.path.startswith('/admin') and not request.path.startswith('/my-opportunities') and not request.path.startswith('/jobs/account') and not request.path.startswith('/classroom/') and not request.path.startswith('/global-account') and not request.path.startswith('/partner/') and not request.path.startswith('/school-owner/') %}
+{% include 'partials/return-hub.html' %}
+{% endif %}
 <footer class="site-footer">
   <div class="container footer-top">
     <div class="footer-brand-block">
@@ -55,5 +58,6 @@
 {% include 'partials/cookie-consent.html' %}
 {% if request.path == '/' %}<script src="/js/ad-screen-one.js?v=ks-release-45-screen-one-restore" defer></script>{% endif %}
 <script src="/js/app.js?v=ks-release-52-data-seo" defer></script>
+<script src="/js/return-hub.js?v=ks-2026-12-30-discovery-1" defer></script>
 </body>
 </html>
