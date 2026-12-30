@@ -3055,16 +3055,10 @@ def admin_selective_restore_apply():
   log_error(exc,'/admin/selective-restore/apply')
   return selective_restore_page(error='Nothing was intentionally deleted or replaced. Restore did not finish. '+safe(str(exc),350))
 
-# The committed database.sqlite is a one-time recovery seed. Its contents are
-# merged into the persistent live DB once; future builds never replay it.
-try:
- _seed_result=import_repository_database_seed(force=False)
- print('SCHOOLS repository database seed:',_seed_result.get('status'),_seed_result.get('rows_added',0),'records added.')
-except Exception as _seed_error:
- app.logger.exception('Repository database seed import failed; live database was not intentionally replaced')
- if PROD:
-  raise RuntimeError('SCHOOLS could not safely import database.sqlite from the GitHub repository. Check the seed database and the writable local data folder; deployment stopped before serving requests.') from _seed_error
-
+# Do not import the repository's committed database.sqlite at startup.
+# Production records must come from the live DATA_DIR database or an explicit
+# administrator restore of a downloaded Data Vault backup. This prevents a
+# code deployment from silently repopulating a seeded snapshot.
 def _data_vault_sha256(path):
  digest=sha256()
  with Path(path).open('rb') as handle:
@@ -8961,11 +8955,13 @@ def backup_json_download():
 
 @app.post('/admin/restore')
 def admin_restore():
-    """Retire the legacy restore handler; all formats use the Data Vault validator."""
-    r = admin_guard()
-    if r:
-        return r
-    return redirect('/admin/data-vault')
+    """Backward-compatible endpoint for the full-backup form on the admin dashboard.
+
+    Older dashboard markup and saved admin pages submit to /admin/restore.
+    Delegate the uploaded file to the same validated Data Vault restore pipeline
+    used by the newer Data Vault screen; do not redirect and discard the upload.
+    """
+    return admin_data_vault_restore()
 
 
 @app.post('/admin/payments/<int:rid>/update')
