@@ -10,6 +10,7 @@
     <a class="{{ 'is-active' if activeAdminPage|default('')=='inbox' else '' }}" href="/admin/inbox">Inbox <b class="admin-nav-count" data-notification-count hidden>0</b></a>
     <a class="{{ 'is-active' if request.path=='/admin/ad-studio' else '' }}" href="/admin/ad-studio">Ads</a>
     <a class="{{ 'is-active' if activeAdminPage|default('')=='reviews' else '' }}" href="/admin/reviews">Reviews</a>
+    <a class="{{ 'is-active' if request.path.startswith('/admin/visitors') else '' }}" href="/admin/visitors">Traffic</a>
     <a class="{{ 'is-active' if request.path.startswith('/admin/search-performance') else '' }}" href="/admin/search-performance">Search</a>
   </nav>
   <div class="admin-actions admin-actions-v13">

@@ -99,3 +99,16 @@ body[data-admin-page="inbox"] .ks-chat-layout{height:calc(100vh - 220px);min-hei
 .admin-sidebar-v13 .admin-nav-sub{margin-left:5px;min-height:32px;padding:7px 9px;font-size:10px}
 .admin-sidebar-v13 .admin-nav-caption-spaced{margin-top:8px}
 @media(max-width:900px){.admin-sidebar-v13 .admin-nav-sub{flex:1 1 150px;margin:1px 2px;min-height:31px;border-left:0;border-bottom:1px solid rgba(221,234,246,.14);border-radius:6px;padding:6px 8px}.admin-sidebar-v13 .admin-nav-caption-spaced{width:100%}}
+
+
+/* Release 54 — historical visitor and traffic reporting. */
+.visitor-report-intro{display:block!important;margin:7px 0 0!important;color:#718397!important;font-size:11px!important;line-height:1.65!important;max-width:760px}
+.visitor-report-controls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:15px 0 17px;padding:13px;border:1px solid #e4ebf0;border-radius:12px;background:linear-gradient(115deg,#f9fbfc,#fff)}
+.visitor-report-controls label{display:flex;flex-direction:column;gap:5px;min-width:175px;color:#5d7185;font-size:10px;font-weight:800}
+.visitor-report-controls select{min-height:37px;padding:8px 31px 8px 10px;border:1px solid #dce5ec;border-radius:8px;background:#fff;color:#273e53;font:600 11px inherit}
+.visitor-report-controls .button{min-height:37px;padding:8px 13px;font-size:10px}
+#visitors>.admin-stats{margin-bottom:17px}
+#visitors h3{margin:21px 0 10px;color:#28445e;font-size:13px;font-weight:850;letter-spacing:-.01em}
+.visitor-history-bar{display:block;width:min(220px,100%);height:8px;overflow:hidden;border-radius:20px;background:#edf1f4}
+.visitor-history-bar i{display:block;height:100%;min-width:2px;border-radius:20px;background:linear-gradient(90deg,#9a6a36,#d8b16e)}
+@media(max-width:600px){.visitor-report-controls{align-items:stretch;flex-direction:column}.visitor-report-controls label{min-width:0;width:100%}.visitor-report-controls .button{width:100%}.visitor-history-bar{width:88px}}

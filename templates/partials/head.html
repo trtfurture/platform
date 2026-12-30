@@ -48,7 +48,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/evolve-1.css') }}?v=ks-release-52-data-seo">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/home-ad-layout.css') }}?v=ks-release-52-data-seo">
   {% endif %}
-  {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-workspace.css?v=ks-release-52-data-seo">{% endif %}
+  {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-workspace.css?v=ks-release-54-visitor-report">{% endif %}
   {% if request.path.startswith("/admin/inbox") %}<link rel="stylesheet" href="/css/admin-inbox.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   {% if isScreenRecorder %}<link rel="stylesheet" href="/css/screen-recorder.css?v=ks-2026-12-25-release-20-editor-fix">{% endif %}
   {% if isAdStudio %}
@@ -57,7 +57,7 @@
   {% endif %}
   {% if request.path.startswith('/opportunities-abroad') or request.path.startswith('/global-opportunity/') or request.path.startswith('/admin/global-opportunities') or request.path.startswith('/my-opportunities') or request.path.startswith('/study-abroad-') %}<link rel="stylesheet" href="/css/global-opportunities.css?v=ks-2026-12-27-core-1-stage-redesign-desktop-mobile">{% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site-premium-dark.css') }}?v=ks-release-52-data-seo">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-consistency.css') }}?v=ks-2026-12-30-discovery-1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-consistency.css') }}?v=ks-2026-12-30-discovery-54-burgundy">
   {% if request.path == "/admin" or request.path.startswith("/admin/") %}<link rel="stylesheet" href="/css/admin-dark-overrides.css?v=ks-admin-dark-20261229-zero-white-4">{% endif %}
   <script type="application/ld+json">{{ structured_data|tojson }}</script>
   {% set schema_state = namespace(has_page=false, has_breadcrumb=false) %}

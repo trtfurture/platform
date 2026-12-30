@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-53-discovery-consistency-seo'
+APP_RELEASE='ks-2026-12-30-kenyanschools-54-merge-analytics-discovery'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -2091,6 +2091,340 @@ def create_backup():
   target=sqlite3.connect(dest); c.backup(target); target.close()
  for old in sorted(BACKUP.glob('*.sqlite'),reverse=True)[14:]:old.unlink(missing_ok=True)
  return dest
+
+
+# Full archive recovery is additive. The live database is always the primary
+# copy: an imported row may fill a gap, but it can never replace an existing
+# live row. Event/history tables are deduplicated by their contents so a
+# backup that contains the same earlier events plus newer events adds only
+# the missing activity.
+MERGE_RESTORE_SKIP_TABLES = {'sessions'}  # session tokens are ephemeral and must not be resurrected.
+MERGE_RESTORE_IDENTITY_COLUMNS = {
+ 'enquiries': ('school_id','name','email','phone','message','created_at'),
+ 'portal_enquiries': ('contact_name','institution','phone','email','message','created_at'),
+ 'contact_messages': ('name','email','phone','subject','message','created_at'),
+ 'site_ads': ('title','target_url','slot','placement','created_at'),
+ 'site_ad_scenes': ('ad_id','sort_order','created_at'),
+ 'site_ad_versions': ('ad_id','action','before_json','after_json','changed_by','created_at'),
+ 'site_ad_clicks': ('ad_id','created_at'),
+ 'site_ad_impressions': ('ad_id','slot','created_at'),
+ 'institution_reviews': ('school_id','reviewer_name','review_text','rating','created_at'),
+}
+MERGE_RESTORE_MANUAL_RELATIONS = {
+ 'site_ad_scenes': {'ad_id': ('site_ads','id')},
+ 'site_ad_versions': {'ad_id': ('site_ads','id')},
+ 'site_ad_clicks': {'ad_id': ('site_ads','id')},
+ 'site_ad_impressions': {'ad_id': ('site_ads','id')},
+ 'message_replies': {'message_id': ('@message_type','id')},
+ 'message_thread_replies': {'message_id': ('@message_type','id')},
+ 'message_access': {'message_id': ('@message_type','id')},
+ 'admin_message_reads': {
+  'message_id': ('@message_type','id'),
+  'last_seen_reply_id': ('message_thread_replies','id'),
+ },
+ 'global_opportunities': {'source_feed_id': ('global_feed_sources','id')},
+ 'institution_discovery_candidates': {'published_school_id': ('schools','id')},
+ 'institution_suggestions': {'published_school_id': ('schools','id')},
+ 'payment_records': {
+  'school_id': ('schools','id'),
+  'referral_id': ('school_referrals','id'),
+  'portal_enquiry_id': ('portal_enquiries','id'),
+ },
+ 'properties': {'owner_account_id': ('customer_accounts','id')},
+ 'schools': {
+  'owner_account_id': ('customer_accounts','id'),
+  'parent_institution_id': ('schools','id'),
+ },
+ 'audit_events': {'record_id': ('@record_type','id')},
+}
+MERGE_RESTORE_MESSAGE_TABLES = {'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}
+MERGE_RESTORE_AUDIT_RECORD_TABLES = {
+ 'advert':'site_ads',
+ 'contact':'contact_messages',
+ 'enquiry':'enquiries',
+ 'portal':'portal_enquiries',
+ 'payment':'payment_records',
+ 'school':'schools',
+ 'institution_review_batch':'institution_review_import_sources',
+}
+
+
+def _merge_restore_quote(name):
+ return '"' + str(name).replace('"','""') + '"'
+
+
+def _merge_restore_table_exists(database, table):
+ return database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone() is not None
+
+
+def _merge_restore_table_meta(database, table):
+ info=database.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
+ columns={row['name'] for row in info}
+ primary= [row['name'] for row in sorted(info,key=lambda r:r['pk']) if row['pk']]
+ unique=[]
+ for index in database.execute(f'PRAGMA index_list({_merge_restore_quote(table)})').fetchall():
+  if not index['unique'] or ('partial' in index.keys() and index['partial']): continue
+  names=[row['name'] for row in database.execute(f'PRAGMA index_info({_merge_restore_quote(index["name"])})').fetchall()]
+  if names: unique.append(tuple(names))
+ return {'columns':columns,'primary':primary,'unique':unique,'info':{row['name']:dict(row) for row in info}}
+
+
+def _merge_restore_pk_key(data, primary):
+ if not primary: return None
+ values=tuple(data.get(name) for name in primary)
+ return values[0] if len(values)==1 else values
+
+
+def _merge_restore_find_row(target, table, meta, data):
+ primary=meta['primary']
+ lookups=[]
+ if primary and primary != ['id'] and all(name in data for name in primary) and not any(data.get(name) is None for name in primary):
+  lookups.append(tuple(primary))
+ for signature in meta['unique']:
+  if all(name in data for name in signature) and not any(data.get(name) is None for name in signature):
+   lookups.append(signature)
+ custom=MERGE_RESTORE_IDENTITY_COLUMNS.get(table,())
+ if custom and all(name in data for name in custom) and any(data.get(name) not in (None,'') for name in custom):
+  lookups.append(tuple(custom))
+ # Integer-ID tables with no natural key can still deduplicate the overlapping
+ # portion of an older snapshot by comparing every shared non-ID field.
+ if primary == ['id']:
+  exact=tuple(name for name in data if name!='id')
+  if exact and any(data.get(name) not in (None,'') for name in exact): lookups.append(exact)
+ seen=set()
+ for signature in lookups:
+  if signature in seen: continue
+  seen.add(signature)
+  where=' AND '.join(f'{_merge_restore_quote(name)} IS ?' for name in signature)
+  values=[data.get(name) for name in signature]
+  row=target.execute(f'SELECT * FROM {_merge_restore_quote(table)} WHERE {where} LIMIT 1',values).fetchone()
+  if row is not None: return row
+ return None
+
+
+def _merge_restore_table_order(source, tables):
+ dependencies={table:set() for table in tables}
+ for table in tables:
+  for fk in source.execute(f'PRAGMA foreign_key_list({_merge_restore_quote(table)})').fetchall():
+   parent=fk['table']
+   if parent in dependencies and parent!=table: dependencies[table].add(parent)
+  for _column,(parent,_parent_key) in MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}).items():
+   if parent=='@message_type':
+    dependencies[table].update(name for name in ('enquiries','portal_enquiries','contact_messages') if name in dependencies)
+   elif parent=='@record_type':
+    dependencies[table].update(name for name in MERGE_RESTORE_AUDIT_RECORD_TABLES.values() if name in dependencies and name!=table)
+   elif parent in dependencies and parent!=table:
+    dependencies[table].add(parent)
+ ordered=[]; remaining=set(tables)
+ while remaining:
+  ready=sorted(table for table in remaining if dependencies[table].issubset(set(ordered)))
+  if not ready:
+   # Break only a cyclic dependency; deferred FK checks validate the final graph.
+   ready=[sorted(remaining)[0]]
+  for table in ready:
+   if table in remaining:
+    ordered.append(table); remaining.remove(table)
+ return ordered
+
+
+def _merge_restore_create_missing_tables(source, target, tables):
+ created=[]
+ for table in tables:
+  if _merge_restore_table_exists(target,table): continue
+  if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,127}',table):
+   raise ValueError('The backup contains an unsupported table name.')
+  row=source.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone()
+  ddl=(row['sql'] if row else '') or ''
+  if not re.match(r'^\s*CREATE\s+TABLE\b',ddl,re.I):
+   raise ValueError(f'The backup table {table} has no safe table definition.')
+  target.execute(ddl)
+  created.append(table)
+ # Keep unique constraints and lookup indexes for tables that existed only in
+ # the uploaded archive. Never import triggers or executable views.
+ for table in created:
+  for item in source.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",(table,)).fetchall():
+   ddl=item['sql'] or ''
+   index_name=source.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql=? LIMIT 1",(table,ddl)).fetchone()
+   if re.match(r'^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b',ddl,re.I) and index_name and not target.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",(index_name['name'],)).fetchone(): target.execute(ddl)
+ return created
+
+
+def _merge_restore_mapped_relation(table, column, data, id_maps, target):
+ value=data.get(column)
+ if value in (None,'',0,'0'): return True
+ relation=MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}).get(column)
+ if not relation: return True
+ parent, parent_key=relation
+ if parent=='@message_type':
+  parent=MERGE_RESTORE_MESSAGE_TABLES.get(str(data.get('message_type') or ''))
+  if not parent: return False
+ elif parent=='@record_type':
+  # Audit events also contain non-record events (for example database or
+  # settings actions). Preserve those scalar IDs without inventing a parent.
+  parent=MERGE_RESTORE_AUDIT_RECORD_TABLES.get(str(data.get('record_type') or ''))
+  if not parent: return True
+ if parent not in id_maps and not _merge_restore_table_exists(target,parent): return False
+ mapped=id_maps.get(parent,{}).get(value)
+ if mapped is not None:
+  data[column]=mapped
+  return True
+ # The backup may refer to a record that is already live and therefore did
+ # not need importing. Keep its key only when that parent really exists.
+ if _merge_restore_table_exists(target,parent):
+  parent_meta=_merge_restore_table_meta(target,parent)
+  check_col=parent_key if parent_key in parent_meta['columns'] else (parent_meta['primary'][0] if parent_meta['primary'] else parent_key)
+  if target.execute(f'SELECT 1 FROM {_merge_restore_quote(parent)} WHERE {_merge_restore_quote(check_col)}=? LIMIT 1',(value,)).fetchone(): return True
+ # Historical audit entries should never be discarded simply because their
+ # referenced item was later deleted or was not included in an older backup.
+ # Keep the event and clear only its now-unresolvable pointer.
+ if table=='audit_events':
+  data[column]=None
+  return True
+ return False
+
+
+def merge_database_backup(source, target, media_path_map=None):
+ """Merge a validated, migrated SQLite backup into the existing live DB."""
+ media_path_map=media_path_map or {}
+ tables=[row['name'] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()]
+ created=_merge_restore_create_missing_tables(source,target,tables)
+ meta={table:_merge_restore_table_meta(target,table) for table in tables if _merge_restore_table_exists(target,table)}
+ id_maps={table:{} for table in tables}
+ totals={table:{'added':0,'matched':0,'skipped':0} for table in tables}
+ target.execute('PRAGMA defer_foreign_keys=ON')
+ for table in _merge_restore_table_order(source,tables):
+  if table in MERGE_RESTORE_SKIP_TABLES or table not in meta: continue
+  table_meta=meta[table]
+  source_columns={row['name'] for row in source.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()}
+  columns=sorted(table_meta['columns'] & source_columns)
+  if not columns: continue
+  primary=table_meta['primary']
+  fks=source.execute(f'PRAGMA foreign_key_list({_merge_restore_quote(table)})').fetchall()
+  order_by=','.join(_merge_restore_quote(name) for name in primary) if primary else 'rowid'
+  for source_row in source.execute(f'SELECT * FROM {_merge_restore_quote(table)} ORDER BY {order_by}').fetchall():
+   data={name:source_row[name] for name in columns}
+   source_key=_merge_restore_pk_key(data,primary)
+   # Remap declared foreign keys from source IDs to the destination IDs.
+   missing_parent=False
+   for fk in fks:
+    column=fk['from']; parent=fk['table']; parent_column=fk['to'] or 'id'
+    value=data.get(column)
+    if value is None: continue
+    mapped=id_maps.get(parent,{}).get(value)
+    if mapped is not None:
+     data[column]=mapped
+    elif _merge_restore_table_exists(target,parent):
+     parent_meta=meta.get(parent) or _merge_restore_table_meta(target,parent)
+     check_column=parent_column if parent_column in parent_meta['columns'] else (parent_meta['primary'][0] if parent_meta['primary'] else parent_column)
+     if not target.execute(f'SELECT 1 FROM {_merge_restore_quote(parent)} WHERE {_merge_restore_quote(check_column)}=? LIMIT 1',(value,)).fetchone():
+      missing_parent=True; break
+    else:
+     missing_parent=True; break
+   if missing_parent:
+    totals[table]['skipped']+=1
+    continue
+   for column in MERGE_RESTORE_MANUAL_RELATIONS.get(table,{}):
+    if not _merge_restore_mapped_relation(table,column,data,id_maps,target):
+     missing_parent=True; break
+   if missing_parent:
+    totals[table]['skipped']+=1
+    continue
+   if media_path_map:
+    for name,value in tuple(data.items()):
+     if isinstance(value,str):
+      for old_path,new_path in media_path_map.items():
+       if old_path in value: value=value.replace(old_path,new_path)
+      data[name]=value
+   existing=_merge_restore_find_row(target,table,table_meta,data)
+   if existing is not None:
+    if primary:
+     id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
+    totals[table]['matched']+=1
+    continue
+   names=list(data)
+   quoted=','.join(_merge_restore_quote(name) for name in names)
+   placeholders=','.join('?' for _ in names)
+   try:
+    cursor=target.execute(f'INSERT INTO {_merge_restore_quote(table)} ({quoted}) VALUES ({placeholders})',[data[name] for name in names])
+    inserted_key=_merge_restore_pk_key(data,primary)
+    if primary==['id'] and inserted_key is not None and cursor.lastrowid:
+     inserted_key=cursor.lastrowid
+    elif primary and len(primary)==1 and primary[0] not in data:
+     inserted_key=cursor.lastrowid
+    if primary: id_maps[table][source_key]=inserted_key
+    totals[table]['added']+=1
+   except sqlite3.IntegrityError as exc:
+    # An overlapping integer ID may carry a different row in the newer live
+    # database. Append it with a fresh ID instead of overwriting that row.
+    if primary==['id'] and 'id' in data:
+     retry=dict(data); retry.pop('id',None)
+     try:
+      cursor=target.execute(
+       f'INSERT INTO {_merge_restore_quote(table)} ({",".join(_merge_restore_quote(name) for name in retry)}) VALUES ({",".join("?" for _ in retry)})',
+       [retry[name] for name in retry])
+      if primary: id_maps[table][source_key]=cursor.lastrowid
+      totals[table]['added']+=1
+     except sqlite3.IntegrityError:
+      existing=_merge_restore_find_row(target,table,table_meta,data)
+      if existing is None: raise ValueError(f'Could not merge a record in {table}: {exc}') from exc
+      if primary: id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
+      totals[table]['matched']+=1
+    else:
+     existing=_merge_restore_find_row(target,table,table_meta,data)
+     if existing is None: raise ValueError(f'Could not merge a record in {table}: {exc}') from exc
+     if primary: id_maps[table][source_key]=_merge_restore_pk_key(dict(existing),primary)
+     totals[table]['matched']+=1
+ # Verify that every row in the merged database still satisfies declared FKs.
+ violation=target.execute('PRAGMA foreign_key_check').fetchone()
+ if violation:
+  raise ValueError(f'The merged backup has a relationship conflict in {violation[0]}. No records were committed.')
+ return {'tables_created':created,'tables':totals,
+         'rows_added':sum(item['added'] for item in totals.values()),
+         'rows_matched':sum(item['matched'] for item in totals.values()),
+         'rows_skipped':sum(item['skipped'] for item in totals.values())}
+
+
+def _restore_media_sha256(path):
+ digest=sha256()
+ with Path(path).open('rb') as file_handle:
+  for chunk in iter(lambda:file_handle.read(1024*1024),b''):
+   digest.update(chunk)
+ return digest.hexdigest()
+
+
+def prepare_restore_media(media_files):
+ """Plan an additive media copy; never overwrite a live upload."""
+ path_map={}; copies=[]
+ for original_relative,source_path in media_files:
+  original_relative=Path(original_relative)
+  if not original_relative.parts or any(part in ('','.','..') for part in original_relative.parts):
+   raise ValueError('The backup contains an invalid uploaded-media path.')
+  destination=UPLOAD/original_relative
+  final_relative=original_relative
+  source_path=Path(source_path)
+  source_hash=_restore_media_sha256(source_path)
+  if destination.is_file():
+   try: existing_hash=_restore_media_sha256(destination)
+   except OSError: existing_hash=''
+   if existing_hash==source_hash:
+    path_map['/uploads/'+original_relative.as_posix()]='/uploads/'+original_relative.as_posix()
+    path_map['uploads/'+original_relative.as_posix()]='uploads/'+original_relative.as_posix()
+    continue
+   stem=destination.stem; suffix=destination.suffix
+   alternative=destination.with_name(f'{stem}-imported-{source_hash[:10]}{suffix}')
+   counter=2
+   while alternative.exists():
+    try:
+     if _restore_media_sha256(alternative)==source_hash: break
+    except OSError: pass
+    alternative=destination.with_name(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}'); counter+=1
+   destination=alternative
+   final_relative=destination.relative_to(UPLOAD)
+  path_map['/uploads/'+original_relative.as_posix()]='/uploads/'+final_relative.as_posix()
+  path_map['uploads/'+original_relative.as_posix()]='uploads/'+final_relative.as_posix()
+  copies.append((final_relative,source_path,destination))
+ return path_map,copies
+
 
 # Selective content restore is intentionally allow-listed. These are customer
 # conversations, advertisement creative/history and basic public business details.
@@ -7266,11 +7600,44 @@ def admin_dashboard(section='overview'):
   school_intakes=[dict(x) for x in c.execute("SELECT i.*,s.name AS school_name,o.phone,o.email FROM school_intake_notices i JOIN schools s ON s.id=i.school_id JOIN school_owner_accounts o ON o.id=i.owner_id ORDER BY CASE i.status WHEN 'pending' THEN 0 ELSE 1 END,i.id DESC LIMIT 100").fetchall()]
   school_owners=[dict(x) for x in c.execute("SELECT o.*,s.name AS school_name FROM school_owner_accounts o JOIN schools s ON s.id=o.school_id ORDER BY o.id DESC LIMIT 100").fetchall()]
   reviews=[dict(x) for x in c.execute("SELECT r.*,s.name AS school_name,s.slug AS school_slug FROM institution_reviews r JOIN schools s ON s.id=r.school_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 80").fetchall()]
-  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(created_at)=date('now')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(created_at)=date('now')"),('visitors_7d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('visitors_30d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('views_7d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('views_30d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
+  stats={k:c.execute(sql).fetchone()[0] for k,sql in [('schools',"SELECT COUNT(*) FROM schools WHERE status='published'"),('pending',"SELECT COUNT(*) FROM schools WHERE status='pending'"),('expired',"SELECT COUNT(*) FROM schools WHERE status='expired'"),('properties',"SELECT COUNT(*) FROM properties WHERE status='pending'"),('enquiries','SELECT COUNT(*) FROM enquiries'),('reviews_pending',"SELECT COUNT(*) FROM institution_reviews WHERE status='pending'"),('reviews_approved',"SELECT COUNT(*) FROM institution_reviews WHERE status='approved'"),('reviews_total',"SELECT COUNT(*) FROM institution_reviews"),('institution_suggestions_pending',"SELECT COUNT(*) FROM institution_suggestions WHERE status='pending'"),('visitors_today',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours')"),('visits_today',"SELECT COUNT(*) FROM visitor_events WHERE date(datetime(created_at,'+3 hours'))=date('now','+3 hours')"),('visitors_7d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('visitors_30d',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('views_7d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-7 days')"),('views_30d',"SELECT COUNT(*) FROM visitor_events WHERE datetime(created_at)>=datetime('now','-30 days')"),('visitors_total',"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events"),('accounts','SELECT COUNT(*) FROM customer_accounts')]}
   settings={r['key']:r['value'] for r in c.execute('SELECT key,value FROM site_settings')}
   if not settings.get('contact_email'):settings['contact_email']='tororinnovations@gmail.com'
-  visitor_paths=[dict(x) for x in c.execute("SELECT path,COUNT(*) AS hits,COUNT(DISTINCT visitor_key) AS visitors FROM visitor_events WHERE created_at>=? GROUP BY path ORDER BY hits DESC LIMIT 12",((datetime.now(timezone.utc)-timedelta(days=7)).isoformat(),)).fetchall()]
-  visitor_days=[dict(x) for x in c.execute("SELECT date(created_at) AS day,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS views FROM visitor_events WHERE created_at>=? GROUP BY date(created_at) ORDER BY day DESC LIMIT 14",((datetime.now(timezone.utc)-timedelta(days=14)).isoformat(),)).fetchall()]
+  visitor_range_options=[('today','Today'),('7d','Last 7 days'),('30d','Last 30 days'),('3m','Last 3 months'),('6m','Last 6 months'),('1y','Last 12 months'),('3y','Last 3 years'),('all','All recorded history')]
+  visitor_group_options=[('day','Daily'),('week','Weekly'),('month','Monthly'),('quarter','Quarterly'),('year','Yearly')]
+  visitor_range=request.args.get('range','30d')
+  if visitor_range not in {item[0] for item in visitor_range_options}: visitor_range='30d'
+  visitor_group=request.args.get('group','day')
+  if visitor_group not in {item[0] for item in visitor_group_options}: visitor_group='day'
+  visitor_period_filters={
+   'today':"date(datetime(created_at,'+3 hours'))=date('now','+3 hours')",
+   '7d':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-7 days')",
+   '30d':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-30 days')",
+   '3m':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-3 months')",
+   '6m':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-6 months')",
+   '1y':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-1 year')",
+   '3y':"datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-3 years')",
+   'all':'1=1'
+  }
+  visitor_group_expressions={
+   'day':"date(datetime(created_at,'+3 hours'))",
+   'week':"strftime('%Y-W%W',datetime(created_at,'+3 hours'))",
+   'month':"strftime('%Y-%m',datetime(created_at,'+3 hours'))",
+   'quarter':"(strftime('%Y',datetime(created_at,'+3 hours')) || '-Q' || CAST(((CAST(strftime('%m',datetime(created_at,'+3 hours')) AS INTEGER)-1)/3)+1 AS INTEGER))",
+   'year':"strftime('%Y',datetime(created_at,'+3 hours'))"
+  }
+  visitor_where=visitor_period_filters[visitor_range]
+  visitor_group_expr=visitor_group_expressions[visitor_group]
+  visitor_range_label=dict(visitor_range_options)[visitor_range]
+  visitor_group_label=dict(visitor_group_options)[visitor_group]
+  visitor_report_unique=c.execute(f"SELECT COUNT(DISTINCT visitor_key) FROM visitor_events WHERE {visitor_where}").fetchone()[0]
+  visitor_report_views=c.execute(f"SELECT COUNT(*) FROM visitor_events WHERE {visitor_where}").fetchone()[0]
+  visitor_paths=[dict(x) for x in c.execute(f"SELECT path,COUNT(*) AS hits,COUNT(DISTINCT visitor_key) AS visitors FROM visitor_events WHERE {visitor_where} GROUP BY path ORDER BY hits DESC LIMIT 12").fetchall()]
+  visitor_history=[dict(x) for x in c.execute(f"SELECT {visitor_group_expr} AS period,COUNT(DISTINCT visitor_key) AS visitors,COUNT(*) AS views FROM visitor_events WHERE {visitor_where} GROUP BY period ORDER BY period DESC LIMIT 400").fetchall()]
+  max_visitor_views=max((int(row['views'] or 0) for row in visitor_history),default=1) or 1
+  for row in visitor_history: row['bar_width']=max(2,round((int(row['views'] or 0)/max_visitor_views)*100))
+  visitor_history.reverse()
+  visitor_days=visitor_history
   accounts=[dict(x) for x in c.execute('SELECT * FROM customer_accounts ORDER BY id DESC LIMIT 30').fetchall()]
   payments=[dict(x) for x in c.execute("SELECT p.*,a.full_name,a.phone,a.email,s.name AS school_name FROM payment_records p LEFT JOIN customer_accounts a ON a.id=p.account_id LEFT JOIN schools s ON s.id=p.school_id ORDER BY p.id DESC LIMIT 40").fetchall()]
   c.execute("UPDATE referral_rewards SET status='payable' WHERE status='pending_clearance' AND available_at<=?",(now(),))
@@ -7291,7 +7658,7 @@ def admin_dashboard(section='overview'):
    database_backups.append({'name':backup_file.name,'size_kb':round(backup_file.stat().st_size/1024),'modified':datetime.fromtimestamp(backup_file.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
   except OSError:pass
 
- ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
+ ctx=base_context(); ctx.update(robots='noindex,nofollow',metaTitle='Admin Dashboard | Kenya Schools',activeAdminPage=section,schools=schools,institutionSuggestions=institution_suggestions,properties=props,errors=errors,enquiries=enquiries,portalEnquiries=portals,contactMessages=messages,archivedEnquiries=archived_enquiries,archivedPortalEnquiries=archived_portals,archivedContactMessages=archived_messages,messageReplies=message_replies,messageThreadReplies=message_thread_replies,siteAds=site_ads,adDatetime=ad_datetime_input,featuredSchools=featured_schools,schoolClaims=school_claims,schoolOwnerUpdates=school_owner_updates,schoolIntakes=school_intakes,schoolOwners=school_owners,portalPricing=portal_pricing(),portalStatuses=PORTAL_STATUS,reviews=reviews,stats=stats,settings=settings,visitorPaths=visitor_paths,visitorDays=visitor_days,visitorHistory=visitor_history,visitorRange=visitor_range,visitorRangeLabel=visitor_range_label,visitorGroup=visitor_group,visitorGroupLabel=visitor_group_label,visitorRangeOptions=visitor_range_options,visitorGroupOptions=visitor_group_options,visitorReportUnique=visitor_report_unique,visitorReportViews=visitor_report_views,payments=payments,accounts=accounts,referrers=referrers,referralItems=referral_items,unconvertedReferrals=unconverted_referrals,referralStats=referral_stats,databaseBackups=database_backups,restoreSafetyBackup=restore_safety_backup)
  if section=='inbox':
   try: selected_id=int(request.args.get('id','0') or 0)
   except (TypeError,ValueError): selected_id=0
@@ -7714,6 +8081,7 @@ def admin_restore():
  rollback=None
  swapped=False
  finalized=False
+ media_created=[]
  try:
   media_files=[]
   zip_restore=uploaded_file.filename.lower().endswith('.zip')
@@ -7748,6 +8116,7 @@ def admin_restore():
    raw=uploaded_file.read()
   if not zip_restore and uploaded_file.filename.lower().endswith('.json'):
    from base64 import b64decode
+   staged_media_dir.mkdir(parents=True,exist_ok=True)
    payload=json.loads(raw.decode('utf-8'))
    if payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:raise ValueError('Unrecognised backup format')
    tmp.write_bytes(b64decode(payload['database_base64'],validate=True))
@@ -7755,7 +8124,11 @@ def admin_restore():
     safe_name=secure_filename(name)
     if safe_name and len(safe_name)<180:
      content=b64decode(encoded,validate=True)
-     if len(content)<=12*1024*1024:media_files.append((safe_name,content))
+     if len(content)<=12*1024*1024:
+      staged_file=staged_media_dir/safe_name
+      staged_file.parent.mkdir(parents=True,exist_ok=True)
+      staged_file.write_bytes(content)
+      media_files.append((Path(safe_name),staged_file))
   elif not zip_restore:
    tmp.write_bytes(raw)
 
@@ -7804,69 +8177,58 @@ def admin_restore():
   finally:
    staged.close()
 
-  # Keep a rollback copy and swap only after the staged database is completely
-  # migrated and validated. The lock prevents other request threads opening
-  # the database during the short atomic replacement. Filesystem sessions and
-  # the persistent signing key are deliberately not touched, so admin stays in.
+  # Full restores now merge into the existing live database. Before importing
+  # rows, plan and copy media additively so an archive can never overwrite a
+  # newer live image/video that happens to use the same filename.
+  media_path_map,media_copies=prepare_restore_media(media_files)
+  for _relative,source_path,destination in media_copies:
+   destination.parent.mkdir(parents=True,exist_ok=True)
+   if not destination.exists():
+    shutil.copy2(source_path,destination)
+    media_created.append(destination)
+
   with DB_LOCK:
-   # Preserve the live advertising setup immediately before the atomic swap.
-   # This intentionally ignores ads in the uploaded backup: the owner's
-   # current campaigns/scenes remain the default advertising state after reset.
-   staged_ads=sqlite3.connect(tmp,timeout=30)
-   staged_ads.row_factory=sqlite3.Row
-   staged_ads.execute('PRAGMA foreign_keys=ON')
-   try:
-    if zip_restore:
-     preserved_ads='restored from full ZIP archive'
-     with conn() as current: current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-    else:
-     with conn() as current:
-      preserved_ads=preserve_live_advertising(current,staged_ads)
-      current.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-    staged_ads.commit()
-    if staged_ads.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
-     raise ValueError('The restored database failed integrity validation after preserving current advertisements')
-   finally:
-    staged_ads.close()
    rollback=create_backup()
-   Path(str(DB)+'-wal').unlink(missing_ok=True)
-   Path(str(DB)+'-shm').unlink(missing_ok=True)
-   os.replace(tmp,DB)
-   swapped=True
-   with conn() as restored:
-    restored.execute('PRAGMA journal_mode=WAL')
-    check=restored.execute('PRAGMA integrity_check').fetchone()[0]
-    if check!='ok':raise ValueError('Restored database failed its final integrity check')
+   merge_source=sqlite3.connect(f'file:{tmp}?mode=ro',uri=True,timeout=30)
+   merge_source.row_factory=sqlite3.Row
+   try:
+    if merge_source.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
+     raise ValueError('The staged backup failed its final integrity check.')
+    with conn() as live:
+     live.execute('BEGIN IMMEDIATE')
+     merge_result=merge_database_backup(merge_source,live,media_path_map)
+     merge_detail=(f"Merged {uploaded_file.filename}; {merge_result['rows_added']} new rows added; "
+                   f"{merge_result['rows_matched']} existing rows matched; pre-restore copy {rollback.name}")
+     live.execute('INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',
+       ('database_backup_merged','database',None,merge_detail,now()))
+   finally:
+    merge_source.close()
   finalized=True
 
-  # The database is now committed. Media is restored separately; a failed
-  # optional media copy must never undo a sound database restore.
-  for media_item in media_files:
-   try:
-    if zip_restore:
-     relative,source_path=media_item
-     destination=UPLOAD/relative
-     destination.parent.mkdir(parents=True,exist_ok=True)
-     shutil.copy2(source_path,destination)
-    else:
-     name,content=media_item
-     (UPLOAD/name).write_bytes(content)
-   except OSError as media_error:log_error(media_error,'/admin/restore-media')
+  # Database rows and imported media are reconciled without replacing
+  # existing live uploads. Remove only temporary extraction files.
   zip_tmp.unlink(missing_ok=True)
   shutil.rmtree(staged_media_dir,ignore_errors=True)
   try:
-   audit('database_restored','database',None,f'Restored from {uploaded_file.filename}; current advertisements preserved ({preserved_ads}); pre-restore copy {rollback.name}')
+   audit('database_restored','database',None,
+         f'Merged {uploaded_file.filename}; {merge_result["rows_added"]} records added, '
+         f'{merge_result["rows_matched"]} existing records matched, '
+         f'{merge_result["rows_skipped"]} records skipped; pre-restore copy {rollback.name}')
   except Exception:
-   app.logger.exception('Database restored, but its audit event could not be written')
-  return redirect('/admin?restored=1')
+   app.logger.exception('Backup merged, but its secondary audit event could not be written')
+  return redirect('/admin?merged=1')
  except Exception as e:
   tmp.unlink(missing_ok=True)
   try: zip_tmp.unlink(missing_ok=True)
   except Exception: pass
   try: shutil.rmtree(staged_media_dir,ignore_errors=True)
   except Exception: pass
-  # Never leave the service on a failed replacement. Restore the pre-restore
-  # database file and keep the existing upload directory and admin session.
+  if not finalized:
+   for imported_media in media_created:
+    try: imported_media.unlink(missing_ok=True)
+    except OSError: pass
+  # A failed merge is rolled back by the SQLite transaction; keep the live DB
+  # and admin session untouched. The pre-merge snapshot remains downloadable.
   if swapped and not finalized and rollback and rollback.exists():
    try:
     with DB_LOCK:
