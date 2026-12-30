@@ -11,6 +11,10 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-6.2-sol
       - key: CANONICAL_SITE_URL
         value: https://kenyanschools.co.ke
       - key: PORTALS_SITE_URL

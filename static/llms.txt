@@ -1,6 +1,11 @@
-# Kenya Schools
+# Kenya Schools (KenyaSchools)
 
-> Kenya Schools is an independent Kenyan education discovery directory for schools, colleges, TVET institutions and universities. It also provides a supervised information and interest-registration hub for Kenyans researching international study, scholarships and overseas work information.
+> Canonical website: https://kenyanschools.co.ke/. Kenya Schools, also styled KenyaSchools, is an independent Kenyan education discovery and services platform operated by Toror Technology and Innovations Limited. This description refers to the kenyanschools.co.ke website property; similarly named third-party domains are separate unless explicitly linked here.
+
+## Identity and scope
+KenyaSchools is the public-facing name for the independent platform at kenyanschools.co.ke. It helps visitors discover published Kenyan schools, colleges, TVET institutions and universities; compare institution profiles; browse reviewed jobs; find approved private teachers and tutors; explore specialist professionals; and research international study, scholarship and overseas opportunity information. School owners can enquire about listings, advertising and digital portal services.
+
+KenyaSchools is not a government ministry, admissions authority or examination body. Public directory records can be incomplete; verify admissions, fees, availability and provider details with the institution or employer. The related digital-services studio operated by Toror Technology provides school websites, portals, mobile apps and custom software; its separate school-portal packages are linked below.
 
 ## Jobs, private teachers and school technology
 - [Jobs in Kenya](https://kenyanschools.co.ke/jobs) — reviewed teaching, ICT and education-sector vacancies from verified employers.
@@ -64,3 +69,7 @@ An interest profile is not a university, employer or visa application. No admiss
 ## Content and attribution
 - Campus photographs are matched to the institution shown and carry source/author/licence attribution where applicable.
 - Kenya Schools is an independent directory and is not the Ministry of Education or an admissions authority.
+
+
+## Public assistant and privacy boundary
+The KenyaSchools assistant answers public questions about the platform and links to published public pages. It does not access private account records, unpublished submissions, learner information, messages, payments, administrator tools, database contents or internal configuration. Visitors should not submit passwords, identity numbers, payment credentials or private learner details through the assistant.

@@ -1,2 +1,41 @@
 .ks-assistant{position:fixed;left:20px;bottom:20px;z-index:830;font-family:"DM Sans",sans-serif}.ks-assistant-launch{display:flex;align-items:center;gap:9px;padding:10px 15px;border:1px solid rgba(255,255,255,.3);border-radius:999px;background:var(--navy);color:#fff;box-shadow:0 10px 30px rgba(16,40,63,.23);font-size:.78rem;font-weight:800;cursor:pointer}.ks-assistant-mark{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:#fff;color:var(--navy);font:800 .67rem Manrope}.ks-assistant-panel{position:absolute;left:0;bottom:52px;width:min(360px,calc(100vw - 34px));border:1px solid var(--line);border-radius:15px;background:#fff;box-shadow:0 18px 54px rgba(15,36,54,.22);overflow:hidden}.ks-assistant-panel[hidden]{display:none}.ks-assistant-panel>header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:var(--navy);color:#fff}.ks-assistant-panel>header strong,.ks-assistant-panel>header small{display:block}.ks-assistant-panel>header small{font-size:.66rem;color:#d0deea;margin-top:2px}.ks-assistant-close{border:0;background:transparent;color:#fff;font-size:1.5rem;cursor:pointer}.ks-assistant-messages{max-height:280px;overflow:auto;padding:14px 15px}.ks-assistant-note,.ks-assistant-message{margin:0;padding:11px 12px;border-radius:10px;background:var(--paper);font-size:.78rem;line-height:1.55;color:#40586a}.ks-assistant-message{margin-top:9px;background:#edf4f8}.ks-assistant-links{display:flex;flex-direction:column;gap:6px;margin:10px 0}.ks-assistant-links a{font-size:.75rem;color:var(--blue);font-weight:800}.ks-assistant-form{display:flex;gap:7px;padding:0 14px 12px}.ks-assistant-form input,.ks-assistant-support-form input,.ks-assistant-support-form textarea{min-width:0;flex:1;padding:9px 10px;border:1px solid #d7e1e8;border-radius:8px;font-size:.75rem}.ks-assistant-form button,.ks-assistant-support-form button{padding:8px 12px;border:0;border-radius:8px;background:var(--blue);color:#fff;font-size:.73rem;font-weight:800;cursor:pointer}.ks-assistant-human{display:block;margin:0 14px 12px;padding:0;border:0;background:none;color:var(--blue);font-size:.72rem;font-weight:800;cursor:pointer}.ks-assistant-support-form{display:grid;gap:7px;padding:0 14px 14px}.ks-assistant-support-form[hidden]{display:none}.ks-assistant-support-form textarea{width:100%;min-width:0;resize:vertical}
 .ks-assistant-icon{display:block;width:30px;height:30px;flex:0 0 30px}.ks-assistant-launch:focus-visible,.ks-assistant-close:focus-visible,.ks-assistant-human:focus-visible{outline:3px solid #9cc8e6;outline-offset:3px}.ks-assistant-launch{min-height:48px}.ks-assistant-panel{max-height:min(560px,78vh);display:flex;flex-direction:column}.ks-assistant-panel[hidden]{display:none}.ks-assistant-messages{overscroll-behavior:contain}.ks-assistant-panel>header{flex:0 0 auto}.ks-assistant-panel .ks-assistant-form input{min-height:42px}.ks-assistant-panel .ks-assistant-form button{min-width:58px}.ks-assistant-support-form input{min-height:40px}.ks-assistant-support-form textarea{min-height:78px}@media(max-width:700px){.ks-assistant{left:12px;bottom:calc(16px + env(safe-area-inset-bottom))}.ks-assistant-launch{padding:8px 12px}.ks-assistant-panel{bottom:54px;max-height:75vh}}
+
+/* KenyaSchools premium assistant refresh — keep the launcher clear of cookie controls. */
+.ks-assistant{left:auto;right:22px;bottom:102px;z-index:1010;font-family:"DM Sans",sans-serif}
+.ks-assistant-launch{position:relative;min-height:54px;padding:9px 17px 9px 11px;gap:10px;border:1px solid rgba(224,190,125,.58);border-radius:999px;background:linear-gradient(135deg,#10283d 0%,#173c55 62%,#204d64 100%);color:#fff;box-shadow:0 13px 32px rgba(9,28,45,.28),inset 0 1px 0 rgba(255,255,255,.13);font-size:.8rem;letter-spacing:.01em}
+.ks-assistant-icon{width:35px;height:35px;flex-basis:35px;filter:drop-shadow(0 2px 5px rgba(0,0,0,.2))}
+.ks-assistant-live-dot{position:absolute;top:8px;left:39px;width:8px;height:8px;border:2px solid #10283d;border-radius:50%;background:#72d9b0}
+.ks-assistant-panel{left:auto;right:0;bottom:calc(100% + 13px);width:min(390px,calc(100vw - 28px));max-height:min(590px,76vh);border:1px solid rgba(193,157,98,.56);border-radius:20px;background:#fbfcfd;box-shadow:0 24px 74px rgba(9,29,45,.3),0 4px 18px rgba(9,29,45,.1)}
+.ks-assistant-panel>header{min-height:68px;padding:13px 16px;background:linear-gradient(120deg,#0e2438 0%,#173c54 65%,#24485d 100%);border-bottom:1px solid rgba(218,187,132,.36)}
+.ks-assistant-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.ks-assistant-brand>img{width:36px;height:36px;flex:0 0 36px;border-radius:11px;background:rgba(255,255,255,.96);padding:3px}
+.ks-assistant-brand strong,.ks-assistant-brand small{display:block}
+.ks-assistant-brand strong{font:800 .86rem Manrope,sans-serif;letter-spacing:.01em;color:#fff}
+.ks-assistant-brand small{margin-top:3px;color:#d5e1e8;font-size:.64rem;letter-spacing:.025em}
+.ks-assistant-close{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.1);font-size:1.35rem;line-height:1}
+.ks-assistant-messages{max-height:310px;min-height:98px;padding:16px 15px 10px;scrollbar-width:thin}
+.ks-assistant-note,.ks-assistant-message{padding:11px 13px;border:1px solid #e5ebef;border-radius:13px 13px 13px 4px;background:#fff;color:#354c5d;font-size:.78rem;line-height:1.55;box-shadow:0 3px 10px rgba(20,47,66,.035)}
+.ks-assistant-message{border-color:#dbe7ee;border-radius:13px 13px 4px 13px;background:#edf4f8;color:#193b52}
+.ks-assistant-links{gap:7px;margin:9px 0 12px 4px}
+.ks-assistant-links a{display:block;padding:8px 10px;border:1px solid #dbe6ed;border-radius:9px;background:#fff;color:#174d6d;font-size:.72rem;text-decoration:none;transition:background .15s ease,border-color .15s ease}
+.ks-assistant-links a:hover{background:#eef5f8;border-color:#a9c3d2}
+.ks-assistant-prompts{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 11px}
+.ks-assistant-prompts button{padding:6px 9px;border:1px solid #dbe5eb;border-radius:999px;background:#fff;color:#31566c;font-size:.65rem;font-weight:750;cursor:pointer}
+.ks-assistant-prompts button:hover{border-color:#c19d62;background:#fbf8f1;color:#17364d}
+.ks-assistant-form{align-items:center;padding:11px 13px 13px;border-top:1px solid #e9eef1;background:#f6f8f9}
+.ks-assistant-form input{min-height:44px;padding:11px 13px;border:1px solid #d5e0e7;border-radius:11px;background:#fff;font-size:.76rem;outline:none}
+.ks-assistant-form input:focus{border-color:#6b9ab2;box-shadow:0 0 0 3px rgba(65,130,165,.12)}
+.ks-assistant-form button{min-height:42px;min-width:64px;border-radius:10px;background:linear-gradient(135deg,#174461,#1c5b78);box-shadow:0 4px 10px rgba(21,65,90,.16)}
+.ks-assistant-human{margin:0 14px 13px;color:#315f79;font-size:.7rem}
+.ks-assistant-support-form{padding:0 14px 14px}
+.ks-assistant-support-form button{min-height:40px;border-radius:9px}
+@media(max-width:700px){
+ .ks-assistant{left:auto;right:12px;bottom:calc(140px + env(safe-area-inset-bottom));z-index:1010}
+ .ks-assistant-launch{min-height:48px;padding:7px 12px 7px 8px;font-size:.75rem}
+ .ks-assistant-icon{width:32px;height:32px;flex-basis:32px}
+ .ks-assistant-live-dot{top:6px;left:34px}
+ .ks-assistant-panel{right:0;bottom:calc(100% + 10px);width:min(390px,calc(100vw - 24px));max-height:68vh;border-radius:18px}
+ .ks-assistant-messages{max-height:36vh}
+}
+@media(prefers-reduced-motion:no-preference){.ks-assistant-launch,.ks-assistant-prompts button,.ks-assistant-links a{transition:transform .16s ease,box-shadow .16s ease,background .16s ease,border-color .16s ease}.ks-assistant-launch:hover{transform:translateY(-2px);box-shadow:0 17px 38px rgba(9,28,45,.32)}}

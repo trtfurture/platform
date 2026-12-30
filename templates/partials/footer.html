@@ -41,16 +41,17 @@
 </footer>
 {% if not request.path.startswith('/admin') and not request.path.startswith('/jobs/account') and not request.path.startswith('/classroom/') %}
 <div class="ks-assistant" id="ks-assistant" data-assistant-widget>
-  <button class="ks-assistant-launch" type="button" aria-expanded="false" aria-controls="ks-assistant-panel"><img class="ks-assistant-icon" src="/images/kenyanschools-assistant.svg?v=ks-release-52-data-seo" width="30" height="30" alt=""><span>Ask KenyaSchools</span></button>
-  <section class="ks-assistant-panel" id="ks-assistant-panel" hidden aria-label="KenyaSchools automated assistant">
-    <header><div><strong>KenyaSchools Assistant</strong><small>{{ 'AI-assisted support · Not a human' if assistantAiEnabled else 'Automated support · Not a human' }}</small></div><button type="button" class="ks-assistant-close" aria-label="Close assistant">×</button></header>
-    <div class="ks-assistant-messages" aria-live="polite"><p class="ks-assistant-note">I’m an AI assistant, not a human. I can help find schools, teachers, jobs and services, but I may make mistakes. Verify important details with the provider. Your question may be processed by our AI service; never share passwords or private learner or payment information.</p></div>
-    <form class="ks-assistant-form"><label class="sr-only" for="ks-assistant-input">Your question</label><input id="ks-assistant-input" name="message" maxlength="500" placeholder="What are you looking for?" required><button type="submit" aria-label="Send question">Send</button></form>
+  <button class="ks-assistant-launch" type="button" aria-expanded="false" aria-controls="ks-assistant-panel"><img class="ks-assistant-icon" src="/images/kenyanschools-assistant.svg?v=ks-release-54-assistant-entity-seo" width="30" height="30" alt=""><span>Ask KenyaSchools</span><span class="ks-assistant-live-dot" aria-hidden="true"></span></button>
+  <section class="ks-assistant-panel" id="ks-assistant-panel" hidden aria-label="KenyaSchools AI and help assistant">
+    <header><div class="ks-assistant-brand"><img src="/images/kenyanschools-assistant.svg?v=ks-release-54-assistant-entity-seo" width="34" height="34" alt=""><span><strong>KenyaSchools</strong><small>{{ 'AI assistant · Human support available' if assistantAiEnabled else 'Instant help · Human support available' }}</small></span></div><button type="button" class="ks-assistant-close" aria-label="Close assistant">×</button></header>
+    <div class="ks-assistant-messages" aria-live="polite"><p class="ks-assistant-note">Hello. I can help you find a school, teacher, job or service. What do you need?</p></div>
+    <div class="ks-assistant-prompts" aria-label="Popular questions"><button type="button" data-assistant-prompt="Find a school in Kenya">Find a school</button><button type="button" data-assistant-prompt="Show me teaching jobs">Teaching jobs</button><button type="button" data-assistant-prompt="Find a private tutor">Private tutors</button><button type="button" data-assistant-prompt="I need a school portal or website">School portals</button></div>
+    <form class="ks-assistant-form"><label class="sr-only" for="ks-assistant-input">Your question</label><input id="ks-assistant-input" name="message" maxlength="500" placeholder="Ask me anything about KenyaSchools…" required><button type="submit" aria-label="Send question">Send</button></form>
     <button type="button" class="ks-assistant-human" data-assistant-human>Contact human support</button>
     <form class="ks-assistant-support-form" hidden><input name="name" maxlength="120" placeholder="Your name"><input name="email" type="email" maxlength="180" placeholder="Email address"><input name="topic" maxlength="100" placeholder="Subject"><textarea name="message" maxlength="1800" rows="3" placeholder="How can our team help?" required></textarea><button type="submit">Send to support</button></form>
   </section>
 </div>
-<script src="/js/workforce.js?v=ks-release-52-data-seo" defer></script>
+<script src="/js/workforce.js?v=ks-release-54-assistant-entity-seo" defer></script>
 {% endif %}
 {% include 'partials/cookie-consent.html' %}
 {% if request.path == '/' %}<script src="/js/ad-screen-one.js?v=ks-release-45-screen-one-restore" defer></script>{% endif %}

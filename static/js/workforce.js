@@ -33,6 +33,8 @@
   const input = root.querySelector('#ks-assistant-input');
   const humanButton = root.querySelector('[data-assistant-human]');
   const supportForm = root.querySelector('.ks-assistant-support-form');
+  const promptButtons = root.querySelectorAll('[data-assistant-prompt]');
+  const conversationHistory = []; // In-memory only; cleared when this page is closed.
 
   function setOpen(open) {
     panel.hidden = !open;
@@ -60,6 +62,10 @@
   }
   document.querySelectorAll('[data-open-kenyaschools-assistant]').forEach((button) => button.addEventListener('click', () => setOpen(true)));
   launch.addEventListener('click', () => setOpen(panel.hidden));
+  promptButtons.forEach((button) => button.addEventListener('click', () => {
+    input.value = button.dataset.assistantPrompt || '';
+    if (input.value) askForm.requestSubmit();
+  }));
   close.addEventListener('click', () => setOpen(false));
   askForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -75,11 +81,18 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ message })
+        body: JSON.stringify({ message, history: conversationHistory.slice(-8) })
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || 'The assistant is unavailable right now.');
-      appendMessage(result.answer || 'I could not find a reliable answer. Please contact our support team.', result.links || []);
+      const reply = result.answer || 'I could not find a reliable answer. Please contact our support team.';
+      appendMessage(reply, result.links || []);
+      // Do not retain or forward messages that appear to contain personal data.
+      const sensitive = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)(?:\+?254|0)?\d[\d\s-]{7,11}(?!\d)|\b(password|passcode|pin|national id|passport|learner|child name)\b/i.test(message);
+      if (!sensitive && result.mode !== 'privacy') {
+        conversationHistory.push({ role: 'user', content: message.slice(0, 320) }, { role: 'assistant', content: reply.slice(0, 320) });
+        if (conversationHistory.length > 8) conversationHistory.splice(0, conversationHistory.length - 8);
+      } else { conversationHistory.length = 0; }
     } catch (error) {
       appendMessage(error.message || 'The assistant is unavailable. Please try again or contact human support.');
     } finally {
