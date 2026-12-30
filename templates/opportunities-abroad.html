@@ -1,0 +1,62 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="global-page global-opportunities-home global-hub-compact">
+  <section class="global-hero" aria-labelledby="global-home-title">
+    <div class="container global-hero-inner">
+      <div class="global-hero-copy">
+        <span class="global-kicker">KENYA SCHOOLS · GLOBAL OPPORTUNITIES</span>
+        <h1 id="global-home-title">Your next opportunity could be <em>abroad.</em></h1>
+        <p>Find study programmes, scholarships and overseas opportunities open to Kenyan applicants.</p>
+        <div class="global-hero-actions">
+          <a class="global-button global-button-light" href="/opportunities-abroad/apply?pathway=study">Find opportunities <span aria-hidden="true">↗</span></a>
+          <a class="global-hero-secondary" href="/opportunities-abroad/listings">Browse available listings</a>
+        </div>
+      </div>
+      <aside class="global-hero-panel global-hero-panel-compact" aria-label="Application process">
+        <div class="global-panel-top"><span>THREE SIMPLE STEPS</span><b>01 — 03</b></div>
+        <div class="global-steps-mini">
+          <div class="is-current"><b>01</b><span>Choose your goal</span></div>
+          <div><b>02</b><span>Share your profile</span></div>
+          <div><b>03</b><span>Review suitable options</span></div>
+        </div>
+        <a class="global-button global-button-light global-panel-apply" href="/opportunities-abroad/apply">Start your profile <span>↗</span></a>
+      </aside>
+    </div>
+  </section>
+
+  <section class="container global-guide-quicklinks" aria-label="Study abroad guides"><a href="/study-abroad-for-kenyans">Study abroad guide</a><a href="/scholarships-for-kenyan-students">Scholarships for Kenyans</a><a href="/study-abroad-courses">Find courses</a><a href="/study-abroad-universities">Explore universities</a><a href="/overseas-jobs-for-kenyans">Overseas jobs for Kenyans</a><a href="/opportunities-abroad/map">World destination map ↗</a></section>
+
+  <section class="container global-quick-paths" aria-label="Choose a pathway">
+    <a href="/opportunities-abroad/apply?pathway=study"><span class="global-path-icon">ST</span><span><strong>Study abroad</strong><small>Courses and universities</small></span><b>↗</b></a>
+    <a href="/opportunities-abroad/apply?pathway=scholarship"><span class="global-path-icon">SC</span><span><strong>Scholarships</strong><small>Funding opportunities</small></span><b>↗</b></a>
+    <a href="/opportunities-abroad/apply?pathway=employment"><span class="global-path-icon">WK</span><span><strong>Overseas work</strong><small>International work routes</small></span><b>↗</b></a>
+  </section>
+
+  <section class="container global-section global-destination-map-section" aria-labelledby="global-destinations-title">
+    <div class="global-section-heading"><div><span class="global-kicker">EXPLORE BY DESTINATION</span><h2 id="global-destinations-title">Where would you like to go?</h2><p>Select a destination to see its study information.</p></div><a class="global-text-link" href="/opportunities-abroad/map">Open interactive world map ↗</a></div>
+    <div class="global-destination-map" role="group" aria-label="Destination map and country links">
+      <svg class="global-world-map" viewBox="0 0 900 430" role="img" aria-label="Illustrative world map showing study destinations">
+        <path d="M76 103 118 64 185 53 221 75 258 68 282 98 263 126 228 135 214 165 183 175 166 209 139 198 128 167 99 150Z"/><path d="M220 219 253 227 276 263 269 307 246 354 225 333 217 294 199 263Z"/><path d="M389 89 423 70 465 77 482 99 461 119 432 116 416 138 393 126Z"/><path d="M424 147 469 132 516 144 550 178 544 224 517 254 493 305 459 288 442 248 413 211 399 174Z"/><path d="M514 79 563 58 628 65 674 91 726 91 767 122 744 148 699 143 671 164 627 153 599 177 558 151 531 123Z"/><path d="M689 235 730 219 769 235 788 264 762 286 720 280 694 260Z"/>
+        <g class="global-map-graticule"><path d="M35 215H865M450 28V395M35 145H865M35 285H865"/></g>
+        {% set map_points = [
+          ('United States',25.5,32,'united-states'),('Canada',25,19,'canada'),('United Kingdom',49.2,23,'united-kingdom'),('Ireland',47.7,26,'ireland'),('Germany',52,29,'germany'),('France',49.3,32,'france'),('Italy',52.5,35,'italy'),('Türkiye',58,37,'turkiye'),('South Africa',53,72,'south-africa'),('Australia',81,76,'australia'),('New Zealand',91,88,'new-zealand')
+        ] %}
+        {% for name,x,y,slug in map_points %}<a href="/opportunities-abroad/{{ slug }}" aria-label="Explore {{ name }}"><circle cx="{{ x*8.65 }}" cy="{{ y*4.0 }}" r="7"/><text x="{{ x*8.65+11 }}" y="{{ y*4.0-9 }}">{{ name }}</text></a>{% endfor %}
+      </svg>
+      <div class="global-map-country-list">{% for destination in destinations if destination.slug != 'global-multiple-destinations' %}<a href="/opportunities-abroad/{{ destination.slug }}">{{ destination.name }} <span>↗</span></a>{% endfor %}<a href="/opportunities-abroad/global-multiple-destinations">Multiple destinations <span>↗</span></a></div>
+    </div>
+  </section>
+
+  <section class="global-process-band global-process-band-compact" aria-label="How it works"><div class="container global-process-grid"><div><span class="global-kicker">HOW IT WORKS</span><h2>Three steps to get started.</h2></div><div class="global-process-step"><b>01</b><strong>Choose</strong><small>Select study, scholarship or work.</small></div><div class="global-process-step"><b>02</b><strong>Apply</strong><small>Complete your private profile.</small></div><div class="global-process-step"><b>03</b><strong>Get reviewed</strong><small>We assess relevant options.</small></div></div></section>
+
+  <section class="container global-section global-listing-section" aria-labelledby="global-listings-title">
+    <div class="global-section-heading"><div><span class="global-kicker">CURRENT OPPORTUNITIES</span><h2 id="global-listings-title">Explore available opportunities.</h2></div><a class="global-text-link" href="/opportunities-abroad/listings">View all listings ↗</a></div>
+    {% if offers %}<div class="global-offer-grid">{% for offer in offers %}<a class="global-offer-card" href="/global-opportunity/{{ offer.id }}"><span class="global-offer-meta">{{ offer.country }} · {{ offer.opportunity_type|capitalize }}</span><strong>{{ offer.title }}</strong><small>{{ offer.institution_or_employer }}{% if offer.deadline %} · Deadline {{ offer.deadline }}{% endif %}</small><span class="global-offer-open">View opportunity ↗</span></a>{% endfor %}</div>
+    {% else %}<div class="global-empty-state"><span class="global-empty-mark">◎</span><div><strong>New verified listings are being added.</strong><p>Register your interests to be considered when suitable opportunities are available.</p></div><a href="/opportunities-abroad/apply">Register interest ↗</a></div>{% endif %}
+  </section>
+
+  {% if flags.plans_active %}<section class="container global-section global-plan-section"><div class="global-section-heading"><div><span class="global-kicker">OPTIONAL GUIDED SUPPORT</span><h2>Choose a support plan after review.</h2></div></div><div class="global-plan-grid">{% for code, plan in plans.items() %}<article class="global-plan-card {{ 'is-featured' if code == 'vip' else '' }}"><span class="global-plan-name">{{ plan.label }}</span><div class="global-plan-price">KSh {{ '{:,}'.format(plan.price) }}</div><strong>{{ plan.scope }}</strong><ul><li>{{ plan.countries }} destination{{ 's' if plan.countries != 1 else '' }}</li><li>{{ plan.credits }} guided-application credits</li></ul><a class="global-plan-link" href="/opportunities-abroad/apply?pathway=study">Register interest ↗</a></article>{% endfor %}</div></section>{% endif %}
+
+  <section class="container global-compact-note"><p>Confirm eligibility, fees and deadlines with the official institution or provider. Registering interest is not an admission, job or visa application.</p></section>
+</main>
+{% include 'partials/footer.html' %}

@@ -1,0 +1,55 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+{% include 'partials/promo-strip.html' %}
+<main class="finder-page">
+  <section class="page-hero"><div class="container"><div class="eyebrow">KENYA SCHOOLS · GUIDED DISCOVERY</div><h1>Find an institution that fits your priorities.</h1><p>Tell us what matters. We will compare your preferences with information currently published in institution profiles and show the closest matches first.</p></div></section>
+  <section class="container finder-layout section">
+    <aside class="finder-form-panel">
+      <div class="eyebrow">YOUR PRIORITIES</div><h2>What are you looking for?</h2>
+      <p class="finder-panel-intro">You can choose just one preference or combine several. Leave anything open when you are flexible.</p>
+      <form action="/find-school" method="get" class="finder-form">
+        <input type="hidden" name="search" value="1">
+        <label>Institution type<select name="category"><option value="">Any institution</option><option value="school" {{ 'selected' if filters.category=='school' else '' }}>School</option><option value="college" {{ 'selected' if filters.category=='college' else '' }}>College / TVET</option><option value="university" {{ 'selected' if filters.category=='university' else '' }}>University</option></select></label>
+        <label>Preferred county<select name="county"><option value="">Any county</option>{% for county in countyOptions %}<option value="{{ county }}" {{ 'selected' if filters.county==county else '' }}>{{ county }}</option>{% endfor %}</select></label>
+        <label>Education level<select name="level"><option value="">Any level</option><option value="Pre-primary" {{ 'selected' if filters.level=='Pre-primary' else '' }}>Pre-primary</option><option value="Primary" {{ 'selected' if filters.level=='Primary' else '' }}>Primary</option><option value="Junior" {{ 'selected' if filters.level=='Junior' else '' }}>Junior school</option><option value="Secondary" {{ 'selected' if filters.level=='Secondary' else '' }}>Secondary</option><option value="University" {{ 'selected' if filters.level=='University' else '' }}>University</option><option value="College / TVET" {{ 'selected' if filters.level=='College / TVET' else '' }}>College / TVET</option></select></label>
+        <label>Ownership<select name="ownership"><option value="">Any ownership</option><option value="Public" {{ 'selected' if filters.ownership=='Public' else '' }}>Public</option><option value="Private" {{ 'selected' if filters.ownership=='Private' else '' }}>Private</option></select></label>
+        <label>Accommodation<select name="accommodation"><option value="">Any arrangement</option><option value="Day" {{ 'selected' if filters.accommodation=='Day' else '' }}>Day</option><option value="Boarding" {{ 'selected' if filters.accommodation=='Boarding' else '' }}>Boarding</option><option value="Day and boarding" {{ 'selected' if filters.accommodation=='Day and boarding' else '' }}>Day and boarding</option></select></label>
+        <label>Gender<select name="gender"><option value="">Any</option><option value="Boys" {{ 'selected' if filters.gender=='Boys' else '' }}>Boys</option><option value="Girls" {{ 'selected' if filters.gender=='Girls' else '' }}>Girls</option><option value="Mixed" {{ 'selected' if filters.gender=='Mixed' else '' }}>Mixed</option></select></label>
+        <label>Curriculum / programme<input type="search" name="curriculum" value="{{ filters.curriculum }}" maxlength="100" placeholder="e.g. CBC, IB, nursing"></label>
+        <label>Maximum published fee (KES)<input type="number" name="max_budget_kes" min="1" max="10000000" step="1000" value="{{ filters.max_budget_kes if filters.max_budget_kes!='0' else '' }}" placeholder="Optional budget"></label>
+        <label>Fee period<select name="fee_period"><option value="">Any / not specified</option><option value="term" {{ 'selected' if filters.fee_period=='term' else '' }}>Per term</option><option value="year" {{ 'selected' if filters.fee_period=='year' else '' }}>Per year</option><option value="month" {{ 'selected' if filters.fee_period=='month' else '' }}>Per month</option><option value="course" {{ 'selected' if filters.fee_period=='course' else '' }}>Per course</option></select></label>
+        <label>Town / area<input type="search" name="town" value="{{ filters.town }}" maxlength="80" placeholder="e.g. Limuru, Ruiru"></label>
+        <label>Senior school cluster<select name="cluster"><option value="">Any cluster</option>{% for cluster in ['C1','C2','C3','C4'] %}<option value="{{ cluster }}" {{ 'selected' if filters.cluster==cluster else '' }}>{{ cluster }}</option>{% endfor %}</select></label>
+        <button class="button button-dark full-width" type="submit">Find matching institutions</button>
+        <a class="finder-reset" href="/find-school">Clear preferences</a>
+      </form>
+      <div class="finder-how"><strong>How matching works</strong><p>We compare your selected preferences with each published profile. A missing detail is marked as unconfirmed, not treated as proof that an institution does not offer it.</p></div>
+    </aside>
+    <section class="finder-results" aria-live="polite">
+      {% if not searched %}
+        <div class="finder-welcome"><span class="finder-welcome-mark">⌕</span><div class="eyebrow">A BETTER WAY TO START</div><h2>Choose what matters most to you.</h2><p>For example, select Secondary, Kiambu and Boarding to see institutions whose published information matches those priorities.</p><div class="finder-example-tags"><span>County</span><span>Education level</span><span>Accommodation</span><span>Curriculum</span></div></div>
+      {% elif not criteria %}
+        <div class="empty-state"><h2>Choose at least one preference</h2><p>Select a county, institution type, level or another priority to create a useful shortlist.</p></div>
+      {% elif results %}
+        <div class="finder-results-heading"><div><div class="eyebrow">YOUR SHORTLIST</div><h2>Institutions matching your priorities</h2><p>Closest matches appear first. Review each profile before making a decision.</p></div><span class="finder-result-count">{{ results|length }} suggestions</span></div>
+        <div class="school-grid finder-school-grid">
+          {% for school in results %}
+            <div class="finder-result-item">
+              <div class="finder-match-line"><strong>{{ school._finder.matched_count }} of {{ school._finder.criteria_count }} preferences matched</strong><span>{{ 'Strong profile match' if school._finder.matched_count==school._finder.criteria_count else 'Potential match' }}</span></div>
+              {% include 'partials/school-card.html' %}
+              <div class="finder-reasons">
+                {% if school._finder.matched %}<div><strong>Matches:</strong> {{ school._finder.matched|join(', ') }}</div>{% endif %}
+                {% if school._finder.different %}<div><strong>Different from preference:</strong> {{ school._finder.different|join(', ') }}</div>{% endif %}
+                {% if school._finder.unconfirmed %}<div><strong>Not confirmed in profile:</strong> {{ school._finder.unconfirmed|join(', ') }}</div>{% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+        <p class="finder-disclaimer">A preference match is not a ranking of academic quality, a guarantee of admission or a substitute for speaking to the institution. Profile information may be incomplete or outdated; confirm fees, programmes and availability directly.</p>
+      {% else %}
+        <div class="empty-state"><h2>No published profiles matched those preferences yet.</h2><p>Try removing one or two filters. Some institutions may not have supplied all their details yet.</p><a href="/find-school" class="button button-outline">Try different preferences</a></div>
+      {% endif %}
+    </section>
+  </section>
+</main>
+{% include 'partials/footer.html' %}

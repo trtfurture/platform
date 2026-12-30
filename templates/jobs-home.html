@@ -1,0 +1,20 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="workforce-page jobs-hub-page">
+  <section class="workforce-hero"><div class="container workforce-hero-inner"><div><div class="eyebrow">KENYANSCHOOLS CAREERS</div><h1>Jobs and professional opportunities in Kenya</h1><p>Find work in education and technology, explore vacancies from verified employers, or register free as a professional.</p><div class="workforce-actions"><a class="button button-light" href="/jobs/account/register?role=ict_professional">Join as a professional · Free</a><a class="button button-ghost-light" href="/jobs/account/register?role=employer">Hire talent</a></div></div><div class="workforce-hero-mark"><span>KS</span><small>JOBS NETWORK</small></div></div></section>
+  <section class="container workforce-section"><div class="workforce-section-heading"><div><div class="eyebrow">EXPLORE JOB SERVICES</div><h2>Choose your next step</h2></div><a class="text-link" href="/jobs/account">My workspace →</a></div>
+    <div class="workforce-category-grid jobs-hub-grid">
+      <a class="workforce-category-card" href="/jobs/category/teaching"><span class="workforce-icon">✦</span><h3>Teaching jobs</h3><p>School teachers, subject specialists and education trainers.</p><strong>{{ counts.teaching }} active vacancies</strong></a>
+      <a class="workforce-category-card" href="/jobs/category/ict"><span class="workforce-icon">⌘</span><h3>ICT jobs</h3><p>Cybersecurity, software, AI, data, networking and cloud roles.</p><strong>{{ counts.ict }} active vacancies</strong></a>
+      <a class="workforce-category-card" href="/jobs/category/education-support"><span class="workforce-icon">◈</span><h3>Education careers</h3><p>Administration, libraries, laboratories and school operations.</p><strong>{{ counts.education_support }} active vacancies</strong></a>
+      <a class="workforce-category-card" href="/specialist-hiring"><span class="workforce-icon">◎</span><h3>Specialist hiring</h3><p>Discover reviewed specialists across marketable professional fields.</p><strong>Find approved talent</strong></a>
+      <a class="workforce-category-card" href="/jobs/account/register?role=teacher"><span class="workforce-icon">▣</span><h3>Register as a teacher</h3><p>Apply for teaching roles and offer private tuition after approval.</p><strong>Free to join</strong></a>
+      <a class="workforce-category-card" href="/jobs/account/register?role=employer"><span class="workforce-icon">＋</span><h3>Post a vacancy</h3><p>Reach reviewed candidates and manage applications privately.</p><strong>For verified employers</strong></a>
+    </div>
+  </section>
+  <section class="container workforce-section"><div class="workforce-section-heading"><div><div class="eyebrow">RECENT LISTINGS</div><h2>Current vacancies</h2></div><span class="workforce-meta">{{ jobs|length }} shown</span></div>
+    {% if jobs %}<div class="workforce-list">{% for job in jobs %}<a class="workforce-listing" href="/jobs/{{ job.slug }}"><div class="workforce-listing-main"><span class="workforce-tag">{{ {'teaching':'Teaching','ict':'ICT','education_support':'Education'}[job.category] }}</span><h3>{{ job.title }}</h3><p>{{ job.organisation_name }} · {{ job.county or job.workplace_type or 'Kenya' }}</p></div><div class="workforce-listing-side"><strong>{{ job.salary_label or job.employment_type }}</strong><small>{{ job.workplace_type }}</small><span>View role →</span></div></a>{% endfor %}</div>{% else %}<div class="workforce-empty"><strong>New vacancies are being reviewed.</strong><p>Professional registration and job applications are free. Approved vacancies appear here when employers publish them.</p></div>{% endif %}
+  </section>
+  <section class="container workforce-section workforce-bottom-cta"><div><div class="eyebrow">FOR EMPLOYERS</div><h2>Find people with the skills you need</h2><p>Register your organisation, get verified and manage vacancies and candidates in one private workspace.</p></div><a class="button button-dark" href="/jobs/account/register?role=employer">Register as an employer</a></section>
+</main>
+{% include 'partials/footer.html' %}

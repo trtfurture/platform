@@ -1,0 +1,13 @@
+<article id="screen-01" class="home-ad-screen home-ad-screen-screen1 ks-ad-main-display" data-ad-tier="screen1" data-ad-screen="screen1" aria-label="Screen 01 circular featured advertising placement">
+  {% if sideAds['screen1'] %}
+    {{ campaign_queue(sideAds['screen1'], 'SCREEN 01', 'Screen 01') }}
+  {% else %}
+    <div class="ks-screen-one-empty" data-ks-screen-one-idle role="status" aria-live="polite" aria-atomic="true">
+      <span class="ks-screen-one-kicker">KENYA SCHOOLS</span>
+      <strong class="ks-screen-one-message" data-ks-screen-one-message>Big ideas begin here.</strong>
+      <span class="ks-screen-one-rule" aria-hidden="true"></span>
+      <small class="ks-screen-one-foot">A little room for possibility</small>
+      <span class="ks-screen-one-index" aria-hidden="true">SCREEN 01</span>
+    </div>
+  {% endif %}
+</article>

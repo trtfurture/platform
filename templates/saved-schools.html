@@ -1,0 +1,11 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+{% include 'partials/promo-strip.html' %}
+<main class="saved-page container">
+  <div class="page-heading"><div class="eyebrow">YOUR SHORTLIST</div><h1>Saved schools</h1><p>Your saved institutions are stored on this device, so you can return to them even when you are offline.</p></div>
+  <div id="saved-school-grid" class="school-grid saved-school-grid" aria-live="polite">
+    <div class="saved-empty-state"><h2>Loading your saved schools…</h2><p>Your saved list will appear here.</p></div>
+  </div>
+  <div class="saved-page-actions"><a class="button button-outline" href="/schools">Explore more schools</a><a class="text-link" href="/compare-schools">Compare selected schools</a></div>
+</main>
+{% include 'partials/footer.html' %}
