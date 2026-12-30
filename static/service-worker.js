@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'kenya-schools-pwa-release-48-original-brand-20261229';
+const CACHE_VERSION = 'kenya-schools-pwa-release-49-workforce-20261230';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGE_CACHE = `${CACHE_VERSION}-public-pages`;
 const MEDIA_CACHE = `${CACHE_VERSION}-school-media`;
@@ -12,8 +12,8 @@ const SHELL = [
   '/images/ads/screen02-01.svg', '/images/ads/screen02-02.svg', '/images/ads/screen02-03.svg',
   '/images/ads/screen03-01.svg', '/images/ads/screen03-02.svg', '/images/ads/screen03-03.svg'
 ];
-const PRIVATE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/uploads/private'];
-const NEVER_CACHE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/api', '/payment', '/checkout', '/sponsored'];
+const PRIVATE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/uploads/private', '/jobs/account', '/classroom/', '/invite/dashboard/'];
+const NEVER_CACHE_PREFIXES = ['/admin', '/track-portal', '/conversation', '/jobs/account', '/classroom/', '/invite/dashboard/', '/api', '/payment', '/checkout', '/sponsored'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

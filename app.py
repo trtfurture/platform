@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse, quote_plus, urljoin, unquote
 from html.parser import HTMLParser
 from html import unescape
+import html
 from xml.sax.saxutils import escape as xml_escape
 from flask import Flask, render_template, request, redirect, url_for, session, send_from_directory, send_file, abort, make_response, has_request_context, jsonify
 from flask_session import Session
@@ -19,7 +20,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-28-evolve-1'
+APP_RELEASE='ks-2026-12-30-workforce-learning-49'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1030,6 +1031,246 @@ def migrate_schema(c):
   for setting_key,amount in PORTAL_STARTER_PRICES.items():
    c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(setting_key,str(amount)))
   c.execute("INSERT OR REPLACE INTO site_settings(key,value) VALUES('portal_pricing_starter_seed_v1','done')")
+
+ # Additive workforce and digital-learning schema. Existing directory, review,
+ # advertising, payment and international-opportunity records are not altered.
+ c.executescript("""
+ CREATE TABLE IF NOT EXISTS workforce_accounts (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   role TEXT NOT NULL CHECK(role IN ('teacher','ict_professional','education_professional','employer','parent')),
+   full_name TEXT NOT NULL,
+   email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+   phone TEXT NOT NULL UNIQUE,
+   password_hash TEXT NOT NULL,
+   account_status TEXT NOT NULL DEFAULT 'active' CHECK(account_status IN ('active','suspended','closed')),
+   created_at TEXT NOT NULL,
+   last_login_at TEXT DEFAULT ''
+ );
+ CREATE TABLE IF NOT EXISTS workforce_profiles (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   account_id INTEGER NOT NULL UNIQUE,
+   headline TEXT DEFAULT '', bio TEXT DEFAULT '', county TEXT DEFAULT '', town TEXT DEFAULT '',
+   public_slug TEXT UNIQUE, portfolio_url TEXT DEFAULT '', experience_years INTEGER NOT NULL DEFAULT 0,
+   public_visible INTEGER NOT NULL DEFAULT 0,
+   review_status TEXT NOT NULL DEFAULT 'pending' CHECK(review_status IN ('pending','approved','rejected','suspended')),
+   admin_note TEXT DEFAULT '', updated_at TEXT NOT NULL,
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS teacher_profiles (
+   account_id INTEGER PRIMARY KEY,
+   tsc_number TEXT DEFAULT '', qualification_summary TEXT DEFAULT '',
+   subjects_json TEXT NOT NULL DEFAULT '[]', curricula_json TEXT NOT NULL DEFAULT '[]',
+   levels_json TEXT NOT NULL DEFAULT '[]', teaching_modes_json TEXT NOT NULL DEFAULT '["online"]',
+   special_needs_json TEXT NOT NULL DEFAULT '[]', verification_status TEXT NOT NULL DEFAULT 'pending',
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS ict_profiles (
+   account_id INTEGER PRIMARY KEY,
+   specialisations_json TEXT NOT NULL DEFAULT '[]', skills_json TEXT NOT NULL DEFAULT '[]',
+   is_ict_educator INTEGER NOT NULL DEFAULT 0,
+   verification_status TEXT NOT NULL DEFAULT 'pending',
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS education_profiles (
+   account_id INTEGER PRIMARY KEY,
+   categories_json TEXT NOT NULL DEFAULT '[]',
+   skills_json TEXT NOT NULL DEFAULT '[]',
+   qualification_summary TEXT DEFAULT '',
+   verification_status TEXT NOT NULL DEFAULT 'pending',
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS employer_profiles (
+   account_id INTEGER PRIMARY KEY,
+   organisation_name TEXT NOT NULL,
+   registration_reference TEXT DEFAULT '', website TEXT DEFAULT '', county TEXT DEFAULT '',
+   industry TEXT DEFAULT '', verification_status TEXT NOT NULL DEFAULT 'pending',
+   admin_note TEXT DEFAULT '',
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS tutor_services (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   provider_account_id INTEGER NOT NULL,
+   title TEXT NOT NULL, subject TEXT NOT NULL, curriculum TEXT DEFAULT '', level TEXT DEFAULT '',
+   delivery_mode TEXT NOT NULL DEFAULT 'online' CHECK(delivery_mode IN ('online','in_person','both')),
+   county TEXT DEFAULT '', town TEXT DEFAULT '', hourly_rate_kes INTEGER NOT NULL DEFAULT 0,
+   group_rate_kes INTEGER NOT NULL DEFAULT 0, description TEXT DEFAULT '',
+   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','published','rejected','paused')),
+   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+   FOREIGN KEY(provider_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS workforce_jobs (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   employer_account_id INTEGER NOT NULL,
+   title TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+   category TEXT NOT NULL CHECK(category IN ('teaching','ict','education_support')),
+   specialisation TEXT DEFAULT '', education_related INTEGER NOT NULL DEFAULT 0,
+   employment_type TEXT NOT NULL DEFAULT 'Full-time', workplace_type TEXT NOT NULL DEFAULT 'On-site',
+   county TEXT DEFAULT '', town TEXT DEFAULT '', country TEXT NOT NULL DEFAULT 'Kenya',
+   description TEXT NOT NULL, responsibilities TEXT DEFAULT '', qualifications TEXT DEFAULT '',
+   salary_min_kes INTEGER NOT NULL DEFAULT 0, salary_max_kes INTEGER NOT NULL DEFAULT 0,
+   salary_period TEXT DEFAULT 'month', application_deadline TEXT DEFAULT '',
+   listing_plan TEXT NOT NULL DEFAULT 'basic', listing_fee_kes INTEGER NOT NULL DEFAULT 0,
+   payment_status TEXT NOT NULL DEFAULT 'awaiting_payment',
+   status TEXT NOT NULL DEFAULT 'pending_review' CHECK(status IN ('draft','pending_payment','pending_review','published','rejected','closed','expired')),
+   admin_note TEXT DEFAULT '', published_at TEXT DEFAULT '', expires_at TEXT DEFAULT '',
+   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+   FOREIGN KEY(employer_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS workforce_applications (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   job_id INTEGER NOT NULL, applicant_account_id INTEGER NOT NULL,
+   cover_note TEXT DEFAULT '', portfolio_url TEXT DEFAULT '',
+   status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','reviewing','shortlisted','interview','offered','rejected','withdrawn')),
+   employer_note TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+   UNIQUE(job_id,applicant_account_id),
+   FOREIGN KEY(job_id) REFERENCES workforce_jobs(id) ON DELETE CASCADE,
+   FOREIGN KEY(applicant_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS workforce_tutor_bookings (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   reference TEXT NOT NULL UNIQUE, service_id INTEGER NOT NULL,
+   tutor_account_id INTEGER NOT NULL, parent_account_id INTEGER NOT NULL,
+   learner_label TEXT NOT NULL, learner_grade TEXT DEFAULT '', subject TEXT NOT NULL,
+   lesson_mode TEXT NOT NULL DEFAULT 'online', preferred_at TEXT DEFAULT '',
+   duration_minutes INTEGER NOT NULL DEFAULT 60,
+   parent_amount_kes INTEGER NOT NULL, platform_fee_kes INTEGER NOT NULL, teacher_amount_kes INTEGER NOT NULL,
+   status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','accepted','declined','scheduled','completed','cancelled','disputed')),
+   payment_status TEXT NOT NULL DEFAULT 'awaiting_payment', parent_note TEXT DEFAULT '',
+   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+   FOREIGN KEY(service_id) REFERENCES tutor_services(id),
+   FOREIGN KEY(tutor_account_id) REFERENCES workforce_accounts(id),
+   FOREIGN KEY(parent_account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE TABLE IF NOT EXISTS workforce_payments (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   reference TEXT NOT NULL UNIQUE,
+   payer_account_id INTEGER NOT NULL,
+   purpose TEXT NOT NULL CHECK(purpose IN ('tutor_booking','job_listing','profile_promotion')),
+   target_id INTEGER NOT NULL, amount_kes INTEGER NOT NULL,
+   payment_method TEXT NOT NULL DEFAULT 'M-Pesa', mpesa_reference TEXT DEFAULT '',
+   status TEXT NOT NULL DEFAULT 'awaiting_reference' CHECK(status IN ('awaiting_reference','submitted','confirmed','rejected','refunded')),
+   admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, submitted_at TEXT DEFAULT '', confirmed_at TEXT DEFAULT '',
+   FOREIGN KEY(payer_account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_workforce_payment_mpesa_ref ON workforce_payments(mpesa_reference) WHERE mpesa_reference<>'';
+ CREATE TABLE IF NOT EXISTS workforce_ledger_entries (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   entry_key TEXT NOT NULL UNIQUE,
+   account_id INTEGER,
+   source_type TEXT NOT NULL, source_id INTEGER NOT NULL,
+   entry_type TEXT NOT NULL, amount_kes INTEGER NOT NULL,
+   memo TEXT DEFAULT '', created_at TEXT NOT NULL,
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE TABLE IF NOT EXISTS workforce_payout_requests (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   teacher_account_id INTEGER NOT NULL, amount_kes INTEGER NOT NULL,
+   payout_method TEXT NOT NULL DEFAULT 'M-Pesa', payout_phone TEXT NOT NULL,
+   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','paid','rejected')),
+   payout_reference TEXT DEFAULT '', admin_note TEXT DEFAULT '', created_at TEXT NOT NULL, paid_at TEXT DEFAULT '',
+   FOREIGN KEY(teacher_account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE TABLE IF NOT EXISTS learning_classrooms (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   teacher_account_id INTEGER NOT NULL,
+   title TEXT NOT NULL, subject TEXT NOT NULL, curriculum TEXT DEFAULT '', level TEXT DEFAULT '',
+   description TEXT DEFAULT '', mode TEXT NOT NULL DEFAULT 'online',
+   join_code TEXT NOT NULL UNIQUE, capacity INTEGER NOT NULL DEFAULT 30,
+   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','completed')),
+   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+   FOREIGN KEY(teacher_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS learning_enrolments (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   classroom_id INTEGER NOT NULL, parent_account_id INTEGER NOT NULL,
+   learner_label TEXT NOT NULL, learner_grade TEXT DEFAULT '',
+   guardian_consent_at TEXT NOT NULL,
+   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','declined','completed')),
+   created_at TEXT NOT NULL,
+   UNIQUE(classroom_id,parent_account_id,learner_label),
+   FOREIGN KEY(classroom_id) REFERENCES learning_classrooms(id) ON DELETE CASCADE,
+   FOREIGN KEY(parent_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE TABLE IF NOT EXISTS learning_assignments (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   classroom_id INTEGER NOT NULL, teacher_account_id INTEGER NOT NULL,
+   title TEXT NOT NULL, instructions TEXT NOT NULL, due_at TEXT DEFAULT '',
+   created_at TEXT NOT NULL,
+   FOREIGN KEY(classroom_id) REFERENCES learning_classrooms(id) ON DELETE CASCADE,
+   FOREIGN KEY(teacher_account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE TABLE IF NOT EXISTS learning_submissions (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   assignment_id INTEGER NOT NULL, enrolment_id INTEGER NOT NULL, parent_account_id INTEGER NOT NULL,
+   work_text TEXT NOT NULL, attachment_url TEXT DEFAULT '',
+   grade TEXT DEFAULT '', feedback TEXT DEFAULT '',
+   status TEXT NOT NULL DEFAULT 'submitted' CHECK(status IN ('submitted','marked','returned')),
+   submitted_at TEXT NOT NULL, marked_at TEXT DEFAULT '',
+   UNIQUE(assignment_id,enrolment_id),
+   FOREIGN KEY(assignment_id) REFERENCES learning_assignments(id) ON DELETE CASCADE,
+   FOREIGN KEY(enrolment_id) REFERENCES learning_enrolments(id) ON DELETE CASCADE,
+   FOREIGN KEY(parent_account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE TABLE IF NOT EXISTS learning_sessions (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   classroom_id INTEGER NOT NULL, teacher_account_id INTEGER NOT NULL,
+   title TEXT NOT NULL, scheduled_at TEXT NOT NULL, meeting_url TEXT DEFAULT '',
+   created_at TEXT NOT NULL,
+   FOREIGN KEY(classroom_id) REFERENCES learning_classrooms(id) ON DELETE CASCADE,
+   FOREIGN KEY(teacher_account_id) REFERENCES workforce_accounts(id)
+ );
+ CREATE TABLE IF NOT EXISTS workforce_talent_requests (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   professional_account_id INTEGER NOT NULL,
+   employer_account_id INTEGER NOT NULL,
+   role_title TEXT DEFAULT '',
+   message TEXT NOT NULL,
+   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','declined','closed')),
+   created_at TEXT NOT NULL,
+   updated_at TEXT NOT NULL,
+   UNIQUE(professional_account_id,employer_account_id),
+   FOREIGN KEY(professional_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE,
+   FOREIGN KEY(employer_account_id) REFERENCES workforce_accounts(id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS idx_workforce_talent_inbox ON workforce_talent_requests(professional_account_id,status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_talent_employer ON workforce_talent_requests(employer_account_id,status,created_at);
+ CREATE TABLE IF NOT EXISTS workforce_support_tickets (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   ticket_code TEXT NOT NULL UNIQUE, account_id INTEGER,
+   name TEXT NOT NULL, email TEXT NOT NULL, topic TEXT NOT NULL, message TEXT NOT NULL,
+   status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','in_progress','resolved','closed')),
+   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+   FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE SET NULL
+ );
+ CREATE INDEX IF NOT EXISTS idx_workforce_accounts_role ON workforce_accounts(role,account_status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_profiles_public ON workforce_profiles(review_status,public_visible,county);
+ CREATE INDEX IF NOT EXISTS idx_tutor_services_public ON tutor_services(status,subject,county,delivery_mode);
+ CREATE INDEX IF NOT EXISTS idx_workforce_jobs_public ON workforce_jobs(status,category,expires_at,county);
+ CREATE INDEX IF NOT EXISTS idx_workforce_jobs_employer ON workforce_jobs(employer_account_id,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_applications_employer ON workforce_applications(job_id,status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_applications_applicant ON workforce_applications(applicant_account_id,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_bookings_tutor ON workforce_tutor_bookings(tutor_account_id,status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_bookings_parent ON workforce_tutor_bookings(parent_account_id,status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_payments_status ON workforce_payments(status,created_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_ledger_account ON workforce_ledger_entries(account_id,created_at);
+ CREATE INDEX IF NOT EXISTS idx_learning_class_teacher ON learning_classrooms(teacher_account_id,status);
+ CREATE INDEX IF NOT EXISTS idx_learning_enrolment_parent ON learning_enrolments(parent_account_id,status);
+ CREATE INDEX IF NOT EXISTS idx_learning_assignment_class ON learning_assignments(classroom_id,created_at);
+ CREATE INDEX IF NOT EXISTS idx_learning_submission_parent ON learning_submissions(parent_account_id,submitted_at);
+ CREATE INDEX IF NOT EXISTS idx_workforce_tickets_status ON workforce_support_tickets(status,created_at);
+ """)
+ _workforce_payment_columns={r['name'] for r in c.execute('PRAGMA table_info(workforce_payments)').fetchall()}
+ for _column,_definition in [('refund_reference',"TEXT DEFAULT ''"),('refunded_at',"TEXT DEFAULT ''")]:
+  if _column not in _workforce_payment_columns:c.execute(f'ALTER TABLE workforce_payments ADD COLUMN {_column} {_definition}')
+ for _key,_value in [
+  ('workforce_enabled','1'),
+  ('workforce_teacher_commission_percent','15'),
+  ('workforce_job_basic_fee_kes','1000'),
+  ('workforce_job_featured_fee_kes','2000'),
+  ('workforce_job_specialist_fee_kes','3500'),
+  ('workforce_payout_minimum_kes','500'),
+ ]:
+  c.execute('INSERT OR IGNORE INTO site_settings(key,value) VALUES(?,?)',(_key,_value))
 
 
 with conn() as c:
@@ -2135,7 +2376,7 @@ def security_headers(resp):
   resp.set_cookie('schools_visit',request._visit_cookie,max_age=31536000,httponly=True,samesite='Lax',secure=PROD)
  if request.cookies.get('schools_analytics') != '1' and request.cookies.get('schools_visit'):
   resp.delete_cookie('schools_visit',path='/')
- if request.path.startswith(('/admin','/track-portal','/conversation')):
+ if request.path.startswith(('/admin','/track-portal','/conversation','/jobs/account','/classroom/','/invite/dashboard/')):
   resp.headers['Cache-Control']='private, no-store, max-age=0'
   resp.headers['Pragma']='no-cache'
  if PROD:resp.headers.setdefault('Strict-Transport-Security','max-age=31536000; includeSubDomains')
@@ -2326,7 +2567,7 @@ def guided_school_finder():
  return page('find-school',filters=fields,criteria=criteria,results=results,searched=searched,countyOptions=COUNTIES,clusterOptions=cluster_options,
   metaTitle='Guided School Finder Kenya | Match Schools to Your Priorities | Kenya Schools',
   metaDescription='Find Kenyan schools using your priorities for county, education level, ownership, boarding, gender and curriculum. Compare published institution details transparently.',
-  canonical=current_site()+'/find-school',robots='noindex,follow' if request.args else 'index,follow')
+  canonical=current_site()+'/find-school',robots='noindex,follow')
 
 class _InstitutionPageParser(HTMLParser):
  def __init__(self):
@@ -3249,12 +3490,8 @@ def submit_review(slug):
 
 @app.get('/r/<code>')
 def referral_redirect(code):
- code=safe(code,24).upper()
- with conn() as c:partner=c.execute("SELECT code FROM referral_partners WHERE code=? AND status='active'",(code,)).fetchone()
- if not partner:return redirect('/invite-and-earn?invalid=1')
- response=redirect('/advertise')
- response.set_cookie('schools_referral',referral_serializer.dumps(code),max_age=30*24*60*60,httponly=True,samesite='Lax',secure=PROD,path='/')
- return response
+ # The public referral programme has been retired; historical referral records remain preserved.
+ return redirect('/advertise',code=301)
 
 @app.route('/invite-and-earn',methods=['GET','POST'])
 def invite_and_earn():
@@ -3262,17 +3499,7 @@ def invite_and_earn():
 
 @app.get('/invite/dashboard/<token>')
 def invite_dashboard(token):
- token=safe(token,100)
- if len(token)<32:abort(404)
- token_hash=sha256(token.encode()).hexdigest()
- with conn() as c:
-  partner=c.execute("SELECT * FROM referral_partners WHERE dashboard_token_hash=?",(token_hash,)).fetchone()
-  if not partner:abort(404)
-  partner=dict(partner)
-  c.execute("UPDATE referral_rewards SET status='payable' WHERE status='pending_clearance' AND available_at<=?",(now(),))
-  referrals=[dict(x) for x in c.execute("SELECT sr.status,sr.created_at,sr.converted_at,s.name AS school_name,COALESCE(rr.status,'not_earned') AS reward_status,COALESCE(rr.amount_kes,0) AS reward_amount,rr.available_at,rr.paid_at FROM school_referrals sr JOIN schools s ON s.id=sr.school_id LEFT JOIN referral_rewards rr ON rr.referral_id=sr.id WHERE sr.referrer_id=? ORDER BY sr.id DESC LIMIT 100",(partner['id'],)).fetchall()]
- summary=referral_reward_summary(partner['id'])
- return page('invite-dashboard',partner=partner,summary=summary,referrals=referrals,referralLink=current_site()+'/r/'+partner['code'],metaTitle='Your Referral Dashboard | Kenya Schools',metaDescription='Track your Kenya Schools referrals and rewards.',robots='noindex,nofollow',canonical=current_site()+'/invite-and-earn')
+ return redirect('/jobs',code=301)
 
 @app.get('/advertise')
 def advertise():
@@ -3381,7 +3608,7 @@ def track_portal_reply(tracking_code):
  return redirect('/track-portal/'+tracking_code+'?key='+key+'#conversation')
 
 @app.get('/portal-demo')
-def portal_demo(): return page('portal-demo',metaTitle='Sample School Website & Portal | Kenya Schools',robots='noindex,nofollow')
+def portal_demo(): return redirect(PORTALS_SCHOOL_PORTALS_URL,code=301)
 @app.get('/campus-living')
 def campus():
  # This legacy local marketplace route previously showed an empty-state page.
@@ -4793,6 +5020,1053 @@ def admin_global_application_status(request_id):
  global_audit('application_assistance_status_changed','application_request',request_id,status)
  return redirect('/admin/global-opportunities#applications')
 
+# -----------------------------------------------------------------------------
+# Jobs, tutoring, digital classrooms and the KenyaSchools Assistant
+# -----------------------------------------------------------------------------
+def workforce_setting(key, fallback='0'):
+ with conn() as c:
+  row=c.execute('SELECT value FROM site_settings WHERE key=?',(key,)).fetchone()
+ return str(row['value']) if row else str(fallback)
+
+def workforce_json_list(value):
+ try:
+  data=json.loads(value or '[]')
+  if isinstance(data,list): return [safe(x,100) for x in data if safe(x,100)]
+ except Exception: pass
+ return []
+
+def workforce_list_input(value, maximum=16):
+ values=[]
+ for item in re.split(r'[,\n;|]+',safe(value,1600)):
+  item=safe(item,100)
+  if item and item.casefold() not in {x.casefold() for x in values}: values.append(item)
+ return values[:maximum]
+
+def workforce_account():
+ account_id=session.get('workforceAccountId')
+ if not account_id:return None
+ with conn() as c:
+  row=c.execute('SELECT * FROM workforce_accounts WHERE id=? AND account_status=\'active\'',(account_id,)).fetchone()
+ if not row:
+  session.pop('workforceAccountId',None); session.pop('workforceCsrfToken',None)
+  return None
+ return dict(row)
+
+def workforce_csrf_ok():
+ supplied=safe(request.form.get('_work_csrf'),100)
+ expected=safe(session.get('workforceCsrfToken'),100)
+ return bool(supplied and expected and hmac.compare_digest(supplied,expected))
+
+def workforce_require(roles=None):
+ account=workforce_account()
+ if not account:
+  return None,redirect('/jobs/account/login?next='+quote_plus(request.path))
+ if roles and account['role'] not in roles:
+  return account,error_page('This workspace is not available','Sign in with the account type that matches this service.',403)
+ return account,None
+
+def workforce_role_can_teach(account):
+ if not account or account.get('role') not in ('teacher','ict_professional'):return False
+ with conn() as c:
+  profile=c.execute('SELECT review_status FROM workforce_profiles WHERE account_id=?',(account['id'],)).fetchone()
+  teacher=c.execute('SELECT verification_status FROM teacher_profiles WHERE account_id=?',(account['id'],)).fetchone()
+  if account['role']=='teacher':
+   return bool(profile and profile['review_status']=='approved' and teacher and teacher['verification_status']=='approved')
+  ict=c.execute('SELECT is_ict_educator,verification_status FROM ict_profiles WHERE account_id=?',(account['id'],)).fetchone()
+ return bool(profile and profile['review_status']=='approved' and teacher and teacher['verification_status']=='approved' and ict and ict['is_ict_educator'] and ict['verification_status']=='approved')
+
+def workforce_candidate_verified(account):
+ if not account or account.get('role') not in ('teacher','ict_professional','education_professional'):
+  return False
+ with conn() as c:
+  profile=c.execute('SELECT review_status FROM workforce_profiles WHERE account_id=?',(account['id'],)).fetchone()
+  if not profile or profile['review_status']!='approved':return False
+  if account['role']=='teacher':
+   row=c.execute('SELECT verification_status FROM teacher_profiles WHERE account_id=?',(account['id'],)).fetchone()
+  elif account['role']=='ict_professional':
+   row=c.execute('SELECT verification_status FROM ict_profiles WHERE account_id=?',(account['id'],)).fetchone()
+  else:
+   row=c.execute('SELECT verification_status FROM education_profiles WHERE account_id=?',(account['id'],)).fetchone()
+ return bool(row and row['verification_status']=='approved')
+
+def workforce_slug_unique(base, table='workforce_profiles', column='public_slug'):
+ base=slugify(base) or 'professional'
+ candidate=base
+ with conn() as c:
+  counter=2
+  while c.execute(f'SELECT 1 FROM {table} WHERE {column}=?',(candidate,)).fetchone():
+   candidate=f'{base}-{counter}'; counter+=1
+ return candidate
+
+def workforce_job_slug(title):
+ base=slugify(title) or 'job-opportunity'
+ candidate=base
+ with conn() as c:
+  counter=2
+  while c.execute('SELECT 1 FROM workforce_jobs WHERE slug=?',(candidate,)).fetchone():
+   candidate=f'{base}-{counter}'; counter+=1
+ return candidate
+
+def workforce_profile_dict(account_id):
+ with conn() as c:
+  row=c.execute("""SELECT a.id,a.role,a.full_name,a.email,a.phone,a.created_at,
+   p.headline,p.bio,p.county,p.town,p.public_slug,p.portfolio_url,p.experience_years,p.public_visible,p.review_status,
+   tp.tsc_number,tp.qualification_summary,tp.subjects_json,tp.curricula_json,tp.levels_json,tp.teaching_modes_json,tp.special_needs_json,
+   ip.specialisations_json,ip.skills_json,ip.is_ict_educator,
+   edu.categories_json AS education_categories_json,edu.skills_json AS education_skills_json,edu.qualification_summary AS education_qualification_summary,edu.verification_status AS education_verification_status,
+   ep.organisation_name,ep.website AS employer_website,ep.verification_status AS employer_verification
+   FROM workforce_accounts a LEFT JOIN workforce_profiles p ON p.account_id=a.id
+   LEFT JOIN teacher_profiles tp ON tp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN education_profiles edu ON edu.account_id=a.id
+   LEFT JOIN employer_profiles ep ON ep.account_id=a.id WHERE a.id=?""",(account_id,)).fetchone()
+ return dict(row) if row else None
+
+def workforce_settle_booking(c, booking_id):
+ booking=c.execute("SELECT * FROM workforce_tutor_bookings WHERE id=? AND status='completed' AND payment_status='confirmed'",(booking_id,)).fetchone()
+ if not booking:return
+ c.execute("INSERT OR IGNORE INTO workforce_ledger_entries(entry_key,account_id,source_type,source_id,entry_type,amount_kes,memo,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  (f"booking:{booking_id}:teacher",booking['tutor_account_id'],'booking',booking_id,'teacher_earning',booking['teacher_amount_kes'],'Completed tutoring lesson',now()))
+ c.execute("INSERT OR IGNORE INTO workforce_ledger_entries(entry_key,account_id,source_type,source_id,entry_type,amount_kes,memo,created_at) VALUES(?,?,?,?,?,?,?,?)",
+  (f"booking:{booking_id}:platform",None,'booking',booking_id,'platform_commission',booking['platform_fee_kes'],'KenyaSchools tutoring commission',now()))
+
+def workforce_job_public_row(row):
+ item=dict(row)
+ item['salary_label']=''
+ if item.get('salary_min_kes') or item.get('salary_max_kes'):
+  lo=item.get('salary_min_kes') or 0; hi=item.get('salary_max_kes') or 0
+  if lo and hi:item['salary_label']=f"KES {lo:,}–{hi:,} per {item.get('salary_period') or 'month'}"
+  elif lo:item['salary_label']=f"From KES {lo:,} per {item.get('salary_period') or 'month'}"
+  elif hi:item['salary_label']=f"Up to KES {hi:,} per {item.get('salary_period') or 'month'}"
+ return item
+
+def workforce_active_jobs(where='', params=(), limit=60):
+ with conn() as c:
+  rows=c.execute("""SELECT j.*,e.organisation_name,e.website AS employer_website
+   FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id
+   JOIN workforce_accounts a ON a.id=j.employer_account_id
+   WHERE j.status='published' AND j.payment_status='confirmed'
+   AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now'))
+   AND e.verification_status='verified' AND a.account_status='active' """+where+" ORDER BY CASE WHEN j.listing_plan='specialist' THEN 0 WHEN j.listing_plan='featured' THEN 1 ELSE 2 END,j.published_at DESC,j.id DESC LIMIT ?",(now(),*params,limit)).fetchall()
+ return [workforce_job_public_row(r) for r in rows]
+
+def workforce_public_tutors(where='',params=(),limit=60):
+ with conn() as c:
+  rows=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.portfolio_url,p.experience_years,
+   tp.qualification_summary,tp.subjects_json,tp.curricula_json,tp.levels_json,tp.teaching_modes_json,tp.special_needs_json,
+   ts.id AS service_id,ts.title AS service_title,ts.subject,ts.curriculum,ts.level,ts.delivery_mode,ts.hourly_rate_kes,ts.group_rate_kes,ts.description AS service_description
+   FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id
+   JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id
+   WHERE a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND ts.status='published' """+where+" ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT ?",(*params,limit)).fetchall()
+ return [dict(r) for r in rows]
+
+@app.route('/jobs/account/register',methods=['GET','POST'])
+@limiter.limit('6 per hour',methods=['POST'])
+def workforce_register():
+ if workforce_account():return redirect('/jobs/account')
+ role=safe(request.values.get('role'),30)
+ if role not in ('teacher','ict_professional','education_professional','employer','parent'):role='teacher'
+ error=''
+ if request.method=='POST':
+  role=safe(request.form.get('role'),30)
+  name=safe(request.form.get('full_name'),140); email=safe(request.form.get('email'),180).lower(); phone=safe(request.form.get('phone'),50)
+  password=request.form.get('password') or ''; confirm=request.form.get('confirm_password') or ''
+  if role not in ('teacher','ict_professional','education_professional','employer','parent'):error='Choose a valid account type.'
+  elif len(name)<2 or '@' not in email or len(phone)<9:error='Enter your name, a valid email address and phone number.'
+  elif len(password)<10:error='Use a password with at least 10 characters.'
+  elif len(password.encode('utf-8'))>72:error='Use a password no longer than 72 UTF-8 bytes.'
+  elif password!=confirm:error='The passwords do not match.'
+  elif role=='parent' and request.form.get('guardian_consent')!='yes':error='Confirm that you are the parent or legal guardian managing this account.'
+  elif role=='employer' and len(safe(request.form.get('organisation_name'),180))<2:error='Enter the organisation name.'
+  else:
+   try:
+    with conn() as c:
+     cur=c.execute('INSERT INTO workforce_accounts(role,full_name,email,phone,password_hash,created_at) VALUES(?,?,?,?,?,?)',(role,name,email,phone,bcrypt.hashpw(password.encode(),bcrypt.gensalt()).decode(),now()))
+     account_id=cur.lastrowid
+     if role in ('teacher','ict_professional','education_professional'):
+      slug=workforce_slug_unique(name)
+      c.execute("INSERT INTO workforce_profiles(account_id,headline,public_slug,updated_at) VALUES(?,?,?,?)",(account_id,'',slug,now()))
+     if role=='teacher':c.execute('INSERT INTO teacher_profiles(account_id) VALUES(?)',(account_id,))
+     if role=='ict_professional':c.execute('INSERT INTO ict_profiles(account_id) VALUES(?)',(account_id,))
+     if role=='education_professional':c.execute('INSERT INTO education_profiles(account_id) VALUES(?)',(account_id,))
+     if role=='employer':
+      c.execute('INSERT INTO employer_profiles(account_id,organisation_name,registration_reference,website,county,industry) VALUES(?,?,?,?,?,?)',(account_id,safe(request.form.get('organisation_name'),180),safe(request.form.get('registration_reference'),120),safe_url(request.form.get('website')),safe(request.form.get('county'),80),safe(request.form.get('industry'),100)))
+    try:app.session_interface.regenerate(session)
+    except Exception:pass
+    session['workforceAccountId']=account_id; session['workforceCsrfToken']=secrets.token_hex(32); session.permanent=True
+    audit('workforce_account_created','workforce_account',account_id,role)
+    return redirect('/jobs/account?welcome=1')
+   except sqlite3.IntegrityError:
+    error='An account already uses that email address or phone number. Sign in instead.'
+ return page('workforce-auth',mode='register',role=role,error=error,robots='noindex,nofollow',metaTitle='Create a KenyaSchools Jobs Account',metaDescription='Register as a teacher, ICT professional, employer or parent on KenyaSchools.',canonical=current_site()+'/jobs/account/register')
+
+@app.route('/jobs/account/login',methods=['GET','POST'])
+@limiter.limit('8 per hour',methods=['POST'])
+def workforce_login():
+ if workforce_account():return redirect('/jobs/account')
+ error=''
+ if request.method=='POST':
+  email=safe(request.form.get('email'),180).lower(); password=request.form.get('password') or ''
+  if len(password.encode('utf-8'))>72: password=''
+  with conn() as c:row=c.execute("SELECT * FROM workforce_accounts WHERE lower(email)=? AND account_status='active'",(email,)).fetchone()
+  if row and bcrypt.checkpw(password.encode(),row['password_hash'].encode() if isinstance(row['password_hash'],str) else row['password_hash']):
+   try:app.session_interface.regenerate(session)
+   except Exception:pass
+   session['workforceAccountId']=row['id']; session['workforceCsrfToken']=secrets.token_hex(32); session.permanent=True
+   with conn() as c:c.execute('UPDATE workforce_accounts SET last_login_at=? WHERE id=?',(now(),row['id']))
+   target=safe(request.form.get('next') or request.args.get('next'),300)
+   if not target.startswith('/') or target.startswith('//'):target='/jobs/account'
+   return redirect(target)
+  error='Those sign-in details did not match an active account.'
+ return page('workforce-auth',mode='login',role='teacher',error=error,next=safe(request.values.get('next'),300),robots='noindex,nofollow',metaTitle='Sign in | KenyaSchools Jobs & Learning',metaDescription='Sign in to your KenyaSchools employment and learning workspace.',canonical=current_site()+'/jobs/account/login')
+
+@app.post('/jobs/account/logout')
+def workforce_logout():
+ account=workforce_account()
+ if not account:return redirect('/jobs/account/login')
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ session.pop('workforceAccountId',None); session.pop('workforceCsrfToken',None)
+ return redirect('/jobs')
+
+@app.get('/jobs/account')
+def workforce_dashboard():
+ account,denied=workforce_require()
+ if denied:return denied
+ profile=workforce_profile_dict(account['id'])
+ if profile:
+  for _source,_target in [('subjects_json','subjects_form'),('curricula_json','curricula_form'),('levels_json','levels_form'),('teaching_modes_json','teaching_modes_form'),('special_needs_json','special_needs_form'),('specialisations_json','specialisations_form'),('skills_json','skills_form'),('education_categories_json','education_categories_form'),('education_skills_json','education_skills_form')]:
+   profile[_target]=', '.join(workforce_json_list(profile.get(_source)))
+ with conn() as c:
+  own_jobs=[dict(r) for r in c.execute('SELECT j.*, (SELECT COUNT(*) FROM workforce_applications x WHERE x.job_id=j.id) AS application_count FROM workforce_jobs j WHERE j.employer_account_id=? ORDER BY j.id DESC LIMIT 30',(account['id'],)).fetchall()] if account['role']=='employer' else []
+  own_apps=[dict(r) for r in c.execute("SELECT a.*,j.title AS job_title,j.slug AS job_slug,j.category FROM workforce_applications a JOIN workforce_jobs j ON j.id=a.job_id WHERE a.applicant_account_id=? ORDER BY a.id DESC LIMIT 30",(account['id'],)).fetchall()] if account['role'] in ('teacher','ict_professional','education_professional') else []
+  employer_apps=[dict(r) for r in c.execute("SELECT a.id,a.status,a.cover_note,a.portfolio_url,a.created_at,w.title AS job_title,w.id AS job_id,u.id AS candidate_id,u.full_name,u.email,u.phone,u.role AS candidate_role,p.headline,p.county,p.town,ip.specialisations_json,tp.subjects_json FROM workforce_applications a JOIN workforce_jobs w ON w.id=a.job_id JOIN workforce_accounts u ON u.id=a.applicant_account_id LEFT JOIN workforce_profiles p ON p.account_id=u.id LEFT JOIN ict_profiles ip ON ip.account_id=u.id LEFT JOIN teacher_profiles tp ON tp.account_id=u.id WHERE w.employer_account_id=? ORDER BY a.id DESC LIMIT 100",(account['id'],)).fetchall()] if account['role']=='employer' else []
+  services=[dict(r) for r in c.execute('SELECT * FROM tutor_services WHERE provider_account_id=? ORDER BY id DESC',(account['id'],)).fetchall()] if account['role'] in ('teacher','ict_professional') else []
+  bookings=[dict(r) for r in c.execute("SELECT b.*,a.full_name AS parent_name,a.phone AS parent_phone,s.title AS service_title FROM workforce_tutor_bookings b JOIN workforce_accounts a ON a.id=b.parent_account_id JOIN tutor_services s ON s.id=b.service_id WHERE b.tutor_account_id=? ORDER BY b.id DESC LIMIT 30",(account['id'],)).fetchall()] if account['role'] in ('teacher','ict_professional') else []
+  parent_bookings=[dict(r) for r in c.execute("SELECT b.*,a.full_name AS tutor_name,s.title AS service_title FROM workforce_tutor_bookings b JOIN workforce_accounts a ON a.id=b.tutor_account_id JOIN tutor_services s ON s.id=b.service_id WHERE b.parent_account_id=? ORDER BY b.id DESC LIMIT 30",(account['id'],)).fetchall()] if account['role']=='parent' else []
+  classrooms=[dict(r) for r in c.execute('SELECT cl.*,(SELECT COUNT(*) FROM learning_enrolments e WHERE e.classroom_id=cl.id AND e.status=\'active\') AS learner_count,(SELECT COUNT(*) FROM learning_assignments x WHERE x.classroom_id=cl.id) AS assignment_count FROM learning_classrooms cl WHERE cl.teacher_account_id=? ORDER BY cl.id DESC',(account['id'],)).fetchall()] if workforce_role_can_teach(account) else []
+  parent_classes=[dict(r) for r in c.execute("SELECT e.*,cl.title,cl.subject,cl.level,cl.join_code,cl.teacher_account_id,a.full_name AS teacher_name FROM learning_enrolments e JOIN learning_classrooms cl ON cl.id=e.classroom_id JOIN workforce_accounts a ON a.id=cl.teacher_account_id WHERE e.parent_account_id=? ORDER BY e.id DESC",(account['id'],)).fetchall()] if account['role']=='parent' else []
+  payouts=[dict(r) for r in c.execute('SELECT * FROM workforce_payout_requests WHERE teacher_account_id=? ORDER BY id DESC LIMIT 20',(account['id'],)).fetchall()] if account['role'] in ('teacher','ict_professional') else []
+  earned=c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM workforce_ledger_entries WHERE account_id=?",(account['id'],)).fetchone()[0] if account['role'] in ('teacher','ict_professional') else 0
+  reserved=c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM workforce_payout_requests WHERE teacher_account_id=? AND status IN ('pending','approved')",(account['id'],)).fetchone()[0] if account['role'] in ('teacher','ict_professional') else 0
+  payments=[dict(r) for r in c.execute("SELECT * FROM workforce_payments WHERE payer_account_id=? ORDER BY id DESC LIMIT 20",(account['id'],)).fetchall()]
+  employer=c.execute('SELECT * FROM employer_profiles WHERE account_id=?',(account['id'],)).fetchone() if account['role']=='employer' else None
+  employer=dict(employer) if employer else None
+  talent_received=[dict(r) for r in c.execute("SELECT tr.*,a.full_name AS employer_name,a.email AS employer_email,a.phone AS employer_phone,e.organisation_name FROM workforce_talent_requests tr JOIN workforce_accounts a ON a.id=tr.employer_account_id JOIN employer_profiles e ON e.account_id=a.id WHERE tr.professional_account_id=? ORDER BY tr.id DESC LIMIT 40",(account['id'],)).fetchall()] if account['role']=='ict_professional' else []
+  talent_sent=[dict(r) for r in c.execute("SELECT tr.*,p.headline,p.county,p.town,a.full_name AS professional_name,ip.specialisations_json,a.email AS professional_email,a.phone AS professional_phone FROM workforce_talent_requests tr JOIN workforce_accounts a ON a.id=tr.professional_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN ict_profiles ip ON ip.account_id=a.id WHERE tr.employer_account_id=? ORDER BY tr.id DESC LIMIT 40",(account['id'],)).fetchall()] if account['role']=='employer' else []
+  for item in talent_received:
+   if item['status']!='accepted':item['employer_email']='';item['employer_phone']=''
+  for item in talent_sent:
+   if item['status']!='accepted':item['professional_email']='';item['professional_phone']=''
+ can_offer_tutoring=bool(account['role']=='teacher' or (profile and profile.get('is_ict_educator')))
+ can_teach=workforce_role_can_teach(account)
+ return page('workforce-dashboard',account=account,profile=profile,ownJobs=own_jobs,ownApplications=own_apps,employerApplications=employer_apps,services=services,bookings=bookings,parentBookings=parent_bookings,classrooms=classrooms,parentClasses=parent_classes,payouts=payouts,earned=max(0,int(earned or 0)),available=max(0,int(earned or 0)-int(reserved or 0)),payments=payments,employer=employer,talentReceived=talent_received,talentSent=talent_sent,canOfferTutoring=can_offer_tutoring,canTeach=can_teach,workCsrfToken=session.get('workforceCsrfToken',''),jobPrices={'basic':int(workforce_setting('workforce_job_basic_fee_kes','1000')),'featured':int(workforce_setting('workforce_job_featured_fee_kes','2000')),'specialist':int(workforce_setting('workforce_job_specialist_fee_kes','3500'))},robots='noindex,nofollow',metaTitle='My KenyaSchools Workspace',metaDescription='Private employment, tutoring and learning workspace.',canonical=current_site()+'/jobs/account')
+
+@app.post('/jobs/account/profile')
+def workforce_profile_submit():
+ account,denied=workforce_require(('teacher','ict_professional','education_professional'))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ headline=safe(request.form.get('headline'),160); bio=safe(request.form.get('bio'),2400)
+ county=safe(request.form.get('county'),80); town=safe(request.form.get('town'),100)
+ portfolio=safe_url(request.form.get('portfolio_url'))
+ try:experience=max(0,min(60,int(request.form.get('experience_years','0') or 0)))
+ except ValueError:experience=0
+ subjects=workforce_list_input(request.form.get('subjects')); curricula=workforce_list_input(request.form.get('curricula')); levels=workforce_list_input(request.form.get('levels'))
+ modes=[m for m in workforce_list_input(request.form.get('teaching_modes')) if m in ('online','in_person')]
+ if not modes:modes=['online']
+ special_needs=workforce_list_input(request.form.get('special_needs'))
+ is_educator=request.form.get('is_ict_educator')=='1'
+ public_visible=1 if request.form.get('public_visible')=='1' else 0
+ tsc=safe(request.form.get('tsc_number'),80); qualification=safe(request.form.get('qualification_summary'),500)
+ specialisations=workforce_list_input(request.form.get('specialisations')); skills=workforce_list_input(request.form.get('skills'))
+ education_categories=workforce_list_input(request.form.get('education_categories')); education_skills=workforce_list_input(request.form.get('education_skills'))
+ if len(bio)<40 or len(headline)<4:return redirect('/jobs/account?profile_error=1')
+ if account['role']=='teacher' and (not subjects or not qualification):return redirect('/jobs/account?profile_error=2')
+ if account['role']=='ict_professional' and is_educator and (not subjects or not qualification):return redirect('/jobs/account?profile_error=4')
+ if account['role']=='ict_professional' and not specialisations:return redirect('/jobs/account?profile_error=3')
+ if account['role']=='education_professional' and (not education_categories or not qualification):return redirect('/jobs/account?profile_error=5')
+ profile=workforce_profile_dict(account['id']) or {}
+ public_slug=profile.get('public_slug') or workforce_slug_unique(account['full_name'])
+ with conn() as c:
+  c.execute("""INSERT INTO workforce_profiles(account_id,headline,bio,county,town,public_slug,portfolio_url,experience_years,public_visible,review_status,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,'pending',?) ON CONFLICT(account_id) DO UPDATE SET headline=excluded.headline,bio=excluded.bio,county=excluded.county,town=excluded.town,portfolio_url=excluded.portfolio_url,experience_years=excluded.experience_years,review_status='pending',public_visible=excluded.public_visible,updated_at=excluded.updated_at""",
+   (account['id'],headline,bio,county,town,public_slug,portfolio,experience,public_visible,now()))
+  if account['role']=='teacher' or (account['role']=='ict_professional' and is_educator):
+   c.execute("""INSERT INTO teacher_profiles(account_id,tsc_number,qualification_summary,subjects_json,curricula_json,levels_json,teaching_modes_json,special_needs_json,verification_status)
+    VALUES(?,?,?,?,?,?,?,?, 'pending') ON CONFLICT(account_id) DO UPDATE SET tsc_number=excluded.tsc_number,qualification_summary=excluded.qualification_summary,subjects_json=excluded.subjects_json,curricula_json=excluded.curricula_json,levels_json=excluded.levels_json,teaching_modes_json=excluded.teaching_modes_json,special_needs_json=excluded.special_needs_json,verification_status='pending'""",
+    (account['id'],tsc,qualification,json.dumps(subjects),json.dumps(curricula),json.dumps(levels),json.dumps(modes),json.dumps(special_needs)))
+  if account['role']=='ict_professional':
+   c.execute("""INSERT INTO ict_profiles(account_id,specialisations_json,skills_json,is_ict_educator,verification_status)
+    VALUES(?,?,?,?, 'pending') ON CONFLICT(account_id) DO UPDATE SET specialisations_json=excluded.specialisations_json,skills_json=excluded.skills_json,is_ict_educator=excluded.is_ict_educator,verification_status='pending'""",
+    (account['id'],json.dumps(specialisations),json.dumps(skills),1 if is_educator else 0))
+   if account['role']=='ict_professional' and not is_educator:
+    c.execute("UPDATE teacher_profiles SET verification_status='suspended' WHERE account_id=?",(account['id'],))
+    c.execute("UPDATE tutor_services SET status='paused',updated_at=? WHERE provider_account_id=?",(now(),account['id']))
+  if account['role']=='education_professional':
+   c.execute("""INSERT INTO education_profiles(account_id,categories_json,skills_json,qualification_summary,verification_status)
+    VALUES(?,?,?,?, 'pending') ON CONFLICT(account_id) DO UPDATE SET categories_json=excluded.categories_json,skills_json=excluded.skills_json,qualification_summary=excluded.qualification_summary,verification_status='pending'""",(account['id'],json.dumps(education_categories),json.dumps(education_skills),qualification))
+  # Each listed tutoring subject becomes its own reviewed service.
+  service_subjects=workforce_list_input(request.form.get('service_subject')) if (account['role']=='teacher' or is_educator) else []
+  service_subjects=[x for x in service_subjects if len(x)<=100][:20]
+  if account['role']=='teacher' or is_educator:
+   if service_subjects:
+    try:rate=max(0,min(50000,int(request.form.get('hourly_rate_kes','0') or 0)))
+    except ValueError:rate=0
+    try:group_rate=max(0,min(100000,int(request.form.get('group_rate_kes','0') or 0)))
+    except ValueError:group_rate=0
+    mode=safe(request.form.get('service_mode'),20)
+    if mode not in ('online','in_person','both'):mode='online'
+    service_title=safe(request.form.get('service_title'),140)
+    service_description=safe(request.form.get('service_description'),800)
+    for service_subject in service_subjects:
+     service_title_for_subject=service_title or service_subject+' tutoring'
+     existing_service=c.execute('SELECT id FROM tutor_services WHERE provider_account_id=? AND lower(subject)=lower(?) ORDER BY id DESC LIMIT 1',(account['id'],service_subject)).fetchone()
+     values=(service_title_for_subject,service_subject,safe(request.form.get('service_curriculum'),100),safe(request.form.get('service_level'),100),mode,county,town,rate,group_rate,service_description,now())
+     if existing_service:
+      c.execute("UPDATE tutor_services SET title=?,subject=?,curriculum=?,level=?,delivery_mode=?,county=?,town=?,hourly_rate_kes=?,group_rate_kes=?,description=?,status='pending',updated_at=? WHERE id=?",values+(existing_service['id'],))
+     else:
+      c.execute("INSERT INTO tutor_services(provider_account_id,title,subject,curriculum,level,delivery_mode,county,town,hourly_rate_kes,group_rate_kes,description,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)",(account['id'],service_title_for_subject,service_subject,safe(request.form.get('service_curriculum'),100),safe(request.form.get('service_level'),100),mode,county,town,rate,group_rate,service_description,now(),now()))
+    placeholders=','.join('?' for _ in service_subjects)
+    c.execute(f"UPDATE tutor_services SET status='paused',updated_at=? WHERE provider_account_id=? AND lower(subject) NOT IN ({placeholders}) AND status IN ('published','pending')",(now(),account['id'],*[x.lower() for x in service_subjects]))
+   else:
+    c.execute("UPDATE tutor_services SET status='paused',updated_at=? WHERE provider_account_id=? AND status IN ('published','pending')",(now(),account['id']))
+ audit('workforce_profile_submitted','workforce_account',account['id'],'Profile and qualifications submitted for review')
+ return redirect('/jobs/account?profile_submitted=1')
+
+@app.post('/jobs/account/payment-reference')
+def workforce_payment_reference():
+ account,denied=workforce_require()
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ try:payment_id=int(request.form.get('payment_id','0'))
+ except ValueError:payment_id=0
+ reference=safe(request.form.get('mpesa_reference'),80).upper().replace(' ','')
+ if not payment_id or len(reference)<6:return redirect('/jobs/account?payment_error=1')
+ with conn() as c:
+  payment=c.execute("SELECT * FROM workforce_payments WHERE id=? AND payer_account_id=? AND status IN ('awaiting_reference','rejected')",(payment_id,account['id'])).fetchone()
+  if not payment:abort(404)
+  duplicate=c.execute('SELECT id FROM workforce_payments WHERE mpesa_reference=? AND id<>?',(reference,payment_id)).fetchone()
+  if duplicate:return redirect('/jobs/account?payment_duplicate=1')
+  c.execute("UPDATE workforce_payments SET mpesa_reference=?,status='submitted',submitted_at=? WHERE id=?",(reference,now(),payment_id))
+ audit('workforce_payment_reference_submitted','workforce_payment',payment_id,reference)
+ return redirect('/jobs/account?payment_submitted=1')
+
+@app.post('/jobs/post')
+@limiter.limit('10 per hour')
+def workforce_post_job():
+ account,denied=workforce_require(('employer',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ with conn() as c:employer=c.execute('SELECT * FROM employer_profiles WHERE account_id=?',(account['id'],)).fetchone()
+ if not employer or employer['verification_status']!='verified':return redirect('/jobs/account?employer_verification=needed')
+ title=safe(request.form.get('title'),150); category=safe(request.form.get('category'),30)
+ description=safe(request.form.get('description'),5000)
+ if category not in ('teaching','ict','education_support') or len(title)<5 or len(description)<80:return redirect('/jobs/account?job_error=1')
+ plan=safe(request.form.get('listing_plan'),20)
+ if plan not in ('basic','featured','specialist'):plan='basic'
+ fee=int(workforce_setting({'basic':'workforce_job_basic_fee_kes','featured':'workforce_job_featured_fee_kes','specialist':'workforce_job_specialist_fee_kes'}[plan],{'basic':'1000','featured':'2000','specialist':'3500'}))
+ try:
+  salary_min=max(0,min(10000000,int(request.form.get('salary_min_kes','0') or 0)))
+  salary_max=max(0,min(10000000,int(request.form.get('salary_max_kes','0') or 0)))
+ except ValueError:return redirect('/jobs/account?job_error=1')
+ if salary_min and salary_max and salary_max<salary_min:return redirect('/jobs/account?job_error=1')
+ employment_type=safe(request.form.get('employment_type'),30)
+ if employment_type not in ('Full-time','Part-time','Contract','Temporary','Internship','Freelance'):employment_type='Full-time'
+ workplace=safe(request.form.get('workplace_type'),30)
+ if workplace not in ('On-site','Hybrid','Remote'):workplace='On-site'
+ county=safe(request.form.get('county'),80); town=safe(request.form.get('town'),100)
+ if workplace!='Remote' and not (county or town):return redirect('/jobs/account?job_error=location')
+ specialisation=safe(request.form.get('specialisation'),120)
+ education_related=request.form.get('education_related')=='1'
+ if category=='teaching':education_related=True
+ slug=workforce_job_slug(title)
+ try:
+  with conn() as c:
+   cur=c.execute("""INSERT INTO workforce_jobs(employer_account_id,title,slug,category,specialisation,education_related,employment_type,workplace_type,county,town,description,responsibilities,qualifications,salary_min_kes,salary_max_kes,salary_period,application_deadline,listing_plan,listing_fee_kes,payment_status,status,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'awaiting_reference','pending_payment',?,?)""",
+    (account['id'],title,slug,category,specialisation,1 if education_related else 0,employment_type,workplace,county,town,description,safe(request.form.get('responsibilities'),3000),safe(request.form.get('qualifications'),3000),salary_min,salary_max,safe(request.form.get('salary_period'),20) or 'month',safe(request.form.get('application_deadline'),20),plan,fee,now(),now()))
+   job_id=cur.lastrowid
+   payment_ref='KSJ'+secrets.token_hex(5).upper()
+   c.execute("INSERT INTO workforce_payments(reference,payer_account_id,purpose,target_id,amount_kes,status,created_at) VALUES(?,?,'job_listing',?,?,'awaiting_reference',?)",(payment_ref,account['id'],job_id,fee,now()))
+ except sqlite3.IntegrityError:
+  return redirect('/jobs/account?job_error=1')
+ audit('workforce_job_submitted','workforce_job',job_id,title+' · '+plan)
+ return redirect('/jobs/account?job_submitted=1')
+
+@app.get('/jobs')
+def jobs_home():
+ jobs=workforce_active_jobs(limit=40)
+ counts={}
+ with conn() as c:
+  for category in ('teaching','ict','education_support'):
+   counts[category]=c.execute("SELECT COUNT(*) FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) AND e.verification_status='verified' AND a.account_status='active' AND j.category=?",(now(),category)).fetchone()[0]
+  employers=c.execute("SELECT COUNT(*) FROM employer_profiles WHERE verification_status='verified'").fetchone()[0]
+ data={'@context':'https://schema.org','@graph':[
+  {'@type':'CollectionPage','name':'Jobs in Kenya | Teaching, ICT & Education Careers','url':current_site()+'/jobs','description':'Explore reviewed teaching, ICT and education-sector vacancies in Kenya. Apply directly through KenyaSchools.'},
+  {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Jobs','item':current_site()+'/jobs'}]}
+ ]}
+ return page('jobs-home',jobs=jobs,counts=counts,verifiedEmployers=employers,structured_data=data,canonical=current_site()+'/jobs',metaTitle='Jobs in Kenya | Teaching, ICT & Education Careers | KenyaSchools',metaDescription='Find teaching jobs, ICT vacancies and education-sector careers in Kenya. Explore verified employer listings and apply free.')
+
+@app.get('/jobs/category/<category_slug>')
+def jobs_category(category_slug):
+ mapping={'teaching':'teaching','ict':'ict','education-support':'education_support'}
+ category=mapping.get(category_slug)
+ if not category:abort(404)
+ filters=[]; params=[]
+ county=safe(request.args.get('county'),80); q=safe(request.args.get('q'),100)
+ if county:filters.append('j.county=?');params.append(county)
+ if q:filters.append('(j.title LIKE ? OR j.specialisation LIKE ? OR j.description LIKE ?)');params.extend([f'%{q}%']*3)
+ where=' AND '+' AND '.join(filters) if filters else ''
+ jobs=workforce_active_jobs('AND j.category=?'+where,[category,*params],100)
+ count=len(jobs); noindex=bool(request.args) or count<3
+ labels={'teaching':'Teaching jobs in Kenya','ict':'ICT jobs in Kenya','education-support':'Education support jobs in Kenya'}
+ titles={'teaching':'Teaching Jobs in Kenya | KenyaSchools','ict':'ICT Jobs in Kenya | KenyaSchools','education-support':'Education Support Jobs in Kenya | KenyaSchools'}
+ description={'teaching':'Find reviewed teaching vacancies for teachers and education professionals in Kenya.','ict':'Explore cybersecurity, software engineering, networking, data, cloud and other ICT vacancies in Kenya.','education-support':'Find school administration, laboratory, library, counselling and other education-sector vacancies in Kenya.'}
+ canonical=current_site()+'/jobs/category/'+category_slug
+ return page('jobs-category',jobs=jobs,category=category,label=labels[category_slug],county=county,q=q,robots='noindex,follow' if noindex else 'index,follow',canonical=canonical,metaTitle=titles[category_slug],metaDescription=description[category_slug])
+
+@app.get('/jobs/<slug>')
+def job_detail(slug):
+ with conn() as c:
+  row=c.execute("""SELECT j.*,e.organisation_name,e.website AS employer_website
+   FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id
+   JOIN workforce_accounts a ON a.id=j.employer_account_id
+   WHERE j.slug=? AND j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now'))""",(slug,now())).fetchone()
+ if not row:abort(404)
+ item=workforce_job_public_row(row)
+ detail_url=current_site()+'/jobs/'+slug
+ description_parts=[]
+ for section_title,section_text in [('About the role',item.get('description') or ''),('Responsibilities',item.get('responsibilities') or ''),('Qualifications',item.get('qualifications') or '')]:
+  if section_text.strip():
+   safe_text=html.escape(section_text).replace('\n','<br>')
+   description_parts.append('<p><strong>'+section_title+'</strong><br>'+safe_text+'</p>')
+ description_html=''.join(description_parts) or '<p>View the vacancy details and application requirements.</p>'
+ employment_schema={'Full-time':'FULL_TIME','Part-time':'PART_TIME','Contract':'CONTRACTOR','Temporary':'TEMPORARY','Internship':'INTERN','Freelance':'CONTRACTOR'}
+ schema_job={'@type':'JobPosting','title':item['title'],'description':description_html,'datePosted':(item.get('published_at') or item.get('created_at') or now())[:10],
+  'employmentType':employment_schema.get(item.get('employment_type'), 'FULL_TIME'),'identifier':{'@type':'PropertyValue','name':item['organisation_name'],'value':str(item['id'])},
+  'hiringOrganization':{'@type':'Organization','name':item['organisation_name']},
+  'url':detail_url}
+ if item.get('expires_at'):
+  schema_job['validThrough']=item['expires_at'][:10]
+ if item.get('employer_website'):
+  schema_job['hiringOrganization']['sameAs']=item['employer_website']
+ if item.get('workplace_type')=='Remote':
+  schema_job['jobLocationType']='TELECOMMUTE'; schema_job['applicantLocationRequirements']={'@type':'Country','name':'Kenya'}
+ else:
+  schema_job['jobLocation']={'@type':'Place','address':{'@type':'PostalAddress','addressLocality':item.get('town') or item.get('county') or 'Kenya','addressRegion':item.get('county') or 'Kenya','addressCountry':'KE'}}
+ if item.get('salary_min_kes') or item.get('salary_max_kes'):
+  salary_value={'@type':'QuantitativeValue','unitText':{'hour':'HOUR','month':'MONTH','year':'YEAR'}.get(item.get('salary_period'),'MONTH')}
+  if item.get('salary_min_kes'):salary_value['minValue']=item['salary_min_kes']
+  if item.get('salary_max_kes'):salary_value['maxValue']=item['salary_max_kes']
+  schema_job['baseSalary']={'@type':'MonetaryAmount','currency':'KES','value':salary_value}
+ data={'@context':'https://schema.org','@graph':[schema_job,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Jobs','item':current_site()+'/jobs'},{'@type':'ListItem','position':3,'name':item['title'],'item':detail_url}]}]}
+ account=workforce_account(); can_apply=False
+ if account and workforce_candidate_verified(account):
+  if account['role']=='teacher':can_apply=item['category'] in ('teaching','education_support')
+  elif account['role']=='education_professional':can_apply=item['category']=='education_support'
+  elif account['role']=='ict_professional':
+   with conn() as c:ict=c.execute('SELECT is_ict_educator FROM ict_profiles WHERE account_id=?',(account['id'],)).fetchone()
+   can_apply=item['category']=='ict' and (not bool(ict and ict['is_ict_educator']) or bool(item.get('education_related')))
+ return page('job-detail',job=item,descriptionHtml=description_html,account=account,canApply=can_apply,structured_data=data,canonical=detail_url,metaTitle=item['title']+' | '+item['organisation_name']+' | KenyaSchools',metaDescription=(item['description'][:150]+'…') if len(item['description'])>150 else item['description'])
+
+@app.post('/jobs/<slug>/apply')
+@limiter.limit('12 per hour')
+def workforce_apply_job(slug):
+ account,denied=workforce_require(('teacher','ict_professional','education_professional'))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ if not workforce_candidate_verified(account):return error_page('Profile verification required','Complete your professional profile and wait for KenyaSchools verification before applying.',403)
+ with conn() as c:
+  job=c.execute("SELECT * FROM workforce_jobs WHERE slug=? AND status='published' AND payment_status='confirmed' AND (expires_at='' OR expires_at>?) AND (application_deadline='' OR application_deadline>=date('now'))",(slug,now())).fetchone()
+  if not job:abort(404)
+  allowed=(job['category'] in ('teaching','education_support') and account['role']=='teacher') or (job['category']=='education_support' and account['role']=='education_professional')
+  if account['role']=='ict_professional':
+   ict=c.execute('SELECT is_ict_educator FROM ict_profiles WHERE account_id=?',(account['id'],)).fetchone()
+   is_educator=bool(ict and ict['is_ict_educator'])
+   allowed=(job['category']=='ict' and (bool(job['education_related']) if is_educator else True))
+  if not allowed:return error_page('This vacancy does not match your account','Review the vacancy category and your professional account type.',403)
+  note=safe(request.form.get('cover_note'),1800); portfolio=safe_url(request.form.get('portfolio_url'))
+  try:
+   c.execute('INSERT INTO workforce_applications(job_id,applicant_account_id,cover_note,portfolio_url,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',(job['id'],account['id'],note,portfolio,'submitted',now(),now()))
+  except sqlite3.IntegrityError:return redirect('/jobs/'+slug+'?applied=already')
+  application_id=c.execute('SELECT id FROM workforce_applications WHERE job_id=? AND applicant_account_id=?',(job['id'],account['id'])).fetchone()['id']
+ audit('workforce_job_application','workforce_application',application_id,slug)
+ return redirect('/jobs/'+slug+'?applied=1')
+
+@app.post('/jobs/account/applications/<int:application_id>/status')
+def workforce_application_status(application_id):
+ account,denied=workforce_require(('employer',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ status=safe(request.form.get('status'),30)
+ if status not in ('reviewing','shortlisted','interview','offered','rejected'):return error_page('Invalid application status','Choose a valid hiring status.')
+ with conn() as c:
+  row=c.execute('SELECT a.id,j.title FROM workforce_applications a JOIN workforce_jobs j ON j.id=a.job_id WHERE a.id=? AND j.employer_account_id=?',(application_id,account['id'])).fetchone()
+  if not row:abort(404)
+  c.execute('UPDATE workforce_applications SET status=?,updated_at=? WHERE id=?',(status,now(),application_id))
+ audit('workforce_application_status','workforce_application',application_id,status)
+ return redirect('/jobs/account#applications')
+
+@app.get('/professionals/ict')
+def ict_professionals_home():
+ q=safe(request.args.get('q'),100); specialisation=safe(request.args.get('specialisation'),100); county=safe(request.args.get('county'),80)
+ filters=[];params=[]
+ if q:filters.append('(a.full_name LIKE ? OR p.headline LIKE ? OR ip.specialisations_json LIKE ? OR ip.skills_json LIKE ?)');params.extend([f'%{q}%']*4)
+ if specialisation:filters.append('ip.specialisations_json LIKE ?');params.append(f'%{specialisation}%')
+ if county:filters.append('p.county=?');params.append(county)
+ where=' AND '+' AND '.join(filters) if filters else ''
+ base="""FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id
+  WHERE a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved' """
+ with conn() as c:
+  professionals=[dict(r) for r in c.execute("SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,p.portfolio_url,ip.specialisations_json,ip.skills_json "+base+where+" ORDER BY p.experience_years DESC,a.full_name COLLATE NOCASE LIMIT 100",params).fetchall()]
+  for person in professionals: person['specialisations']=workforce_json_list(person.get('specialisations_json'))
+  specialisations=[r['specialisation'] for r in c.execute("SELECT DISTINCT value AS specialisation FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id JOIN json_each(ip.specialisations_json) WHERE a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved' ORDER BY value COLLATE NOCASE").fetchall()]
+  counties=[r['county'] for r in c.execute("SELECT DISTINCT p.county FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id WHERE a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved' AND COALESCE(p.county,'')<>'' ORDER BY p.county").fetchall()]
+ data={'@context':'https://schema.org','@type':'CollectionPage','name':'ICT Professionals in Kenya','url':current_site()+'/professionals/ict','description':'Discover approved, public ICT professional profiles in Kenya by specialisation and location.'}
+ noindex=bool(request.args) or len(professionals)==0
+ return page('ict-professionals-home',professionals=professionals,q=q,specialisation=specialisation,county=county,specialisations=specialisations,counties=counties,structured_data=data,robots='noindex,follow' if noindex else 'index,follow',canonical=current_site()+'/professionals/ict',metaTitle='Find ICT Professionals in Kenya | KenyaSchools',metaDescription='Discover reviewed cybersecurity, software engineering, AI, networking, data and cloud professionals in Kenya.')
+
+@app.get('/professionals/ict/<slug>')
+def ict_professional_detail(slug):
+ with conn() as c:
+  row=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,p.portfolio_url,ip.specialisations_json,ip.skills_json
+   FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id
+   WHERE p.public_slug=? AND a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved'""",(slug,)).fetchone()
+ if not row:abort(404)
+ profile=dict(row);profile['specialisations']=workforce_json_list(profile['specialisations_json']);profile['skills']=workforce_json_list(profile['skills_json'])
+ account=workforce_account(); employer_verified=False
+ if account and account['role']=='employer':
+  with conn() as c:employer_verified=bool(c.execute("SELECT 1 FROM employer_profiles WHERE account_id=? AND verification_status='verified'",(account['id'],)).fetchone())
+ person={'@type':'Person','name':profile['full_name'],'jobTitle':profile.get('headline') or 'ICT professional','description':profile.get('bio',''),'url':current_site()+'/professionals/ict/'+slug,'knowsAbout':profile['specialisations']+profile['skills']}
+ data={'@context':'https://schema.org','@graph':[person,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'ICT professionals','item':current_site()+'/professionals/ict'},{'@type':'ListItem','position':3,'name':profile['full_name'],'item':current_site()+'/professionals/ict/'+slug}]}]}
+ return page('ict-professional-detail',profile=profile,account=account,employerVerified=employer_verified,structured_data=data,canonical=current_site()+'/professionals/ict/'+slug,metaTitle=profile['full_name']+' | '+', '.join(profile['specialisations'][:2])+' | KenyaSchools',metaDescription=(profile.get('headline') or 'ICT professional')+' · '+', '.join(profile['specialisations'][:4])+' · '+(profile.get('county') or 'Kenya'))
+
+@app.post('/professionals/ict/<slug>/contact')
+@limiter.limit('8 per hour')
+def ict_professional_contact(slug):
+ account,denied=workforce_require(('employer',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ with conn() as c:
+  employer=c.execute("SELECT verification_status FROM employer_profiles WHERE account_id=?",(account['id'],)).fetchone()
+  if not employer or employer['verification_status']!='verified':return error_page('Employer verification required','Verify your organisation before contacting professionals.',403)
+  professional=c.execute("SELECT a.id FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id WHERE p.public_slug=? AND a.role='ict_professional' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ip.verification_status='approved'",(slug,)).fetchone()
+  if not professional:abort(404)
+  role_title=safe(request.form.get('role_title'),140);message=safe(request.form.get('message'),1200)
+  if len(message)<20:return redirect('/professionals/ict/'+slug+'?request_error=1')
+  c.execute("INSERT INTO workforce_talent_requests(professional_account_id,employer_account_id,role_title,message,status,created_at,updated_at) VALUES(?,?,?,?, 'pending',?,?) ON CONFLICT(professional_account_id,employer_account_id) DO UPDATE SET role_title=excluded.role_title,message=excluded.message,status='pending',updated_at=excluded.updated_at",(professional['id'],account['id'],role_title,message,now(),now()))
+  request_id=c.execute('SELECT id FROM workforce_talent_requests WHERE professional_account_id=? AND employer_account_id=?',(professional['id'],account['id'])).fetchone()['id']
+ audit('ict_talent_contact_requested','workforce_talent_request',request_id,slug)
+ return redirect('/jobs/account?talent_request=sent')
+
+@app.post('/jobs/account/talent-requests/<int:request_id>/status')
+def workforce_talent_request_status(request_id):
+ account,denied=workforce_require(('ict_professional',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ status=safe(request.form.get('status'),20)
+ if status not in ('accepted','declined'):return error_page('Invalid request status','Choose accept or decline.')
+ with conn() as c:
+  row=c.execute('SELECT id,employer_account_id FROM workforce_talent_requests WHERE id=? AND professional_account_id=?',(request_id,account['id'])).fetchone()
+  if not row:abort(404)
+  c.execute('UPDATE workforce_talent_requests SET status=?,updated_at=? WHERE id=?',(status,now(),request_id))
+ audit('ict_talent_request_response','workforce_talent_request',request_id,status)
+ return redirect('/jobs/account#talent-requests')
+
+@app.get('/tutors')
+def tutors_home():
+ q=safe(request.args.get('q'),100); subject=safe(request.args.get('subject'),100); county=safe(request.args.get('county'),80); mode=safe(request.args.get('mode'),20)
+ filters=[];params=[]
+ if subject:filters.append('(ts.subject LIKE ? OR ts.title LIKE ?)');params.extend([f'%{subject}%',f'%{subject}%'])
+ if county:filters.append('p.county=?');params.append(county)
+ if mode in ('online','in_person'):filters.append('(ts.delivery_mode=? OR ts.delivery_mode=\'both\')');params.append(mode)
+ if q:filters.append('(a.full_name LIKE ? OR p.headline LIKE ? OR ts.subject LIKE ? OR ts.title LIKE ? OR tp.special_needs_json LIKE ?)');params.extend([f'%{q}%']*5)
+ where=' AND '+' AND '.join(filters) if filters else ''
+ tutors=workforce_public_tutors(where,params,100)
+ with conn() as c:
+  subjects=[r['subject'] for r in c.execute("SELECT DISTINCT ts.subject FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(ts.subject,'')<>'' ORDER BY ts.subject COLLATE NOCASE").fetchall()]
+  counties=[r['county'] for r in c.execute("SELECT DISTINCT p.county AS county FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.county,'')<>'' ORDER BY p.county").fetchall()]
+ data={'@context':'https://schema.org','@type':'CollectionPage','name':'Find Online Tutors and Private Teachers in Kenya','url':current_site()+'/tutors','description':'Find approved teachers and tutors by subject, curriculum, teaching mode and county.'}
+ return page('tutors-home',tutors=tutors,q=q,subject=subject,county=county,mode=mode,subjects=subjects,counties=counties,structured_data=data,robots='noindex,follow' if request.args or len(tutors)<3 else 'index,follow',canonical=current_site()+'/tutors',metaTitle='Find Tutors and Online Teachers in Kenya | KenyaSchools',metaDescription='Find reviewed teachers and tutors in Kenya by subject, curriculum, grade, location and online or in-person lessons.')
+
+@app.get('/tutors/<slug>')
+def tutor_detail(slug):
+ with conn() as c:
+  profile=c.execute("""SELECT a.id AS account_id,a.full_name,p.headline,p.bio,p.county,p.town,p.public_slug,p.experience_years,p.portfolio_url,
+   tp.qualification_summary,tp.subjects_json,tp.curricula_json,tp.levels_json,tp.teaching_modes_json,tp.special_needs_json
+   FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id
+   WHERE p.public_slug=? AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active'""",(slug,)).fetchone()
+  if not profile:abort(404)
+  services=[dict(r) for r in c.execute("SELECT * FROM tutor_services WHERE provider_account_id=? AND status='published' ORDER BY subject COLLATE NOCASE",(profile['account_id'],)).fetchall()]
+ if not services:abort(404)
+ profile=dict(profile); profile['subjects']=workforce_json_list(profile.get('subjects_json')); profile['curricula']=workforce_json_list(profile.get('curricula_json')); profile['levels']=workforce_json_list(profile.get('levels_json')); profile['special_needs']=workforce_json_list(profile.get('special_needs_json'))
+ account=workforce_account()
+ person={'@type':'Person','name':profile['full_name'],'jobTitle':profile.get('headline') or 'Teacher and tutor','description':profile.get('bio',''),'url':current_site()+'/tutors/'+slug,'knowsAbout':profile['subjects']+profile['curricula']+profile['special_needs']}
+ service_schema=[{'@type':'Service','name':s['title'],'serviceType':s['subject'],'provider':{'@type':'Person','name':profile['full_name']},'areaServed':{'@type':'AdministrativeArea','name':s.get('county') or profile.get('county') or 'Kenya'},'offers':{'@type':'Offer','price':s['hourly_rate_kes'],'priceCurrency':'KES','description':'Hourly tuition rate'}} for s in services]
+ data={'@context':'https://schema.org','@graph':[person,*service_schema,{'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Tutors','item':current_site()+'/tutors'},{'@type':'ListItem','position':3,'name':profile['full_name'],'item':current_site()+'/tutors/'+slug}]}]}
+ return page('tutor-detail',profile=profile,services=services,account=account,structured_data=data,canonical=current_site()+'/tutors/'+slug,metaTitle=profile['full_name']+' | Online Tutor in Kenya | KenyaSchools',metaDescription=(profile.get('headline') or 'Teacher and tutor')+' · '+', '.join(profile['subjects'][:5])+' · '+(profile.get('county') or 'Kenya'))
+
+@app.post('/tutors/<slug>/book')
+@limiter.limit('8 per hour')
+def tutor_book(slug):
+ account,denied=workforce_require(('parent',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ try:service_id=int(request.form.get('service_id','0')); duration=int(request.form.get('duration_minutes','60'))
+ except ValueError:return error_page('Invalid booking','Choose a valid service and lesson duration.')
+ if duration not in (30,45,60,90,120):return error_page('Invalid lesson duration','Choose 30, 45, 60, 90 or 120 minutes.')
+ with conn() as c:
+  service=c.execute("""SELECT ts.*,p.public_slug FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN teacher_profiles tp ON tp.account_id=a.id
+   WHERE ts.id=? AND p.public_slug=? AND ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND a.account_status='active' AND tp.verification_status='approved'""",(service_id,slug)).fetchone()
+  if not service:abort(404)
+  learner=safe(request.form.get('learner_label'),70); grade=safe(request.form.get('learner_grade'),60)
+  if len(learner)<2:return error_page('Learner label required','Enter a first name or private learner label.')
+  mode=safe(request.form.get('lesson_mode'),20)
+  if mode not in ('online','in_person'):mode='online'
+  if service['delivery_mode'] not in (mode,'both'):return error_page('Lesson mode unavailable','Choose an available lesson format.')
+  rate=int(service['hourly_rate_kes'] or 0)
+  if rate<=0:return error_page('Rate not available','This tutor has not published a bookable hourly rate yet.')
+  total=max(1,int(round(rate*duration/60)))
+  try:commission_percent=max(0,min(30,int(workforce_setting('workforce_teacher_commission_percent','15'))))
+  except ValueError:commission_percent=15
+  commission=int(round(total*commission_percent/100)); teacher_amount=total-commission
+  booking_ref='KST'+secrets.token_hex(5).upper(); payment_ref='KSP'+secrets.token_hex(5).upper()
+  cur=c.execute("""INSERT INTO workforce_tutor_bookings(reference,service_id,tutor_account_id,parent_account_id,learner_label,learner_grade,subject,lesson_mode,preferred_at,duration_minutes,parent_amount_kes,platform_fee_kes,teacher_amount_kes,status,payment_status,parent_note,created_at,updated_at)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'requested','awaiting_reference',?,?,?)""",
+   (booking_ref,service_id,service['provider_account_id'],account['id'],learner,grade,service['subject'],mode,safe(request.form.get('preferred_at'),40),duration,total,commission,teacher_amount,safe(request.form.get('parent_note'),500),now(),now()))
+  booking_id=cur.lastrowid
+  c.execute("INSERT INTO workforce_payments(reference,payer_account_id,purpose,target_id,amount_kes,status,created_at) VALUES(?,?,'tutor_booking',?,?,'awaiting_reference',?)",(payment_ref,account['id'],booking_id,total,now()))
+ audit('tutor_booking_requested','tutor_booking',booking_id,booking_ref)
+ return redirect('/jobs/account?booking_requested=1')
+
+@app.post('/jobs/account/bookings/<int:booking_id>/status')
+def workforce_booking_status(booking_id):
+ account,denied=workforce_require(('teacher','ict_professional','parent'))
+ if denied:return denied
+ if account['role']!='parent' and not workforce_role_can_teach(account):return error_page('Teaching profile approval required','Teaching and booking management open after your professional profile is approved.',403)
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ status=safe(request.form.get('status'),20)
+ if status not in ('accepted','declined','scheduled','completed','cancelled','disputed'):return error_page('Invalid booking status','Choose a valid booking action.')
+ with conn() as c:
+  row=c.execute('SELECT * FROM workforce_tutor_bookings WHERE id=?',(booking_id,)).fetchone()
+  if not row:abort(404)
+  is_tutor=account['id']==row['tutor_account_id'] and status in ('accepted','declined','scheduled','disputed')
+  is_parent=account['id']==row['parent_account_id'] and status in ('cancelled','disputed','completed')
+  if not (is_tutor or is_parent):abort(404)
+  if status=='completed' and (row['payment_status']!='confirmed' or row['status']!='scheduled'):
+   return error_page('Lesson confirmation unavailable','The parent or guardian can confirm completion after the paid lesson has been scheduled.',409)
+  c.execute('UPDATE workforce_tutor_bookings SET status=?,updated_at=? WHERE id=?',(status,now(),booking_id))
+  if status=='completed':workforce_settle_booking(c,booking_id)
+ audit('tutor_booking_status','tutor_booking',booking_id,status)
+ return redirect('/jobs/account#bookings')
+
+@app.post('/jobs/account/payout-request')
+def workforce_payout_request():
+ account,denied=workforce_require(('teacher','ict_professional'))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ phone=safe(request.form.get('payout_phone'),50)
+ minimum=int(workforce_setting('workforce_payout_minimum_kes','500'))
+ with conn() as c:
+  earned=int(c.execute('SELECT COALESCE(SUM(amount_kes),0) FROM workforce_ledger_entries WHERE account_id=?',(account['id'],)).fetchone()[0] or 0)
+  reserved=int(c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM workforce_payout_requests WHERE teacher_account_id=? AND status IN ('pending','approved')",(account['id'],)).fetchone()[0] or 0)
+  available=earned-reserved
+  if available<minimum:return redirect('/jobs/account?payout_minimum=1')
+  c.execute("INSERT INTO workforce_payout_requests(teacher_account_id,amount_kes,payout_method,payout_phone,status,created_at) VALUES(?,?,'M-Pesa',?,'pending',?)",(account['id'],available,phone,now()))
+ audit('workforce_payout_requested','workforce_account',account['id'],f'KES {available}')
+ return redirect('/jobs/account?payout_requested=1')
+
+@app.post('/classroom/create')
+@limiter.limit('10 per hour')
+def classroom_create():
+ account,denied=workforce_require(('teacher','ict_professional'))
+ if denied:return denied
+ if not workforce_role_can_teach(account):return error_page('Teaching access required','ICT professionals must register and be approved as ICT educators before creating classes.',403)
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ title=safe(request.form.get('title'),140); subject=safe(request.form.get('subject'),100)
+ if len(title)<4 or len(subject)<2:return redirect('/jobs/account?class_error=1')
+ join_code=secrets.token_urlsafe(7).replace('-','').replace('_','').upper()[:10]
+ try:capacity=max(2,min(100,int(request.form.get('capacity','30') or 30)))
+ except ValueError:capacity=30
+ with conn() as c:
+  c.execute('INSERT INTO learning_classrooms(teacher_account_id,title,subject,curriculum,level,description,mode,join_code,capacity,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(account['id'],title,subject,safe(request.form.get('curriculum'),100),safe(request.form.get('level'),80),safe(request.form.get('description'),1000),'online',join_code,capacity,now(),now()))
+ audit('learning_classroom_created','workforce_account',account['id'],title)
+ return redirect('/jobs/account?class_created=1')
+
+@app.post('/classroom/join')
+@limiter.limit('10 per hour')
+def classroom_join():
+ account,denied=workforce_require(('parent',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ code=safe(request.form.get('join_code'),20).upper(); learner=safe(request.form.get('learner_label'),70); grade=safe(request.form.get('learner_grade'),60)
+ if request.form.get('guardian_consent')!='yes' or not code or len(learner)<2:return redirect('/jobs/account?join_error=1')
+ with conn() as c:
+  classroom=c.execute("SELECT * FROM learning_classrooms WHERE join_code=? AND status='active'",(code,)).fetchone()
+  if not classroom: return redirect('/jobs/account?join_error=1')
+  seats=c.execute("SELECT COUNT(*) FROM learning_enrolments WHERE classroom_id=? AND status IN ('pending','active')",(classroom['id'],)).fetchone()[0]
+  if seats>=int(classroom['capacity'] or 30):return redirect('/jobs/account?join_full=1')
+  try:c.execute("INSERT INTO learning_enrolments(classroom_id,parent_account_id,learner_label,learner_grade,guardian_consent_at,status,created_at) VALUES(?,?,?,?,?,'pending',?)",(classroom['id'],account['id'],learner,grade,now(),now()))
+  except sqlite3.IntegrityError:return redirect('/jobs/account?join_exists=1')
+ audit('learning_enrolment_requested','classroom',classroom['id'],learner)
+ return redirect('/jobs/account?join_requested=1')
+
+@app.get('/classroom/<int:classroom_id>')
+def classroom_detail(classroom_id):
+ account,denied=workforce_require(('teacher','ict_professional','parent'))
+ if denied:return denied
+ with conn() as c:
+  classroom=c.execute('SELECT cl.*,a.full_name AS teacher_name FROM learning_classrooms cl JOIN workforce_accounts a ON a.id=cl.teacher_account_id WHERE cl.id=?',(classroom_id,)).fetchone()
+  if not classroom:abort(404)
+  is_teacher=classroom['teacher_account_id']==account['id'] and workforce_role_can_teach(account)
+  enrolments=[]; my_enrolment=None; assignments=[]; submissions=[]; sessions=[]
+  if is_teacher:
+   enrolments=[dict(r) for r in c.execute("SELECT e.*,a.full_name AS parent_name,a.email AS parent_email FROM learning_enrolments e JOIN workforce_accounts a ON a.id=e.parent_account_id WHERE e.classroom_id=? ORDER BY e.id DESC",(classroom_id,)).fetchall()]
+   assignments=[dict(r) for r in c.execute('SELECT * FROM learning_assignments WHERE classroom_id=? ORDER BY id DESC',(classroom_id,)).fetchall()]
+   submissions=[dict(r) for r in c.execute("SELECT s.*,e.learner_label,e.learner_grade,a.full_name AS parent_name FROM learning_submissions s JOIN learning_enrolments e ON e.id=s.enrolment_id JOIN workforce_accounts a ON a.id=s.parent_account_id JOIN learning_assignments x ON x.id=s.assignment_id WHERE x.classroom_id=? ORDER BY s.id DESC",(classroom_id,)).fetchall()]
+   sessions=[dict(r) for r in c.execute('SELECT * FROM learning_sessions WHERE classroom_id=? ORDER BY scheduled_at DESC',(classroom_id,)).fetchall()]
+  else:
+   my_enrolment=c.execute("SELECT * FROM learning_enrolments WHERE classroom_id=? AND parent_account_id=? AND status='active'",(classroom_id,account['id'])).fetchone()
+   if not my_enrolment:abort(404)
+   my_enrolment=dict(my_enrolment)
+   assignments=[dict(r) for r in c.execute('SELECT * FROM learning_assignments WHERE classroom_id=? ORDER BY due_at,id DESC',(classroom_id,)).fetchall()]
+   for item in assignments:
+    item['submission']=dict(c.execute('SELECT * FROM learning_submissions WHERE assignment_id=? AND enrolment_id=? AND parent_account_id=?',(item['id'],my_enrolment['id'],account['id'])).fetchone() or {})
+   sessions=[dict(r) for r in c.execute('SELECT * FROM learning_sessions WHERE classroom_id=? ORDER BY scheduled_at DESC',(classroom_id,)).fetchall()]
+ return page('classroom-detail',classroom=dict(classroom),isTeacher=is_teacher,enrolments=enrolments,myEnrolment=my_enrolment,assignments=assignments,submissions=submissions,sessions=sessions,account=account,workCsrfToken=session.get('workforceCsrfToken',''),robots='noindex,nofollow',metaTitle='Private Classroom | KenyaSchools',metaDescription='Private online classroom and assignment workspace.',canonical=current_site()+'/classroom/'+str(classroom_id))
+
+@app.post('/classroom/<int:classroom_id>/enrolments/<int:enrolment_id>/status')
+def classroom_enrolment_status(classroom_id,enrolment_id):
+ account,denied=workforce_require(('teacher','ict_professional'))
+ if denied:return denied
+ if not workforce_role_can_teach(account) or not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ status=safe(request.form.get('status'),20)
+ if status not in ('active','declined'):return error_page('Invalid enrolment status','Choose approve or decline.')
+ with conn() as c:
+  row=c.execute('SELECT id FROM learning_classrooms WHERE id=? AND teacher_account_id=?',(classroom_id,account['id'])).fetchone()
+  if not row:abort(404)
+  c.execute('UPDATE learning_enrolments SET status=? WHERE id=? AND classroom_id=?',(status,enrolment_id,classroom_id))
+ return redirect('/classroom/'+str(classroom_id))
+
+@app.post('/classroom/<int:classroom_id>/assignments')
+def classroom_create_assignment(classroom_id):
+ account,denied=workforce_require(('teacher','ict_professional'))
+ if denied:return denied
+ if not workforce_role_can_teach(account) or not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ title=safe(request.form.get('title'),140); instructions=safe(request.form.get('instructions'),3000); due=safe(request.form.get('due_at'),40)
+ if len(title)<3 or len(instructions)<10:return redirect('/classroom/'+str(classroom_id)+'?assignment_error=1')
+ with conn() as c:
+  owned=c.execute('SELECT id FROM learning_classrooms WHERE id=? AND teacher_account_id=?',(classroom_id,account['id'])).fetchone()
+  if not owned:abort(404)
+  c.execute('INSERT INTO learning_assignments(classroom_id,teacher_account_id,title,instructions,due_at,created_at) VALUES(?,?,?,?,?,?)',(classroom_id,account['id'],title,instructions,due,now()))
+ return redirect('/classroom/'+str(classroom_id)+'?assignment_created=1')
+
+@app.post('/classroom/assignments/<int:assignment_id>/submit')
+@limiter.limit('20 per hour')
+def classroom_submit_assignment(assignment_id):
+ account,denied=workforce_require(('parent',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ work=safe(request.form.get('work_text'),5000); attachment=safe_url(request.form.get('attachment_url'))
+ if len(work)<3:return error_page('Submission required','Add the learner’s work before submitting.')
+ with conn() as c:
+  allowed=c.execute("""SELECT e.id,e.classroom_id FROM learning_enrolments e JOIN learning_assignments a ON a.classroom_id=e.classroom_id
+   WHERE a.id=? AND e.parent_account_id=? AND e.status='active'""",(assignment_id,account['id'])).fetchone()
+  if not allowed:abort(404)
+  c.execute("""INSERT INTO learning_submissions(assignment_id,enrolment_id,parent_account_id,work_text,attachment_url,status,submitted_at)
+   VALUES(?,?,?,?,?,'submitted',?) ON CONFLICT(assignment_id,enrolment_id) DO UPDATE SET work_text=excluded.work_text,attachment_url=excluded.attachment_url,status='submitted',grade='',feedback='',submitted_at=excluded.submitted_at,marked_at=''""",
+   (assignment_id,allowed['id'],account['id'],work,attachment,now()))
+ return redirect('/classroom/'+str(allowed['classroom_id'])+'?submitted=1')
+
+@app.post('/classroom/submissions/<int:submission_id>/mark')
+def classroom_mark_submission(submission_id):
+ account,denied=workforce_require(('teacher','ict_professional'))
+ if denied:return denied
+ if not workforce_role_can_teach(account) or not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ grade=safe(request.form.get('grade'),40); feedback=safe(request.form.get('feedback'),2000)
+ if not grade or len(feedback)<2:return error_page('Marking details required','Enter a grade and useful feedback.')
+ with conn() as c:
+  row=c.execute("SELECT s.id,a.classroom_id FROM learning_submissions s JOIN learning_assignments a ON a.id=s.assignment_id WHERE s.id=? AND a.teacher_account_id=?",(submission_id,account['id'])).fetchone()
+  if not row:abort(404)
+  c.execute("UPDATE learning_submissions SET grade=?,feedback=?,status='returned',marked_at=? WHERE id=?",(grade,feedback,now(),submission_id))
+ return redirect('/classroom/'+str(row['classroom_id'])+'?marked=1')
+
+@app.post('/classroom/<int:classroom_id>/sessions')
+def classroom_create_session(classroom_id):
+ account,denied=workforce_require(('teacher','ict_professional'))
+ if denied:return denied
+ if not workforce_role_can_teach(account) or not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ title=safe(request.form.get('title'),140); scheduled=safe(request.form.get('scheduled_at'),40); meeting=safe_url(request.form.get('meeting_url'))
+ host=(urlparse(meeting).hostname or '').lower() if meeting else ''
+ allowed_host=any(host==d or host.endswith('.'+d) for d in ('meet.google.com','zoom.us','teams.microsoft.com','whereby.com'))
+ if len(title)<3 or not scheduled or not allowed_host:return error_page('Class link not accepted','Use a scheduled lesson and a Google Meet, Zoom, Microsoft Teams or Whereby link.')
+ with conn() as c:
+  owned=c.execute('SELECT id FROM learning_classrooms WHERE id=? AND teacher_account_id=?',(classroom_id,account['id'])).fetchone()
+  if not owned:abort(404)
+  c.execute('INSERT INTO learning_sessions(classroom_id,teacher_account_id,title,scheduled_at,meeting_url,created_at) VALUES(?,?,?,?,?,?)',(classroom_id,account['id'],title,scheduled,meeting,now()))
+ return redirect('/classroom/'+str(classroom_id)+'?session_created=1')
+
+@app.post('/jobs/account/applications/<int:application_id>/status')
+def workforce_employer_application_status(application_id):
+ account,denied=workforce_require(('employer',))
+ if denied:return denied
+ if not workforce_csrf_ok():return error_page('Session check failed','Reload the page and try again.',403)
+ status=safe(request.form.get('status'),24)
+ if status not in ('reviewing','shortlisted','interview','offered','rejected'):return error_page('Invalid application status','Choose a valid candidate status.')
+ with conn() as c:
+  row=c.execute('SELECT a.id FROM workforce_applications a JOIN workforce_jobs j ON j.id=a.job_id WHERE a.id=? AND j.employer_account_id=?',(application_id,account['id'])).fetchone()
+  if not row:abort(404)
+  c.execute('UPDATE workforce_applications SET status=?,updated_at=? WHERE id=?',(status,now(),application_id))
+ audit('workforce_application_status','workforce_application',application_id,status)
+ return redirect('/jobs/account#candidates')
+
+@app.get('/admin/workforce')
+def admin_workforce():
+ denied=admin_required()
+ if denied:return denied
+ with conn() as c:
+  profiles=[dict(r) for r in c.execute("""SELECT a.id,a.role,a.full_name,a.email,a.phone,a.created_at,p.headline,p.county,p.town,p.public_visible,p.review_status,tp.qualification_summary,tp.tsc_number,ip.specialisations_json,ip.is_ict_educator,edu.categories_json AS education_categories_json,edu.qualification_summary AS education_qualification_summary
+   FROM workforce_accounts a LEFT JOIN workforce_profiles p ON p.account_id=a.id LEFT JOIN teacher_profiles tp ON tp.account_id=a.id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN education_profiles edu ON edu.account_id=a.id
+   WHERE a.role IN ('teacher','ict_professional','education_professional') ORDER BY CASE COALESCE(p.review_status,'pending') WHEN 'pending' THEN 0 ELSE 1 END,a.id DESC LIMIT 120""").fetchall()]
+  employers=[dict(r) for r in c.execute("SELECT a.id,a.full_name,a.email,a.phone,a.created_at,e.* FROM workforce_accounts a JOIN employer_profiles e ON e.account_id=a.id ORDER BY CASE e.verification_status WHEN 'pending' THEN 0 ELSE 1 END,a.id DESC LIMIT 100").fetchall()]
+  jobs=[dict(r) for r in c.execute("SELECT j.*,e.organisation_name FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id ORDER BY CASE j.status WHEN 'pending_review' THEN 0 WHEN 'pending_payment' THEN 1 ELSE 2 END,j.id DESC LIMIT 120").fetchall()]
+  payments=[dict(r) for r in c.execute("SELECT p.*,a.full_name,a.email FROM workforce_payments p JOIN workforce_accounts a ON a.id=p.payer_account_id ORDER BY CASE p.status WHEN 'submitted' THEN 0 ELSE 1 END,p.id DESC LIMIT 120").fetchall()]
+  bookings=[dict(r) for r in c.execute("SELECT b.*,t.full_name AS tutor_name,p.full_name AS parent_name FROM workforce_tutor_bookings b JOIN workforce_accounts t ON t.id=b.tutor_account_id JOIN workforce_accounts p ON p.id=b.parent_account_id ORDER BY b.id DESC LIMIT 100").fetchall()]
+  payouts=[dict(r) for r in c.execute("SELECT r.*,a.full_name,a.email FROM workforce_payout_requests r JOIN workforce_accounts a ON a.id=r.teacher_account_id ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,r.id DESC LIMIT 100").fetchall()]
+  tickets=[dict(r) for r in c.execute('SELECT * FROM workforce_support_tickets ORDER BY id DESC LIMIT 80').fetchall()]
+  stats={
+   'accounts':c.execute('SELECT COUNT(*) FROM workforce_accounts').fetchone()[0],
+   'teachers':c.execute("SELECT COUNT(*) FROM workforce_accounts WHERE role='teacher'").fetchone()[0],
+   'ict':c.execute("SELECT COUNT(*) FROM workforce_accounts WHERE role='ict_professional'").fetchone()[0],
+   'education_professionals':c.execute("SELECT COUNT(*) FROM workforce_accounts WHERE role='education_professional'").fetchone()[0],
+   'employers':c.execute("SELECT COUNT(*) FROM employer_profiles").fetchone()[0],
+   'jobs_live':c.execute("SELECT COUNT(*) FROM workforce_jobs WHERE status='published'").fetchone()[0],
+   'pending_jobs':c.execute("SELECT COUNT(*) FROM workforce_jobs WHERE status IN ('pending_payment','pending_review')").fetchone()[0],
+   'applications':c.execute('SELECT COUNT(*) FROM workforce_applications').fetchone()[0],
+   'bookings':c.execute('SELECT COUNT(*) FROM workforce_tutor_bookings').fetchone()[0],
+   'tickets':c.execute("SELECT COUNT(*) FROM workforce_support_tickets WHERE status IN ('open','in_progress')").fetchone()[0],
+   'commission':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM workforce_ledger_entries WHERE entry_type='platform_commission'").fetchone()[0],
+  }
+ settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'workforce_%'")}
+ ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Employment & Learning Administration | KenyaSchools',metaDescription='Review teachers, professionals, employers, vacancies, tutoring transactions and learning support.',activeAdminPage='workforce',csrfToken=session.get('csrfToken',''),profiles=profiles,employers=employers,jobs=jobs,payments=payments,bookings=bookings,payouts=payouts,tickets=tickets,stats=stats,settings=settings)
+ return render_template('admin-workforce.html',**ctx)
+
+@app.post('/admin/workforce/profiles/<int:account_id>/review')
+def admin_workforce_profile_review(account_id):
+ denied=admin_guard()
+ if denied:return denied
+ decision=safe(request.form.get('decision'),20); note=safe(request.form.get('admin_note'),500)
+ if decision not in ('approve','reject','suspend'):return error_page('Invalid review action','Choose a valid profile review action.')
+ status={'approve':'approved','reject':'rejected','suspend':'suspended'}[decision]
+ with conn() as c:
+  row=c.execute('SELECT role FROM workforce_accounts WHERE id=? AND role IN (\'teacher\',\'ict_professional\',\'education_professional\')',(account_id,)).fetchone()
+  if not row:abort(404)
+  c.execute('UPDATE workforce_profiles SET review_status=?,public_visible=CASE WHEN ?=\'approved\' THEN public_visible ELSE 0 END,admin_note=?,updated_at=? WHERE account_id=?',(status,status,note,now(),account_id))
+  if row['role']=='teacher':
+   c.execute('UPDATE teacher_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
+  elif row['role']=='education_professional':
+   c.execute('UPDATE education_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
+  else:
+   c.execute('UPDATE ict_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
+   educator=c.execute('SELECT is_ict_educator FROM ict_profiles WHERE account_id=?',(account_id,)).fetchone()
+   if educator and educator['is_ict_educator']:
+    c.execute('UPDATE teacher_profiles SET verification_status=? WHERE account_id=?',(status,account_id))
+   else:
+    c.execute("UPDATE teacher_profiles SET verification_status='suspended' WHERE account_id=?",(account_id,))
+  educator_flag=c.execute('SELECT is_ict_educator FROM ict_profiles WHERE account_id=?',(account_id,)).fetchone()
+  can_tutor=row['role']=='teacher' or bool(educator_flag and educator_flag['is_ict_educator'])
+  if row['role'] in ('teacher','ict_professional') and (decision!='approve' or (row['role']=='ict_professional' and not can_tutor)):
+   c.execute("UPDATE tutor_services SET status='paused',updated_at=? WHERE provider_account_id=? AND status IN ('published','pending')",(now(),account_id))
+  elif row['role'] in ('teacher','ict_professional'):
+   c.execute("UPDATE tutor_services SET status='published',updated_at=? WHERE provider_account_id=? AND status='pending'",(now(),account_id))
+ audit('workforce_profile_review','workforce_account',account_id,status)
+ return redirect('/admin/workforce#profiles')
+
+@app.post('/admin/workforce/employers/<int:account_id>/review')
+def admin_workforce_employer_review(account_id):
+ denied=admin_guard()
+ if denied:return denied
+ decision=safe(request.form.get('decision'),20); note=safe(request.form.get('admin_note'),500)
+ if decision not in ('verify','reject','suspend'):return error_page('Invalid employer action','Choose a valid employer review action.')
+ status={'verify':'verified','reject':'rejected','suspend':'suspended'}[decision]
+ with conn() as c:
+  row=c.execute('SELECT account_id FROM employer_profiles WHERE account_id=?',(account_id,)).fetchone()
+  if not row:abort(404)
+  c.execute('UPDATE employer_profiles SET verification_status=?,admin_note=? WHERE account_id=?',(status,note,account_id))
+ audit('workforce_employer_review','workforce_account',account_id,status)
+ return redirect('/admin/workforce#employers')
+
+@app.post('/admin/workforce/jobs/<int:job_id>/review')
+def admin_workforce_job_review(job_id):
+ denied=admin_guard()
+ if denied:return denied
+ decision=safe(request.form.get('decision'),20); note=safe(request.form.get('admin_note'),500)
+ if decision not in ('publish','reject','close'):return error_page('Invalid job action','Choose publish, reject or close.')
+ with conn() as c:
+  job=c.execute("SELECT j.*,e.verification_status FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id WHERE j.id=?",(job_id,)).fetchone()
+  if not job:abort(404)
+  if decision=='publish':
+   if job['payment_status']!='confirmed' or job['verification_status']!='verified':return error_page('Job not ready to publish','Confirm the listing payment and verify the employer first.',409)
+   c.execute("UPDATE workforce_jobs SET status='published',published_at=?,expires_at=?,admin_note=?,updated_at=? WHERE id=?",(now(),(datetime.now(timezone.utc)+timedelta(days=30)).isoformat(),note,now(),job_id))
+  else:
+   status='rejected' if decision=='reject' else 'closed'
+   c.execute('UPDATE workforce_jobs SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),job_id))
+ audit('workforce_job_review','workforce_job',job_id,decision)
+ return redirect('/admin/workforce#jobs')
+
+@app.post('/admin/workforce/payments/<int:payment_id>/review')
+def admin_workforce_payment_review(payment_id):
+ denied=admin_guard()
+ if denied:return denied
+ decision=safe(request.form.get('decision'),20); note=safe(request.form.get('admin_note'),500)
+ if decision not in ('confirm','reject'):return error_page('Invalid payment action','Choose confirm or reject.')
+ with conn() as c:
+  payment=c.execute('SELECT * FROM workforce_payments WHERE id=?',(payment_id,)).fetchone()
+  if not payment:abort(404)
+  if payment['status'] not in ('submitted','awaiting_reference'):return error_page('Payment already reviewed','This payment is no longer awaiting review.',409)
+  status='confirmed' if decision=='confirm' else 'rejected'
+  c.execute('UPDATE workforce_payments SET status=?,admin_note=?,confirmed_at=? WHERE id=?',(status,note,now() if status=='confirmed' else '',payment_id))
+  if payment['purpose']=='job_listing':
+   c.execute('UPDATE workforce_jobs SET payment_status=?,status=CASE WHEN ?=\'confirmed\' THEN \'pending_review\' ELSE \'pending_payment\' END,updated_at=? WHERE id=?',(status,status,now(),payment['target_id']))
+  elif payment['purpose']=='tutor_booking':
+   c.execute('UPDATE workforce_tutor_bookings SET payment_status=?,updated_at=? WHERE id=?',(status,now(),payment['target_id']))
+   if status=='confirmed':workforce_settle_booking(c,payment['target_id'])
+ audit('workforce_payment_review','workforce_payment',payment_id,decision)
+ return redirect('/admin/workforce#payments')
+
+@app.post('/admin/workforce/payments/<int:payment_id>/refund')
+def admin_workforce_payment_refund(payment_id):
+ denied=admin_guard()
+ if denied:return denied
+ reference=safe(request.form.get('refund_reference'),80).upper().replace(' ','')
+ note=safe(request.form.get('admin_note'),500)
+ if len(reference)<6:return error_page('Refund reference required','Enter the M-Pesa refund transaction reference after completing the refund.',400)
+ with conn() as c:
+  payment=c.execute("SELECT * FROM workforce_payments WHERE id=? AND status='confirmed'",(payment_id,)).fetchone()
+  if not payment:return error_page('Payment cannot be refunded','Only confirmed payments can be recorded as refunded.',409)
+  if payment['purpose']=='tutor_booking':
+   booking=c.execute('SELECT status FROM workforce_tutor_bookings WHERE id=?',(payment['target_id'],)).fetchone()
+   if not booking or booking['status']=='completed':return error_page('Booking cannot be refunded here','Completed lessons require a separate dispute and accounting review.',409)
+   c.execute("UPDATE workforce_tutor_bookings SET status='cancelled',payment_status='refunded',updated_at=? WHERE id=?",(now(),payment['target_id']))
+  elif payment['purpose']=='job_listing':
+   job=c.execute('SELECT status FROM workforce_jobs WHERE id=?',(payment['target_id'],)).fetchone()
+   if not job or job['status']=='published':return error_page('Published vacancy cannot be refunded here','Close or resolve a published vacancy through the appropriate review process first.',409)
+   c.execute("UPDATE workforce_jobs SET status='closed',payment_status='refunded',updated_at=? WHERE id=?",(now(),payment['target_id']))
+  else:return error_page('Unsupported payment purpose','This payment type is not supported by the refund workflow.',409)
+  c.execute("UPDATE workforce_payments SET status='refunded',refund_reference=?,refunded_at=?,admin_note=? WHERE id=?",(reference,now(),note,payment_id))
+ audit('workforce_payment_refunded','workforce_payment',payment_id,'Manual M-Pesa refund recorded: '+reference)
+ return redirect('/admin/workforce#payments')
+
+@app.post('/admin/workforce/payouts/<int:payout_id>/review')
+def admin_workforce_payout_review(payout_id):
+ denied=admin_guard()
+ if denied:return denied
+ decision=safe(request.form.get('decision'),20); note=safe(request.form.get('admin_note'),400); reference=safe(request.form.get('payout_reference'),80)
+ if decision not in ('paid','reject'):return error_page('Invalid payout action','Choose paid or reject.')
+ with conn() as c:
+  payout=c.execute('SELECT * FROM workforce_payout_requests WHERE id=? AND status IN (\'pending\',\'approved\')',(payout_id,)).fetchone()
+  if not payout:abort(404)
+  if decision=='paid':
+   if not reference:return error_page('Payout reference required','Enter the M-Pesa transaction reference before marking a payout paid.')
+   c.execute("UPDATE workforce_payout_requests SET status='paid',payout_reference=?,admin_note=?,paid_at=? WHERE id=?",(reference,note,now(),payout_id))
+   c.execute("INSERT OR IGNORE INTO workforce_ledger_entries(entry_key,account_id,source_type,source_id,entry_type,amount_kes,memo,created_at) VALUES(?,?,?,?,?,?,?,?)",(f'payout:{payout_id}:debit',payout['teacher_account_id'],'payout',payout_id,'teacher_payout',-int(payout['amount_kes']),'Teacher payout',now()))
+  else:c.execute("UPDATE workforce_payout_requests SET status='rejected',admin_note=? WHERE id=?",(note,payout_id))
+ audit('workforce_payout_review','workforce_payout',payout_id,decision)
+ return redirect('/admin/workforce#payouts')
+
+@app.post('/admin/workforce/settings')
+def admin_workforce_settings():
+ denied=admin_guard()
+ if denied:return denied
+ settings={
+  'workforce_teacher_commission_percent':('commission',0,30),
+  'workforce_job_basic_fee_kes':('basic',0,100000),
+  'workforce_job_featured_fee_kes':('featured',0,100000),
+  'workforce_job_specialist_fee_kes':('specialist',0,100000),
+  'workforce_payout_minimum_kes':('minimum',100,100000),
+ }
+ with conn() as c:
+  for key,(field,minimum,maximum) in settings.items():
+   try:value=max(minimum,min(maximum,int(request.form.get(field,'0') or 0)))
+   except ValueError:continue
+   c.execute('INSERT INTO site_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(value)))
+ audit('workforce_pricing_updated','settings',None,'Workforce pricing and commission updated')
+ return redirect('/admin/workforce#settings')
+
+@app.post('/admin/workforce/tickets/<int:ticket_id>/status')
+def admin_workforce_ticket_status(ticket_id):
+ denied=admin_guard()
+ if denied:return denied
+ status=safe(request.form.get('status'),20)
+ if status not in ('open','in_progress','resolved','closed'):return error_page('Invalid ticket status','Choose a valid support status.')
+ with conn() as c:c.execute('UPDATE workforce_support_tickets SET status=?,updated_at=? WHERE id=?',(status,now(),ticket_id))
+ return redirect('/admin/workforce#support')
+
+@app.post('/api/assistant')
+@limiter.limit('30 per minute')
+def kenya_assistant_api():
+ data=request.get_json(silent=True) or {}; message=safe(data.get('message'),500)
+ if len(message)<2:return jsonify({'answer':'Tell me what you are looking for: a school, tutor, job or platform service.','links':[]})
+ q=message.casefold(); links=[]; answer=''
+ if any(term in q for term in ('my application','my booking','my payment','my account','my grade','my assignment','my earnings','my payout')):
+  answer='I cannot access private account information through this chat. Sign in to your KenyaSchools workspace to view your own applications, bookings, payments or learning records.'; links=[{'label':'My workspace','url':'/jobs/account/login'}]
+ elif any(term in q for term in ('tutor','teacher for','find a teacher','online lesson','tuition','maths teacher','mathematics teacher','kcse teacher','cbc teacher')):
+  terms=[t for t in re.findall(r'[a-z0-9]+',q) if len(t)>2 and t not in {'find','teacher','tutor','online','lesson','tuition','near','help','want','need','looking','for','please','search','show','me','the','in','kenya'}]
+  where=''; params=[]
+  if terms:
+   where=' AND ('+' OR '.join(['ts.subject LIKE ?' for _ in terms]+['ts.title LIKE ?' for _ in terms])+')'
+   params=[f'%{t}%' for t in terms]*2
+  tutors=workforce_public_tutors(where,params,4)
+  if tutors:
+   answer='Here are approved tutors currently listed on KenyaSchools:'
+   links=[{'label':x['full_name']+' · '+x['subject']+' · KES '+str(x['hourly_rate_kes'])+'/hour','url':'/tutors/'+x['public_slug']} for x in tutors]
+  else:answer='I could not find a matching approved tutor listing yet. Browse the tutor directory or create a parent account to request a lesson when a suitable tutor is available.';links=[{'label':'Browse tutors','url':'/tutors'},{'label':'Parent account','url':'/jobs/account/register?role=parent'}]
+ elif any(term in q for term in ('post a job','employer','recruit','advertise a vacancy')):
+  answer='Employers can create an account, complete organisation verification and submit a paid vacancy for review. Candidate registration and job applications are free.'
+  links=[{'label':'Employer registration','url':'/jobs/account/register?role=employer'},{'label':'Employer workspace','url':'/jobs/account/login'}]
+ elif any(term in q for term in ('job','vacancy','career','employment','hire','hiring','cybersecurity','software engineer','ict professional','machine learning')):
+  terms=[t for t in re.findall(r'[a-z0-9]+',q) if len(t)>2 and t not in {'jobs','job','vacancy','vacancies','career','careers','employment','hire','hiring','find','show','me','please','kenya','the','for','in','looking','search'}]
+  where='';params=[]
+  if terms:
+   where=' AND ('+' OR '.join(['j.title LIKE ?' for _ in terms]+['j.specialisation LIKE ?' for _ in terms]+['j.description LIKE ?' for _ in terms])+')'
+   params=[f'%{t}%' for t in terms]*3
+  found=workforce_active_jobs(where,params,4)
+  if found:
+   answer='These are current published vacancies from verified employers:'
+   links=[{'label':x['title']+' · '+x['organisation_name']+' · '+(x.get('county') or x.get('workplace_type') or 'Kenya'),'url':'/jobs/'+x['slug']} for x in found]
+  else:answer='There are no matching published vacancies at the moment. You can browse the job categories, create a free professional account and check again as employers publish roles.';links=[{'label':'All jobs','url':'/jobs'},{'label':'Register as a professional','url':'/jobs/account/register?role=ict_professional'}]
+ elif any(term in q for term in ('school','schools','college','university','institution','shule')):
+  terms=[t for t in re.findall(r'[a-z0-9]+',q) if len(t)>2 and t not in {'school','schools','college','university','institution','institutions','shule','find','near','please','show','me','the','in','kenya','search'}]
+  matches=[]
+  if terms:
+   cond=' OR '.join(['name LIKE ?' for _ in terms]+['county LIKE ?' for _ in terms]+['town LIKE ?' for _ in terms])
+   vals=[f'%{x}%' for x in terms]*3
+   with conn() as c:matches=[dict(x) for x in c.execute("SELECT name,slug,county,town FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND ("+cond+") ORDER BY name COLLATE NOCASE LIMIT 4",[now(),*vals]).fetchall()]
+  if matches:
+   answer='Here are published institution profiles that may match your search:'
+   links=[{'label':x['name']+' · '+', '.join(v for v in (x.get('town'),x.get('county')) if v),'url':'/school/'+x['slug']} for x in matches]
+  else:answer='You can search the national directory by institution name, level, county, town, ownership and other filters.';links=[{'label':'Explore Kenyan schools','url':'/schools'},{'label':'Guided school finder','url':'/find-school'}]
+ else:
+  answer='I can help you find schools, tutors, teaching and ICT vacancies, or explain how to register and use KenyaSchools. Tell me which one you need.'
+  links=[{'label':'Find schools','url':'/schools'},{'label':'Find tutors','url':'/tutors'},{'label':'Explore jobs','url':'/jobs'},{'label':'Create an account','url':'/jobs/account/register'}]
+ return jsonify({'answer':answer,'links':links,'human_support':True})
+
+@app.post('/api/assistant/support')
+@limiter.limit('5 per hour')
+def kenya_assistant_support():
+ data=request.get_json(silent=True) or {}
+ account=workforce_account()
+ name=safe(data.get('name') or (account or {}).get('full_name'),120)
+ email=safe(data.get('email') or (account or {}).get('email'),180).lower()
+ topic=safe(data.get('topic') or 'Website assistance',100)
+ message=safe(data.get('message'),1800)
+ if len(name)<2 or '@' not in email or len(message)<15:return jsonify({'ok':False,'message':'Enter your name, email and a message of at least 15 characters.'}),400
+ ticket='KSH'+secrets.token_hex(4).upper()
+ with conn() as c:c.execute('INSERT INTO workforce_support_tickets(ticket_code,account_id,name,email,topic,message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',(ticket,account['id'] if account else None,name,email,topic,message,now(),now()))
+ audit('assistant_support_ticket','workforce_ticket',None,ticket)
+ response=jsonify({'ok':True,'ticket':ticket,'message':'Your message has been sent to the KenyaSchools support inbox.'})
+ response.headers['Cache-Control']='no-store, no-cache, must-revalidate, max-age=0'
+ return response
+
+
 @app.get('/about')
 def about():return page('about')
 @app.get('/help')
@@ -6158,7 +7432,17 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
-  fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+  fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya','/jobs']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+  live_jobs=[dict(r) for r in c.execute("""SELECT j.slug,j.updated_at FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) ORDER BY j.id DESC""",(t,)).fetchall()]
+  tutor_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active'""").fetchone()[0]
+  live_tutors=[r[0] for r in c.execute("""SELECT DISTINCT p.public_slug FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
+  live_professionals=[dict(r) for r in c.execute("""SELECT DISTINCT p.public_slug,p.updated_at FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id WHERE a.role='ict_professional' AND a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND ip.verification_status='approved' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
+
+  job_category_counts={r['category']:r['n'] for r in c.execute("""SELECT j.category,COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) GROUP BY j.category""",(t,)).fetchall()}
+  if tutor_count>=3:fixed.append('/tutors')
+  if len(live_professionals)>=3:fixed.append('/professionals/ict')
+  for cat,slug in [('teaching','teaching'),('ict','ict'),('education_support','education-support')]:
+   if job_category_counts.get(cat,0)>=3:fixed.append('/jobs/category/'+slug)
   if international_count>=3:fixed.append('/international-schools-in-kenya')
   for category in ('school','college','university'):
    if category_counts.get(category,0)>=3:fixed.append('/directory/'+category)
@@ -6203,6 +7487,14 @@ def sitemap():
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
  for offer in public_global_offers():
   entries.append('<url><loc>'+xml_escape(origin+'/global-opportunity/'+str(offer['id']))+'</loc></url>')
+ for job in live_jobs:
+  job_url=origin+'/jobs/'+job['slug']; lastmod=(job.get('updated_at') or '')[:10]
+  lm='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
+  entries.append('<url><loc>'+xml_escape(job_url)+'</loc>'+lm+'</url>')
+ for tutor_slug in live_tutors:
+  entries.append('<url><loc>'+xml_escape(origin+'/tutors/'+tutor_slug)+'</loc></url>')
+ for professional in live_professionals:
+  entries.append('<url><loc>'+xml_escape(origin+'/professionals/ict/'+professional['public_slug'])+'</loc></url>')
  xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'+''.join(entries)+'</urlset>'
  return app.response_class(xml,mimetype='application/xml')
 @app.get('/robots.txt')
@@ -6212,6 +7504,9 @@ def robots():
         'Disallow: /admin\n'
         'Disallow: /admin/\n'
         'Disallow: /school-owner\n'
+        'Disallow: /jobs/account\n'
+        'Disallow: /classroom/\n'
+        'Disallow: /invite/dashboard/\n'
         f'Sitemap: {current_site()}/sitemap.xml\n')
  response=app.response_class(rules,status=200,mimetype='text/plain')
  response.headers['Cache-Control']='public, max-age=300'
@@ -6222,7 +7517,16 @@ def llms_txt():
  lines=[
   '# Kenya Schools',
   '',
-  '> Kenya-focused directory of schools, colleges, TVET institutions and universities, with a supervised Global Opportunities information service.',
+  '> Kenya-focused education discovery, teacher tutoring, digital learning and reviewed employment network for schools, families, educators and ICT professionals.',
+  '',
+  '## Jobs, teachers and learning',
+  '',
+  f'- [Jobs in Kenya]({origin}/jobs) — reviewed teaching, ICT and education-sector vacancies from verified employers.',
+  f'- [Teaching jobs]({origin}/jobs/category/teaching) — teaching and education employment opportunities when available.',
+  f'- [ICT jobs]({origin}/jobs/category/ict) — technology and ICT vacancies when available.',
+  f'- [Find tutors and online teachers]({origin}/tutors) — approved tutor profiles and bookable tuition services when listed.',
+  f'- [Create a workspace]({origin}/jobs/account/register) — teacher, ICT professional, employer and parent registration.',
+  'Applications, accounts, classrooms, student work, messages and payments are private and are not public directory content.',
   '',
   '## Study abroad, scholarships and overseas work information',
   '',

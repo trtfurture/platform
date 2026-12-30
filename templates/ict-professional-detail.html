@@ -1,0 +1,14 @@
+{% include 'partials/head.html' %}
+{% include 'partials/header.html' %}
+<main class="workforce-page">
+  <section class="workforce-compact-hero"><div class="container"><div class="eyebrow"><a href="/professionals/ict">ICT professionals</a> / Profile</div><span class="workforce-tag">Reviewed professional</span><h1>{{ profile.full_name }}</h1><p>{{ profile.headline }} · {{ profile.county or 'Kenya' }}</p></div></section>
+  <section class="container workforce-detail-layout">
+    <article class="workforce-detail-content"><div class="workforce-facts"><div><small>Experience</small><strong>{{ profile.experience_years }} years</strong></div><div><small>Location</small><strong>{{ profile.town or profile.county or 'Kenya' }}</strong></div></div><h2>Professional profile</h2><p>{{ profile.bio }}</p><h2>Specialisations</h2><div class="workforce-chip-list">{% for item in profile.specialisations %}<span class="workforce-tag">{{ item }}</span>{% endfor %}</div>{% if profile.skills %}<h2>Skills</h2><div class="workforce-chip-list">{% for item in profile.skills %}<span class="workforce-tag">{{ item }}</span>{% endfor %}</div>{% endif %}{% if profile.portfolio_url %}<p><a href="{{ profile.portfolio_url }}" target="_blank" rel="noopener">View professional portfolio →</a></p>{% endif %}<p class="workforce-meta">Private contact details are shared only after a professional accepts a request from a verified employer.</p></article>
+    <aside class="workforce-apply-card"><div class="eyebrow">EMPLOYER CONTACT</div><h2>Interested in this professional?</h2>
+      {% if employerVerified %}<form method="post" action="/professionals/ict/{{ profile.public_slug }}/contact"><input type="hidden" name="_work_csrf" value="{{ session.get('workforceCsrfToken','') }}"><label>Role you are hiring for<input name="role_title" maxlength="140" placeholder="e.g. Cybersecurity analyst"></label><label>Message<textarea name="message" rows="5" minlength="20" maxlength="1200" required placeholder="Introduce your organisation and explain the opportunity."></textarea></label><button class="button button-dark full-width" type="submit">Request private contact</button></form>
+      {% elif account and account.role=='employer' %}<p>Your organisation must be verified before contacting professionals.</p><a class="button button-dark full-width" href="/jobs/account#employer">Open employer workspace</a>
+      {% else %}<p>Verified employers can send a private request. Your contact details remain hidden until you accept.</p><a class="button button-dark full-width" href="/jobs/account/register?role=employer">Register as an employer</a><a class="workforce-text-button" href="/jobs/account/login">Employer sign in</a>{% endif %}
+    </aside>
+  </section>
+</main>
+{% include 'partials/footer.html' %}
