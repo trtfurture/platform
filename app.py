@@ -3359,6 +3359,64 @@ def admin_selective_restore_apply():
   log_error(exc,'/admin/selective-restore/apply')
   return selective_restore_page(error='Nothing was intentionally deleted or replaced. Restore did not finish. '+safe(str(exc),350))
 
+def import_repository_database_seed(force=False):
+ # Merge the committed recovery database once without deleting live records.
+ seed_path=BASE/'database.sqlite'
+ if not seed_path.is_file():
+  return {'status':'missing','detail':'No repository database.sqlite was found.'}
+ with conn() as current:
+  marker=current.execute("SELECT value FROM site_settings WHERE key='repo_database_seed_imported_at'").fetchone()
+  if marker and not force:
+   return {'status':'already_imported','imported_at':marker['value']}
+ # Work on a temporary copy so schema upgrades never mutate the committed seed.
+ seed_copy=BACKUP/f'repository-seed-{secrets.token_hex(5)}.sqlite'
+ shutil.copy2(seed_path,seed_copy)
+ source=None
+ try:
+  source=sqlite3.connect(seed_copy,timeout=30)
+  source.row_factory=sqlite3.Row
+  source.execute('PRAGMA foreign_keys=ON')
+  if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
+   raise RuntimeError('The repository database failed SQLite integrity_check.')
+  if source.execute('PRAGMA foreign_key_check').fetchone() is not None:
+   raise RuntimeError('The repository database contains a foreign-key conflict.')
+  migrate_schema(source)
+  source.commit()
+  if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or source.execute('PRAGMA foreign_key_check').fetchone() is not None:
+   raise RuntimeError('The repository database did not pass validation after schema migration.')
+  # Copy missing upload assets from the committed recovery package before recording
+  # the one-time seed marker. Never overwrite a file already present on the live disk.
+  seeded_media=0
+  seed_uploads=BASE/'uploads'
+  if seed_uploads.is_dir():
+   for source_file in seed_uploads.rglob('*'):
+    if not source_file.is_file(): continue
+    relative=source_file.relative_to(seed_uploads)
+    destination=UPLOAD/relative
+    if not destination.exists():
+     destination.parent.mkdir(parents=True,exist_ok=True)
+     shutil.copy2(source_file,destination)
+     seeded_media+=1
+  with DB_LOCK:
+   with conn() as target:
+    target.execute('BEGIN IMMEDIATE')
+    result=merge_database_backup(source,target)
+    stamp=now()
+    target.execute("INSERT INTO site_settings(key,value) VALUES('repo_database_seed_imported_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(stamp,))
+    target.execute("INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)",(
+     'repository_database_seed_imported','database',None,
+     f"One-time GitHub seed merge: {result['rows_added']} added, {result['rows_matched']} matched, {result['rows_updated']} updated.",stamp))
+    target.execute('PRAGMA foreign_key_check')
+    violation=target.execute('PRAGMA foreign_key_check').fetchone()
+    if violation: raise RuntimeError(f'Repository seed merge has a foreign-key conflict in {violation[0]}.')
+    target.commit()
+  return {'status':'imported','imported_at':stamp,'media_files_seeded':seeded_media,**result}
+ finally:
+  if source is not None: source.close()
+  seed_copy.unlink(missing_ok=True)
+
+
+
 # The committed database.sqlite is a one-time recovery seed. Its contents are
 # merged into the persistent live DB once; future builds never replay it.
 try:
