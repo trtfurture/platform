@@ -2875,6 +2875,877 @@ def admin_data_vault_backup_zip():
   return error_page('Complete ZIP export failed',safe(str(exc),350),500)
 
 
+def _restore_media_sha256(path):
+ digest=sha256()
+ with Path(path).open('rb') as file_handle:
+  for chunk in iter(lambda:file_handle.read(1024*1024),b''):
+   digest.update(chunk)
+ return digest.hexdigest()
+
+
+def prepare_restore_media(media_files):
+ """Plan an additive media copy; never overwrite a live upload."""
+ path_map={}; copies=[]
+ for original_relative,source_path in media_files:
+  original_relative=Path(original_relative)
+  if not original_relative.parts or any(part in ('','.','..') for part in original_relative.parts):
+   raise ValueError('The backup contains an invalid uploaded-media path.')
+  destination=UPLOAD/original_relative
+  final_relative=original_relative
+  source_path=Path(source_path)
+  source_hash=_restore_media_sha256(source_path)
+  if destination.is_file():
+   try: existing_hash=_restore_media_sha256(destination)
+   except OSError: existing_hash=''
+   if existing_hash==source_hash:
+    path_map['/uploads/'+original_relative.as_posix()]='/uploads/'+original_relative.as_posix()
+    path_map['uploads/'+original_relative.as_posix()]='uploads/'+original_relative.as_posix()
+    continue
+   stem=destination.stem; suffix=destination.suffix
+   alternative=destination.with_name(f'{stem}-imported-{source_hash[:10]}{suffix}')
+   counter=2
+   while alternative.exists():
+    try:
+     if _restore_media_sha256(alternative)==source_hash: break
+    except OSError: pass
+    alternative=destination.with_name(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}'); counter+=1
+   destination=alternative
+   final_relative=destination.relative_to(UPLOAD)
+  path_map['/uploads/'+original_relative.as_posix()]='/uploads/'+final_relative.as_posix()
+  path_map['uploads/'+original_relative.as_posix()]='uploads/'+final_relative.as_posix()
+  copies.append((final_relative,source_path,destination))
+ return path_map,copies
+
+
+def apply_restore_media_path_map(database, path_map):
+ """Rewrite paths in the uploaded backup DB only, before live rows are merged."""
+ if not path_map: return 0
+ changed=0
+ tables=[row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
+ for table in tables:
+  info=database.execute(f'PRAGMA table_info({_merge_restore_quote(table)})').fetchall()
+  for column in info:
+   name=column['name']
+   for old_path,new_path in path_map.items():
+    if old_path==new_path: continue
+    cursor=database.execute(
+     f'UPDATE {_merge_restore_quote(table)} SET {_merge_restore_quote(name)}=replace({_merge_restore_quote(name)},?,?) '
+     f'WHERE typeof({_merge_restore_quote(name)})="text" AND instr({_merge_restore_quote(name)},?)>0',
+     (old_path,new_path,old_path))
+    changed+=max(cursor.rowcount,0)
+ return changed
+
+
+def prepare_restore_static_media(static_media_files):
+ """Plan additive static-media restore; retain colliding live files by renaming imports."""
+ copies=[]; already_present=0; path_map={}
+ allowed_extensions={'.png','.jpg','.jpeg','.webp','.gif','.svg','.mp4','.webm','.avif'}
+ for relative,source_path in static_media_files:
+  relative=Path(relative)
+  if not relative.parts or any(part in ('','.','..') for part in relative.parts):
+   raise ValueError('The backup contains an invalid static-media path.')
+  if relative.parts[0] != 'static' or len(relative.parts)<3 or relative.parts[1] not in ('images','media','videos'):
+   continue
+  if relative.suffix.lower() not in allowed_extensions:
+   continue
+  destination=BASE/relative
+  source_path=Path(source_path)
+  source_hash=_restore_media_sha256(source_path)
+  final_relative=relative
+  if destination.is_file():
+   try: existing_hash=_restore_media_sha256(destination)
+   except OSError: existing_hash=''
+   if existing_hash==source_hash:
+    already_present+=1
+    continue
+   stem=destination.stem; suffix=destination.suffix
+   destination=destination.with_name(f'{stem}-imported-{source_hash[:10]}{suffix}')
+   final_relative=destination.relative_to(BASE)
+   counter=2
+   while destination.exists():
+    try:
+     if _restore_media_sha256(destination)==source_hash: break
+    except OSError: pass
+    destination=destination.with_name(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}')
+    final_relative=destination.relative_to(BASE)
+    counter+=1
+  path_map['/'+relative.as_posix()]='/'+final_relative.as_posix()
+  path_map[relative.as_posix()]=final_relative.as_posix()
+  copies.append((final_relative,source_path,destination))
+ return copies,already_present,path_map
+
+
+def copy_restore_media_safely(media_copies, path_map, namespace):
+ """Create restore media files exclusively, re-planning names if a live upload races the restore."""
+ created=[]
+ for relative,source_path,destination in media_copies:
+  relative=Path(relative); source_path=Path(source_path); destination=Path(destination)
+  source_hash=_restore_media_sha256(source_path)
+  original_relative=relative
+  while True:
+   destination.parent.mkdir(parents=True,exist_ok=True)
+   if destination.exists():
+    try: existing_hash=_restore_media_sha256(destination) if destination.is_file() else ''
+    except OSError: existing_hash=''
+    if existing_hash==source_hash:
+     break
+    stem=original_relative.stem; suffix=original_relative.suffix
+    base=destination.parent/(f'{stem}-imported-{source_hash[:10]}{suffix}')
+    candidate=base; counter=2
+    while candidate.exists():
+     try:
+      if _restore_media_sha256(candidate)==source_hash:
+       destination=candidate
+       break
+     except OSError: pass
+     candidate=destination.parent/(f'{stem}-imported-{source_hash[:10]}-{counter}{suffix}')
+     counter+=1
+    else:
+     destination=candidate
+    if destination.is_file() and _restore_media_sha256(destination)==source_hash:
+     break
+   try:
+    descriptor=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o644)
+   except FileExistsError:
+    # Another live request created this path after our existence check.
+    continue
+   try:
+    with os.fdopen(descriptor,'wb') as output, source_path.open('rb') as input_file:
+     shutil.copyfileobj(input_file,output)
+    try: shutil.copystat(source_path,destination,follow_symlinks=True)
+    except OSError: pass
+    created.append(destination)
+    break
+   except Exception:
+    destination.unlink(missing_ok=True)
+    raise
+  final_relative=destination.relative_to(UPLOAD if namespace=='uploads' else BASE)
+  old_value=(('uploads/' if namespace=='uploads' else 'static/')+original_relative.as_posix() if namespace=='uploads' else original_relative.as_posix())
+  new_value=(('uploads/' if namespace=='uploads' else '')+final_relative.as_posix())
+  old_url='/'+old_value; new_url='/'+new_value
+  for key,value in list(path_map.items()):
+   if value in (old_value,old_url):
+    path_map[key]=new_value if not key.startswith('/') else new_url
+ return created
+
+
+# Selective content restore is intentionally allow-listed. These are customer
+# conversations, advertisement creative/history and basic public business details.
+# Directory, accounts, payments, orders, pricing, global controls and UI settings
+# are never imported by this feature.
+SELECTIVE_RESTORE_SETTINGS_KEYS = {
+ 'business_name','contact_email','contact_phone','whatsapp','mpesa_paybill',
+ 'mpesa_till','mpesa_account','payment_instructions','public_address'
+}
+SELECTIVE_RESTORE_MESSAGE_TABLES = (
+ 'enquiries','portal_enquiries','contact_messages',
+ 'message_replies','message_thread_replies','message_access'
+)
+SELECTIVE_RESTORE_AD_TABLES = (
+ 'site_ads','site_ad_scenes','site_ad_versions','site_ad_clicks','site_ad_impressions'
+)
+SELECTIVE_RESTORE_MAX_BYTES = 120 * 1024 * 1024
+
+
+def preserve_live_advertising(current, staged):
+ # A full database restore may reset the directory/application records, but it
+ # must never roll back the owner's current ad campaigns or creative work.
+ # Copy every shared column (including newer scene-editor fields) and retain
+ # IDs so scene relationships, edit history and analytics remain consistent.
+ tables = ('site_ad_scenes','site_ad_versions','site_ad_clicks','site_ad_impressions','site_ads')
+ for table in tables:
+  if not (selective_restore_table_exists(current, table) and selective_restore_table_exists(staged, table)):
+   continue
+  staged.execute(f'DELETE FROM "{table}"')
+ for table in reversed(tables):
+  if not (selective_restore_table_exists(current, table) and selective_restore_table_exists(staged, table)):
+   continue
+  source_columns = selective_restore_table_columns(current, table)
+  target_columns = selective_restore_table_columns(staged, table)
+  columns = sorted(source_columns & target_columns)
+  if not columns:
+   continue
+  quoted = ','.join('"' + name.replace('"','""') + '"' for name in columns)
+  rows = current.execute(f'SELECT {quoted} FROM "{table}" ORDER BY id').fetchall()
+  if rows:
+   placeholders = ','.join('?' for _ in columns)
+   staged.executemany(f'INSERT INTO "{table}" ({quoted}) VALUES ({placeholders})', [tuple(row) for row in rows])
+ return {table: current.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+         for table in tables if selective_restore_table_exists(current, table) and selective_restore_table_exists(staged, table)}
+
+
+def selective_restore_table_exists(database, table):
+ return database.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone() is not None
+
+
+def selective_restore_table_columns(database, table):
+ return {row['name'] for row in database.execute(f'PRAGMA table_info("{table}")').fetchall()}
+
+
+def selective_restore_source_summary(source):
+ summary={'messages':{},'ads':{},'settings':0,'missing_media':[]}
+ for table in SELECTIVE_RESTORE_MESSAGE_TABLES:
+  if selective_restore_table_exists(source,table):
+   summary['messages'][table]=source.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+  else: summary['messages'][table]=0
+ for table in SELECTIVE_RESTORE_AD_TABLES:
+  if selective_restore_table_exists(source,table):
+   summary['ads'][table]=source.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+  else: summary['ads'][table]=0
+ if selective_restore_table_exists(source,'site_settings'):
+  placeholders=','.join('?' for _ in SELECTIVE_RESTORE_SETTINGS_KEYS)
+  summary['settings']=source.execute(f'SELECT COUNT(*) FROM site_settings WHERE key IN ({placeholders})',tuple(SELECTIVE_RESTORE_SETTINGS_KEYS)).fetchone()[0]
+ # An SQLite-only backup contains paths, not uploaded image/video bytes.
+ paths=set()
+ for table in ('site_ads','site_ad_scenes'):
+  if not selective_restore_table_exists(source,table): continue
+  cols=selective_restore_table_columns(source,table)
+  for field in ('image_path','video_path'):
+   if field in cols:
+    for row in source.execute(f'SELECT DISTINCT "{field}" FROM "{table}" WHERE COALESCE("{field}",\'\') LIKE \'/uploads/%\''):
+     value=row[0]
+     if value: paths.add(value)
+ summary['missing_media']=sorted(path for path in paths if not (UPLOAD / Path(path).name).is_file())
+ summary['message_total']=sum(summary['messages'].values())
+ summary['ad_total']=summary['ads'].get('site_ads',0)
+ summary['scene_total']=summary['ads'].get('site_ad_scenes',0)
+ return summary
+
+
+def _selective_restore_find_match(target, table, data, signature_columns):
+ cols=selective_restore_table_columns(target,table)
+ signature=[col for col in signature_columns if col in cols and col in data]
+ if not signature: return None
+ where=' AND '.join(f'"{col}" IS ?' for col in signature)
+ values=[data.get(col) for col in signature]
+ return target.execute(f'SELECT id FROM "{table}" WHERE {where} ORDER BY id LIMIT 1',values).fetchone()
+
+
+def _selective_restore_insert(target, table, source_row, signature_columns, overrides=None):
+ if not selective_restore_table_exists(target,table): return None,False
+ data=dict(source_row)
+ data.pop('id',None)
+ if overrides: data.update(overrides)
+ cols=selective_restore_table_columns(target,table)
+ data={key:value for key,value in data.items() if key in cols and key!='id'}
+ match=_selective_restore_find_match(target,table,data,signature_columns)
+ if match: return match['id'],False
+ if not data: return None,False
+ names=list(data)
+ sql=f'INSERT INTO "{table}" ({",".join(chr(34)+name+chr(34) for name in names)}) VALUES ({",".join("?" for _ in names)})'
+ cur=target.execute(sql,[data[name] for name in names])
+ return cur.lastrowid,True
+
+
+def _selective_restore_message_rows(source,target):
+ added={table:0 for table in SELECTIVE_RESTORE_MESSAGE_TABLES}
+ message_maps={}
+ # Map source school IDs to current live school IDs by slug; never import a school.
+ current_school_ids={}
+ if selective_restore_table_exists(target,'schools') and 'slug' in selective_restore_table_columns(target,'schools'):
+  current_school_ids={row['slug']:row['id'] for row in target.execute('SELECT id,slug FROM schools').fetchall()}
+ source_school_slugs={}
+ if selective_restore_table_exists(source,'schools'):
+  source_cols=selective_restore_table_columns(source,'schools')
+  if {'id','slug'}.issubset(source_cols):
+   source_school_slugs={row['id']:row['slug'] for row in source.execute('SELECT id,slug FROM schools').fetchall()}
+ elif selective_restore_table_exists(source,'ks_source_school_map'):
+  source_school_slugs={row['id']:row['slug'] for row in source.execute('SELECT id,slug FROM ks_source_school_map').fetchall()}
+ parent_specs={
+  'enquiries':['school_id','name','email','phone','message','created_at'],
+  'portal_enquiries':['contact_name','institution','phone','email','message','created_at'],
+  'contact_messages':['name','email','phone','subject','message','created_at']
+ }
+ for table,signature in parent_specs.items():
+  if not selective_restore_table_exists(source,table): continue
+  for row in source.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall():
+   overrides={}
+   if table=='enquiries':
+    slug=source_school_slugs.get(row['school_id'])
+    overrides['school_id']=current_school_ids.get(slug) if slug else None
+   new_id,was_added=_selective_restore_insert(target,table,row,signature,overrides)
+   if new_id is not None:
+    message_maps.setdefault(table,{})[row['id']]=new_id
+    added[table]+=int(was_added)
+ # Replies are restored only when their parent conversation was mapped.
+ for table in ('message_replies','message_thread_replies','message_access'):
+  if not selective_restore_table_exists(source,table): continue
+  for row in source.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall():
+   kind=row['message_type'] if 'message_type' in row.keys() else ''
+   old_parent=row['message_id'] if 'message_id' in row.keys() else None
+   new_parent=message_maps.get(kind+'s' if kind=='enquiry' else ('portal_enquiries' if kind=='portal' else 'contact_messages'),{}).get(old_parent)
+   # message_type maps to table names with irregular pluralisation.
+   if new_parent is None:
+    table_key={'enquiry':'enquiries','portal':'portal_enquiries','contact':'contact_messages'}.get(kind)
+    new_parent=message_maps.get(table_key,{}).get(old_parent) if table_key else None
+   if new_parent is None: continue
+   overrides={'message_id':new_parent}
+   if table=='message_replies': signature=['message_type','message_id','channel','recipient','reply_text','created_at']
+   elif table=='message_thread_replies': signature=['message_type','message_id','sender_type','reply_text','created_at']
+   else: signature=['message_type','message_id']
+   _new_id,was_added=_selective_restore_insert(target,table,row,signature,overrides)
+   added[table]+=int(was_added)
+ return added
+
+
+def _selective_restore_ad_rows(source,target):
+ added={table:0 for table in SELECTIVE_RESTORE_AD_TABLES}
+ ad_map={}
+ if selective_restore_table_exists(source,'site_ads') and selective_restore_table_exists(target,'site_ads'):
+  signature=['title','subtitle','image_path','video_path','target_url','slot','placement','sort_order','active','starts_at','ends_at','created_at','updated_at']
+  for row in source.execute('SELECT * FROM site_ads ORDER BY id').fetchall():
+   new_id,was_added=_selective_restore_insert(target,'site_ads',row,signature)
+   if new_id is not None:
+    ad_map[row['id']]=new_id
+    added['site_ads']+=int(was_added)
+ # Child creative scenes and audit/analytics rows are remapped to the new ad IDs.
+ child_specs={
+  'site_ad_scenes':['title','subtitle','image_path','video_path','target_url','duration_seconds','sort_order','transition','created_at','updated_at','font_family','text_animation','layout_style','text_position','text_color','title_size','subtitle_size','background_color','text_delay','title_x','title_y','subtitle_x','subtitle_y','qr_url','qr_x','qr_y','media_fit','media_x','media_y','text_alignment','cta_text'],
+  'site_ad_versions':['action','before_json','after_json','changed_by','created_at'],
+  'site_ad_clicks':['created_at'],
+  'site_ad_impressions':['slot','created_at']
+ }
+ for table,signature in child_specs.items():
+  if not selective_restore_table_exists(source,table) or not selective_restore_table_exists(target,table): continue
+  for row in source.execute(f'SELECT * FROM "{table}" ORDER BY id').fetchall():
+   mapped=ad_map.get(row['ad_id'])
+   if mapped is None: continue
+   _new_id,was_added=_selective_restore_insert(target,table,row,signature,{'ad_id':mapped})
+   added[table]+=int(was_added)
+ return added
+
+
+def _selective_restore_settings(source,target,mode):
+ added=0
+ if not selective_restore_table_exists(source,'site_settings') or not selective_restore_table_exists(target,'site_settings'): return 0
+ placeholders=','.join('?' for _ in SELECTIVE_RESTORE_SETTINGS_KEYS)
+ rows=source.execute(f'SELECT key,value FROM site_settings WHERE key IN ({placeholders})',tuple(SELECTIVE_RESTORE_SETTINGS_KEYS)).fetchall()
+ for row in rows:
+  key=row['key']; value=safe(row['value'],1500)
+  if not value: continue
+  current=target.execute('SELECT value FROM site_settings WHERE key=?',(key,)).fetchone()
+  if current is None:
+   target.execute('INSERT INTO site_settings(key,value) VALUES(?,?)',(key,value)); added+=1
+  elif mode=='replace' and current['value']!=value:
+   target.execute('UPDATE site_settings SET value=? WHERE key=?',(value,key)); added+=1
+  # Default mode fills blanks only and never overwrites a non-empty live value.
+  elif mode=='fill_missing' and not safe(current['value']):
+   target.execute('UPDATE site_settings SET value=? WHERE key=?',(value,key)); added+=1
+ return added
+
+
+def selective_restore_page(preview=None, error=''):
+ ctx=base_context()
+ ctx.update(robots='noindex,nofollow',metaTitle='Selective Content Restore | Kenya Schools',activeAdminPage='selective-restore',selectivePreview=preview,selectiveError=error)
+ return render_template('admin-selective-restore.html',**ctx)
+
+@app.get('/admin/selective-restore')
+def admin_selective_restore():
+ r=admin_required()
+ if r:return r
+ return redirect('/admin/data-vault')
+
+@app.post('/admin/selective-restore/preview')
+def admin_selective_restore_preview():
+ r=admin_guard()
+ if r:return r
+ uploaded=request.files.get('backup_file')
+ if not uploaded or not uploaded.filename: return selective_restore_page(error='Choose a backup file first.')
+ filename=safe(uploaded.filename,180)
+ suffix=Path(filename).suffix.lower()
+ if suffix not in ('.sqlite','.db','.json','.zip'):
+  return selective_restore_page(error='Choose a complete ZIP backup, a SQLite .sqlite/.db backup, or a supported JSON backup.')
+ token=secrets.token_hex(20)
+ staged=BACKUP/f'selective-restore-{token}.sqlite'
+ try:
+  raw=uploaded.read(SELECTIVE_RESTORE_MAX_BYTES+1)
+  if len(raw)>SELECTIVE_RESTORE_MAX_BYTES:
+   return selective_restore_page(error='The uploaded backup is larger than the 120 MB upload limit.')
+  if suffix in ('.sqlite','.db'):
+   if not raw.startswith(b'SQLite format 3\x00'):
+    raise ValueError('This file is not a valid SQLite database.')
+   staged.write_bytes(raw)
+  elif suffix=='.json':
+   from base64 import b64decode
+   payload=json.loads(raw.decode('utf-8'))
+   if not isinstance(payload,dict) or payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:
+    raise ValueError('Unrecognised JSON backup format. Use a Kenya Schools JSON backup.')
+   database_encoded=payload.get('database_base64')
+   if not isinstance(database_encoded,str):
+    raise ValueError('The JSON backup does not contain its database snapshot.')
+   staged.write_bytes(b64decode(database_encoded,validate=True))
+  else:
+   # Locate the database and its matching full-backup manifest without
+   # extracting templates, source code, CSS, JavaScript or other app files.
+   with zipfile.ZipFile(BytesIO(raw),'r') as archive:
+    candidates=[]; manifests=[]; total_uncompressed=0
+    for info in archive.infolist():
+     if info.is_dir(): continue
+     member=Path(info.filename)
+     if member.is_absolute() or not member.parts or '..' in member.parts or '\\' in info.filename or ':' in info.filename:
+      raise ValueError('The ZIP backup contains an unsafe file path.')
+     if getattr(info,'flag_bits',0)&0x1:
+      raise ValueError('Encrypted ZIP backups are not supported.')
+     total_uncompressed+=info.file_size
+     if total_uncompressed>1500*1024*1024:
+      raise ValueError('The expanded ZIP backup exceeds the 1.5 GB safety limit.')
+     if member.name.lower()=='database.sqlite': candidates.append((info,member))
+     elif member.name.lower()=='manifest.json': manifests.append((info,member))
+    valid=[]
+    for db_info,db_name in candidates:
+     for manifest_info,manifest_name in manifests:
+      if manifest_name.parent==db_name.parent:
+       try: manifest_data=json.loads(archive.read(manifest_info).decode('utf-8'))
+       except Exception: continue
+       if isinstance(manifest_data,dict) and manifest_data.get('format')=='kenya-schools-full-archive' and manifest_data.get('version')==1:
+        valid.append(db_info); break
+    if len(valid)!=1:
+     raise ValueError('The ZIP must contain exactly one database.sqlite with a matching Kenya Schools full-backup manifest.')
+    with archive.open(valid[0]) as source_file, open(staged,'wb') as target_file:
+     shutil.copyfileobj(source_file,target_file)
+  source=sqlite3.connect(f'file:{staged}?mode=ro',uri=True,timeout=30); source.row_factory=sqlite3.Row
+  try:
+   integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
+   if integrity!='ok': raise ValueError('The uploaded database failed SQLite integrity validation.')
+   accepted=any(selective_restore_table_exists(source,table) for table in (*SELECTIVE_RESTORE_MESSAGE_TABLES,*SELECTIVE_RESTORE_AD_TABLES,'site_settings'))
+   if not accepted: raise ValueError('This database does not contain any supported messages, advertisements or business settings.')
+   summary=selective_restore_source_summary(source)
+  finally: source.close()
+  for old in BACKUP.glob('selective-restore-*.sqlite'):
+   if old!=staged and time.time()-old.stat().st_mtime>6*60*60: old.unlink(missing_ok=True)
+  previous=session.get('selective_restore_token')
+  if previous and re.fullmatch(r'[a-f0-9]{40}',str(previous)):
+   (BACKUP/f'selective-restore-{previous}.sqlite').unlink(missing_ok=True)
+  session['selective_restore_token']=token
+  session['selective_restore_filename']=filename
+  preview={'summary':summary,'filename':filename}
+  return selective_restore_page(preview=preview)
+ except Exception as exc:
+  staged.unlink(missing_ok=True)
+  return selective_restore_page(error=safe(str(exc),500))
+
+@app.post('/admin/selective-restore/apply')
+def admin_selective_restore_apply():
+ r=admin_guard()
+ if r:return r
+ token=str(session.get('selective_restore_token') or '')
+ if not re.fullmatch(r'[a-f0-9]{40}',token): return selective_restore_page(error='Your preview has expired. Upload the backup again.')
+ staged=BACKUP/f'selective-restore-{token}.sqlite'
+ if not staged.is_file(): return selective_restore_page(error='The staged backup is no longer available. Upload it again.')
+ selected={key for key in ('messages','ads','settings') if request.form.get(key)=='1'}
+ if not selected:return selective_restore_page(error='Select at least one category to restore.')
+ settings_mode=request.form.get('settings_mode') if request.form.get('settings_mode') in ('fill_missing','replace') else 'fill_missing'
+ rollback=None
+ try:
+  source=sqlite3.connect(f'file:{staged}?mode=ro',uri=True,timeout=30); source.row_factory=sqlite3.Row
+  try:
+   if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('The staged backup failed integrity validation.')
+   rollback=create_backup()
+   results={'messages':{},'ads':{},'settings':0,'safety_backup':rollback.name}
+   with DB_LOCK:
+    with conn() as target:
+     target.execute('BEGIN IMMEDIATE')
+     if 'messages' in selected: results['messages']=_selective_restore_message_rows(source,target)
+     if 'ads' in selected: results['ads']=_selective_restore_ad_rows(source,target)
+     if 'settings' in selected: results['settings']=_selective_restore_settings(source,target,settings_mode)
+     target.execute('INSERT INTO audit_events(action,record_type,record_id,detail,created_at) VALUES(?,?,?,?,?)',('selective_content_restore','database',None,'Imported only '+', '.join(sorted(selected))+' from '+safe(session.get('selective_restore_filename'),180),now()))
+  finally: source.close()
+  staged.unlink(missing_ok=True)
+  session.pop('selective_restore_token',None); session.pop('selective_restore_filename',None)
+  # Count imported items for the administrator's confirmation screen.
+  flat={'messages':sum(results['messages'].values()),'campaigns':results['ads'].get('site_ads',0),'scenes':results['ads'].get('site_ad_scenes',0),'ad_edits':results['ads'].get('site_ad_versions',0),'ad_clicks':results['ads'].get('site_ad_clicks',0),'ad_impressions':results['ads'].get('site_ad_impressions',0),'settings':results['settings'],'safety_backup':results['safety_backup'],'selected':sorted(selected)}
+  return selective_restore_page(preview={'result':flat})
+ except Exception as exc:
+  log_error(exc,'/admin/selective-restore/apply')
+  return selective_restore_page(error='Nothing was intentionally deleted or replaced. Restore did not finish. '+safe(str(exc),350))
+
+# The committed database.sqlite is a one-time recovery seed. Its contents are
+# merged into the persistent live DB once; future builds never replay it.
+try:
+ _seed_result=import_repository_database_seed(force=False)
+ print('SCHOOLS repository database seed:',_seed_result.get('status'),_seed_result.get('rows_added',0),'records added.')
+except Exception as _seed_error:
+ app.logger.exception('Repository database seed import failed; live database was not intentionally replaced')
+ if PROD:
+  raise RuntimeError('SCHOOLS could not safely import database.sqlite from the GitHub repository. Check the seed database and the writable local data folder; deployment stopped before serving requests.') from _seed_error
+
+def _data_vault_sha256(path):
+ digest=sha256()
+ with Path(path).open('rb') as handle:
+  for chunk in iter(lambda:handle.read(1024*1024),b''):
+   digest.update(chunk)
+ return digest.hexdigest()
+
+
+def _data_vault_database_copy(prefix='vault'):
+ stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+ path=BACKUP/f'{prefix}-{stamp}-{secrets.token_hex(3)}.sqlite'
+ with conn() as live:
+  target=sqlite3.connect(path,timeout=30)
+  try: live.backup(target)
+  finally: target.close()
+ check=sqlite3.connect(f'file:{path}?mode=ro',uri=True)
+ try:
+  if check.execute('PRAGMA integrity_check').fetchone()[0]!='ok' or check.execute('PRAGMA foreign_key_check').fetchone() is not None:
+   raise RuntimeError('The live database did not pass backup integrity checks.')
+  counts={}
+  for row in check.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
+   table=row[0]
+   counts[table]=check.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0]
+ finally: check.close()
+ return path,counts
+
+
+def _data_vault_media_files():
+ files=[]
+ for base,namespace in ((UPLOAD,'uploads'),(BASE/'static'/'images','static/images'),(BASE/'static'/'media','static/media'),(BASE/'static'/'videos','static/videos')):
+  if not base.exists(): continue
+  for item in sorted(base.rglob('*')):
+   if item.is_file():
+    relative=item.relative_to(base).as_posix()
+    files.append((f'{namespace}/{relative}',item))
+ return files
+
+
+def create_data_vault_zip():
+ db_copy,counts=_data_vault_database_copy('vault-archive-db')
+ stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+ dest=BACKUP/f'kenya-schools-project-{stamp}-{secrets.token_hex(3)}.zip'
+ media_manifest=[]
+ total_media_bytes=0
+ try:
+  media_files=_data_vault_media_files()
+  # Include the application source and deployment files, but never secrets,
+  # Git history, temporary folders or stale database copies.
+  excluded_dirs={'.git','.venv','venv','env','node_modules','__pycache__','.pytest_cache','.mypy_cache','.ruff_cache','storage','backups','flask_sessions','instance'}
+  media_roots=('uploads/','static/images/','static/media/','static/videos/')
+  project_files=[]
+  for item in sorted(BASE.rglob('*')):
+   if not item.is_file(): continue
+   relative=item.relative_to(BASE)
+   parts=relative.parts
+   if any(part in excluded_dirs for part in parts): continue
+   name=relative.name.lower()
+   if name=='.env' or name.startswith('.env.') or name in ('manifest.json','backup-manifest.json','database.sqlite'):
+    continue
+   if name.endswith(('.sqlite','.sqlite3','.db','.pyc','.pyo','.log','.pem','.key')):
+    continue
+   rel=relative.as_posix()
+   if any(rel.startswith(prefix) for prefix in media_roots): continue
+   project_files.append((rel,item))
+  with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as archive:
+   archive.write(db_copy,'database.sqlite')
+   for relative,file_path in project_files:
+    archive.write(file_path,relative)
+   archive.writestr('manifest.json',json.dumps({
+    'format':'kenya-schools-full-archive','version':2,'created_at':now(),
+    'includes':['application source and templates','deployment configuration and required assets','complete live SQLite database','all uploaded files','site-managed static images and media'],
+    'excludes':['.env and other local secrets','Git history','temporary files and cached database copies'],
+    'source_release':APP_RELEASE
+   },ensure_ascii=False,indent=2))
+   for relative,file_path in media_files:
+    digest=_data_vault_sha256(file_path)
+    size=file_path.stat().st_size
+    archive.write(file_path,relative)
+    media_manifest.append({'path':relative,'sha256':digest,'size_bytes':size})
+    total_media_bytes+=size
+   archive.writestr('backup-manifest.json',json.dumps({
+    'format':'kenya-schools-data-vault','version':2,
+    'database':{'sha256':_data_vault_sha256(db_copy),'size_bytes':db_copy.stat().st_size,'table_count':len(counts),'record_counts':counts},
+    'media_file_count':len(media_manifest),'media_total_bytes':total_media_bytes,
+    'media_files':[item['path'] for item in media_manifest],
+    'media_checksums':{item['path']:item['sha256'] for item in media_manifest},
+    'created_at':now()
+   },ensure_ascii=False,indent=2))
+  return dest,counts,len(media_manifest)
+ except Exception:
+  dest.unlink(missing_ok=True)
+  raise
+ finally:
+  db_copy.unlink(missing_ok=True)
+
+
+def create_data_vault_json():
+ from base64 import b64encode
+ db_copy,counts=_data_vault_database_copy('vault-json-db')
+ stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+ dest=BACKUP/f'kenya-schools-data-vault-{stamp}-{secrets.token_hex(3)}.json'
+ files=[]
+ total_bytes=0
+ try:
+  for relative,file_path in _data_vault_media_files():
+   size=file_path.stat().st_size
+   total_bytes+=size
+   if total_bytes>300*1024*1024:
+    raise ValueError('This site has more than 300 MB of media. Use the complete ZIP format for this backup; it preserves the same files without JSON base64 expansion.')
+   files.append({'path':relative,'size_bytes':size,'sha256':_data_vault_sha256(file_path),'base64':b64encode(file_path.read_bytes()).decode('ascii')})
+  payload={'format':'kenya-schools-backup','version':2,'created_at':now(),'database_sha256':_data_vault_sha256(db_copy),
+           'database_base64':b64encode(db_copy.read_bytes()).decode('ascii'),'table_count':len(counts),
+           'record_counts':counts,'files':files,
+           'note':'Contains the full SQLite database and all uploads/static media in this application data snapshot. Application source code remains in GitHub.'}
+  dest.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+  return dest,counts,len(files)
+ except Exception:
+  dest.unlink(missing_ok=True)
+  raise
+ finally:
+  db_copy.unlink(missing_ok=True)
+
+
+def _data_vault_safe_relative(raw):
+ raw=str(raw or '').replace('\\','/')
+ candidate=Path(raw)
+ if not raw or raw.startswith('/') or ':' in raw or candidate.is_absolute() or any(part in ('','.','..') for part in candidate.parts):
+  raise ValueError('The backup contains an unsafe media path.')
+ return candidate
+
+
+def _data_vault_stage_file(relative, source_stream, media_root, namespace):
+ relative=_data_vault_safe_relative(relative)
+ parts=relative.parts
+ if namespace=='uploads':
+  staged_relative=relative
+  destination=media_root/'uploads'/staged_relative
+  destination.parent.mkdir(parents=True,exist_ok=True)
+  with open(destination,'wb') as output: shutil.copyfileobj(source_stream,output)
+  return ('uploads',staged_relative,destination)
+ if namespace=='static':
+  if len(parts)<3 or parts[0]!='static' or parts[1] not in ('images','media','videos'):
+   return None
+  destination=media_root/Path(*parts)
+  destination.parent.mkdir(parents=True,exist_ok=True)
+  with open(destination,'wb') as output: shutil.copyfileobj(source_stream,output)
+  return ('static',Path(*parts),destination)
+ return None
+
+
+def _data_vault_extract_json(payload, staged_db, media_root):
+ from base64 import b64decode
+ encoded=payload.get('database_base64')
+ if not isinstance(encoded,str): raise ValueError('The JSON backup has no database_base64 snapshot.')
+ try: database_bytes=b64decode(encoded,validate=True)
+ except Exception as exc: raise ValueError('The JSON database snapshot is not valid base64.') from exc
+ if payload.get('database_sha256') and sha256(database_bytes).hexdigest()!=payload.get('database_sha256'):
+  raise ValueError('The JSON database checksum does not match its manifest.')
+ staged_db.write_bytes(database_bytes)
+ media_files=[]; static_media_files=[]
+ records=payload.get('files')
+ if isinstance(records,list):
+  iterable=[]
+  for item in records:
+   if not isinstance(item,dict) or not isinstance(item.get('path'),str) or not isinstance(item.get('base64'),str):
+    raise ValueError('A JSON media file entry is malformed.')
+   iterable.append((item['path'],item['base64'],item.get('sha256')))
+  for name,encoded_file,expected_hash in iterable:
+   try:data=b64decode(encoded_file,validate=True)
+   except Exception as exc:raise ValueError(f'Invalid media encoding for {name}.') from exc
+   if expected_hash and sha256(data).hexdigest()!=expected_hash:raise ValueError(f'Media checksum failed for {name}.')
+   from io import BytesIO as _BytesIO
+   staged=_data_vault_stage_file(name,_BytesIO(data),media_root,'uploads' if name.startswith('uploads/') else 'static')
+   if staged:
+    kind,relative,path=staged
+    (media_files if kind=='uploads' else static_media_files).append((relative,path))
+ else:
+  # Version 1 JSON backups stored only a flat uploads filename dictionary.
+  legacy=payload.get('uploads') or {}
+  if not isinstance(legacy,dict): raise ValueError('The legacy uploads section is invalid.')
+  for name,encoded_file in legacy.items():
+   try:data=b64decode(encoded_file,validate=True)
+   except Exception as exc:raise ValueError(f'Invalid legacy upload encoding for {name}.') from exc
+   from io import BytesIO as _BytesIO
+   staged=_data_vault_stage_file('uploads/'+str(name),_BytesIO(data),media_root,'uploads')
+   if staged:
+    kind,relative,path=staged; media_files.append((relative,path))
+ return media_files,static_media_files
+
+
+def _data_vault_extract_zip(zip_path, staged_db, media_root):
+ media_files=[]; static_media_files=[]; archive_media_names=set()
+ with zipfile.ZipFile(zip_path,'r') as archive:
+  infos=[]; database_candidates=[]; manifest_candidates=[]; total=0
+  if len(archive.infolist())>50000: raise ValueError('The ZIP contains too many entries to process safely.')
+  for info in archive.infolist():
+   if info.is_dir(): continue
+   relative=_data_vault_safe_relative(info.filename)
+   if getattr(info,'flag_bits',0)&0x1: raise ValueError('Encrypted ZIP backups are not supported.')
+   total+=info.file_size
+   if total>1500*1024*1024: raise ValueError('The expanded ZIP exceeds the 1.5 GB safety limit.')
+   infos.append((info,relative))
+   if relative.name.lower()=='database.sqlite': database_candidates.append((info,relative))
+   elif relative.name.lower()=='manifest.json': manifest_candidates.append((info,relative))
+  matches=[]
+  for db_info,db_path in database_candidates:
+   for manifest_info,manifest_path in manifest_candidates:
+    if manifest_path.parent==db_path.parent:
+     try: data=json.loads(archive.read(manifest_info).decode('utf-8'))
+     except Exception: continue
+     if isinstance(data,dict) and data.get('format')=='kenya-schools-full-archive' and data.get('version') in (1,2):
+      matches.append((db_info,db_path,manifest_info,data)); break
+  if len(matches)>1:
+   raise ValueError('The ZIP contains more than one recognised Kenya Schools backup. Keep only one database snapshot in the archive.')
+  if len(matches)==1:
+   db_info,db_path,manifest_info,manifest=matches[0]
+  elif len(database_candidates)==1:
+   # Compatibility mode for a project/source ZIP: accept one uniquely named
+   # database.sqlite and validate its schema/integrity in the restore handler.
+   # Code, templates and scripts in that archive are never extracted or run.
+   db_info,db_path=database_candidates[0]
+   manifest_info=None; manifest={}
+  else:
+   raise ValueError('The ZIP must contain exactly one database.sqlite. A recognised Kenya Schools backup manifest is optional for project/source archives; ambiguous ZIPs are rejected.')
+  backup_manifest_info=None; backup_manifest=None
+  for info,relative in infos:
+   if relative.parent==db_path.parent and relative.name.lower()=='backup-manifest.json':
+    backup_manifest_info=info
+    try: backup_manifest=json.loads(archive.read(info).decode('utf-8'))
+    except Exception as exc: raise ValueError('The backup-manifest.json file is unreadable.') from exc
+    if not isinstance(backup_manifest,dict) or backup_manifest.get('format') not in ('kenya-schools-data-vault','kenya-schools-backup-manifest'):
+     raise ValueError('The backup manifest format is not supported.')
+    break
+  with archive.open(db_info) as source, open(staged_db,'wb') as output: shutil.copyfileobj(source,output)
+  for info,relative in infos:
+   if info is db_info or info is manifest_info or info is backup_manifest_info: continue
+   parts=relative.parts
+   if 'uploads' in parts:
+    index=parts.index('uploads')
+    inside=Path(*parts[index+1:])
+    if not inside.parts: raise ValueError('The ZIP has an empty upload path.')
+    with archive.open(info) as source:
+     staged=_data_vault_stage_file(inside.as_posix(),source,media_root,'uploads')
+    if staged:
+     _kind,child,path=staged; media_files.append((child,path)); archive_media_names.add('uploads/'+child.as_posix())
+   elif 'static' in parts:
+    index=parts.index('static')
+    child=Path(*parts[index:])
+    if len(child.parts)>=3 and child.parts[1] in ('images','media','videos'):
+     with archive.open(info) as source: staged=_data_vault_stage_file(child.as_posix(),source,media_root,'static')
+     if staged:
+      _kind,relative_path,path=staged; static_media_files.append((relative_path,path)); archive_media_names.add(relative_path.as_posix())
+  if backup_manifest:
+   database_meta=backup_manifest.get('database') or {}
+   if database_meta.get('size_bytes') is not None and int(database_meta['size_bytes'])!=staged_db.stat().st_size:
+    raise ValueError('The database file size does not match the backup manifest.')
+   expected_hash=database_meta.get('sha256')
+   if expected_hash and _data_vault_sha256(staged_db)!=expected_hash:
+    raise ValueError('The database checksum does not match the backup manifest.')
+   record_counts=database_meta.get('record_counts') or {}
+   check=sqlite3.connect(f'file:{staged_db}?mode=ro',uri=True)
+   try:
+    for table,expected in record_counts.items():
+     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,127}',str(table)):
+      raise ValueError('The backup manifest contains an invalid table name.')
+     exists=check.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone()
+     if not exists: raise ValueError(f'The database is missing manifest table {table}.')
+     actual=check.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0]
+     if actual!=int(expected): raise ValueError(f'Table {table} count mismatch: expected {expected}, found {actual}.')
+   finally: check.close()
+   expected_media=backup_manifest.get('media_files')
+   if isinstance(expected_media,list):
+    missing=sorted(set(expected_media)-archive_media_names)
+    if missing: raise ValueError(f'The ZIP is missing {len(missing)} manifest-listed media files; first: {missing[0]}.')
+    if backup_manifest.get('media_file_count') is not None and int(backup_manifest['media_file_count'])!=len(archive_media_names):
+     raise ValueError('The ZIP media file count does not match its backup manifest.')
+   expected_media_hashes=backup_manifest.get('media_checksums') or {}
+   if not isinstance(expected_media_hashes,dict): raise ValueError('The media checksum manifest is malformed.')
+   for relative,expected_hash in expected_media_hashes.items():
+    safe_path=_data_vault_safe_relative(relative)
+    candidate=media_root/safe_path
+    if not candidate.is_file() or _data_vault_sha256(candidate)!=str(expected_hash):
+     raise ValueError(f'Media checksum validation failed for {relative}.')
+ return media_files,static_media_files
+
+
+def _data_vault_storage_status():
+ stat=os.statvfs(DATA)
+ with conn() as c:
+  tables=[row['name'] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+  counts={table:c.execute('SELECT COUNT(*) FROM "'+table.replace('"','""')+'"').fetchone()[0] for table in tables}
+  setting=c.execute("SELECT value FROM site_settings WHERE key='repo_database_seed_imported_at'").fetchone()
+  latest=c.execute("SELECT detail,created_at FROM audit_events WHERE action IN ('database_restored','repository_database_seed_imported') ORDER BY id DESC LIMIT 1").fetchone()
+ return {
+  'data_path':str(DATA),'database_path':str(DB),'persistent_mount':bool(DATA.is_mount()),'local_storage':not bool(DATA.is_mount()),
+  'database_exists':DB.is_file(),'database_bytes':DB.stat().st_size if DB.is_file() else 0,
+  'disk_free_bytes':stat.f_bavail*stat.f_frsize,'disk_total_bytes':stat.f_blocks*stat.f_frsize,
+  'table_count':len(tables),'record_total':sum(counts.values()),'counts':counts,
+  'repo_seed_imported_at':setting['value'] if setting else '',
+  'repo_seed_available':(BASE/'database.sqlite').is_file(),
+  'latest_restore':dict(latest) if latest else None,
+  'backup_count':len(list(BACKUP.glob('schools-*.sqlite')))
+ }
+
+
+@app.get('/admin/data-vault')
+def admin_data_vault():
+ r=admin_required()
+ if r:return r
+ try: status=_data_vault_storage_status()
+ except Exception as exc:
+  log_error(exc,'/admin/data-vault/status')
+  return error_page('Storage health check failed','The live database could not be inspected. Check the system error log.',500)
+ context=base_context()
+ errors=[]
+ with conn() as c: errors=[dict(row) for row in c.execute('SELECT level,message,route,created_at FROM admin_errors ORDER BY id DESC LIMIT 8').fetchall()]
+ backups=[]
+ for item in sorted(BACKUP.glob('schools-*.sqlite'),key=lambda f:f.stat().st_mtime,reverse=True)[:12]:
+  backups.append({'name':item.name,'size_kb':round(item.stat().st_size/1024),'modified':datetime.fromtimestamp(item.stat().st_mtime,timezone.utc).strftime('%d %b %Y · %H:%M UTC')})
+ context.update(robots='noindex,nofollow',metaTitle='Data Vault | Kenya Schools',activeAdminPage='data-vault',vault=status,vaultErrors=errors,vaultBackups=backups)
+ return render_template('admin-data-vault.html',**context)
+
+
+@app.post('/admin/data-vault/backup/sqlite')
+def admin_data_vault_backup_sqlite():
+ r=admin_guard()
+ if r:return r
+ try:
+  path=create_backup()
+  audit('data_vault_sqlite_export','database',None,path.name)
+  return send_file(path,as_attachment=True,download_name=path.name,mimetype='application/vnd.sqlite3')
+ except Exception as exc:
+  log_error(exc,'/admin/data-vault/backup/sqlite')
+  return error_page('SQLite export failed','The database snapshot failed validation and was not offered for download.',500)
+
+
+@app.post('/admin/data-vault/backup/json')
+def admin_data_vault_backup_json():
+ r=admin_guard()
+ if r:return r
+ try:
+  path,counts,media_count=create_data_vault_json()
+  audit('data_vault_json_export','database',None,f'{path.name}; {sum(counts.values())} rows; {media_count} media files')
+  return send_file(path,as_attachment=True,download_name=path.name,mimetype='application/json')
+ except Exception as exc:
+  log_error(exc,'/admin/data-vault/backup/json')
+  return error_page('JSON export failed',safe(str(exc),350),500)
+
+
+@app.post('/admin/data-vault/backup/zip')
+def admin_data_vault_backup_zip():
+ r=admin_guard()
+ if r:return r
+ try:
+  path,counts,media_count=create_data_vault_zip()
+  audit('data_vault_zip_export','database',None,f'{path.name}; {sum(counts.values())} rows; {media_count} media files')
+  return send_file(path,as_attachment=True,download_name=path.name,mimetype='application/zip')
+ except Exception as exc:
+  log_error(exc,'/admin/data-vault/backup/zip')
+  return error_page('Complete ZIP export failed',safe(str(exc),350),500)
+
+
+@app.post('/admin/data-vault/import-repository-seed')
+def admin_data_vault_import_repository_seed():
+ r=admin_guard()
+ if r:return r
+ try:
+  safety=create_backup()
+  result=import_repository_database_seed(force=True)
+  audit('repository_database_seed_imported_manually','database',None,f"{result.get('rows_added',0)} added; {result.get('rows_matched',0)} matched; safety copy {safety.name}")
+  return redirect('/admin/data-vault?seeded=1&added='+str(result.get('rows_added',0))+'&matched='+str(result.get('rows_matched',0)))
+ except Exception as exc:
+  log_error(exc,'/admin/data-vault/import-repository-seed')
+  return error_page('Repository import failed','The current database was retained. '+safe(str(exc),300),400)
+
+
+
 @app.post('/admin/data-vault/restore')
 def admin_data_vault_restore():
  r=admin_guard()
