@@ -8,7 +8,7 @@
         <div>
           <div class="eyebrow">KENYA SCHOOLS · FIRST-PARTY DATA</div>
           <h1>Data Vault</h1>
-          <p>One home for the live database, verified storage, full exports and safe recovery.</p>
+          <p>One home for the live database, downloadable backups and safe recovery.</p>
         </div>
         <a class="button button-outline" href="/admin">Back to dashboard</a>
       </section>
@@ -27,7 +27,7 @@
       {% endif %}
 
       <section class="admin-panel">
-        <div class="admin-panel-heading"><div><div class="eyebrow">LIVE STORAGE</div><h2>Where the live data actually lives</h2></div><span class="status-pill {{ 'approved' if vault.persistent_mount else 'pending' }}">{{ 'Persistent disk verified' if vault.persistent_mount else 'Mount not verified' }}</span></div>
+        <div class="admin-panel-heading"><div><div class="eyebrow">LIVE STORAGE</div><h2>Where the live data actually lives</h2></div><span class="status-pill approved">Local data folder active</span></div>
         <div class="admin-stats">
           <div><small>Published institutions database</small><strong>{{ '{:,}'.format(vault.counts.get('schools',0)) }}</strong></div>
           <div><small>Reviews in database</small><strong>{{ '{:,}'.format(vault.counts.get('institution_reviews',0)) }}</strong></div>
@@ -36,10 +36,10 @@
         </div>
         <div class="restore-panel">
           <p><strong>Live database:</strong> <code>{{ vault.database_path }}</code></p>
-          <p><strong>Persistent data directory:</strong> <code>{{ vault.data_path }}</code></p>
+          <p><strong>Active data folder:</strong> <code>{{ vault.data_path }}</code></p>
           <p><strong>Database size:</strong> {{ (vault.database_bytes / 1048576)|round(2) }} MB · <strong>Disk free:</strong> {{ (vault.disk_free_bytes / 1073741824)|round(2) }} GB of {{ (vault.disk_total_bytes / 1073741824)|round(2) }} GB</p>
           <p><strong>GitHub seed import:</strong> {% if vault.repo_seed_imported_at %}completed {{ vault.repo_seed_imported_at }}{% else %}not recorded yet{% endif %} · {% if vault.repo_seed_available %}<code>/database.sqlite</code> is present in the deployed repository{% else %}no repository-root database.sqlite found{% endif %}.</p>
-          <p class="admin-muted">A GitHub rebuild must never switch the live database to the repository checkout or /tmp. In production, the app now refuses to start unless the configured persistent disk is mounted and writable.</p>
+          <p class="admin-muted">The live database runs from this service's writable local folder. Render Free storage is temporary, so download your SQLite, JSON and whole-project ZIP backups and keep them somewhere outside Render before a rebuild or redeploy.</p>
         </div>
         {% if vault.repo_seed_available %}
         <form method="post" action="/admin/data-vault/import-repository-seed" onsubmit="return confirm('Merge the database.sqlite stored in GitHub into the live database? Existing live records will be retained, and a safety backup will be created first.')">
@@ -54,9 +54,9 @@
         <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
           <div class="restore-panel"><h3>SQLite database</h3><p>Exact database snapshot for database tools, migration and direct recovery. Does not contain uploaded media bytes.</p><form method="post" action="/admin/data-vault/backup/sqlite"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download .sqlite</button></form></div>
           <div class="restore-panel"><h3>Portable JSON</h3><p>Database plus media encoded into JSON. Convenient for data interchange; larger than ZIP because files are base64 encoded.</p><form method="post" action="/admin/data-vault/backup/json"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download .json</button></form></div>
-          <div class="restore-panel"><h3>Complete data ZIP</h3><p>Full database, every uploaded file and managed static image/media, with checksums and table counts for validation.</p><form method="post" action="/admin/data-vault/backup/zip"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download complete .zip</button></form></div>
+          <div class="restore-panel"><h3>Whole-project ZIP</h3><p>Application files, templates, deployment configuration, live database, every upload and managed static media. Local secrets and Git history are excluded.</p><form method="post" action="/admin/data-vault/backup/zip"><input type="hidden" name="_csrf" value="{{ csrfToken }}"><button class="button button-dark" type="submit">Download complete .zip</button></form></div>
         </div>
-        <p class="admin-muted">The application source code and deployment configuration remain version-controlled in GitHub. The data ZIP carries the live database and media; it does not overwrite running Python, templates or JavaScript during restore.</p>
+        <p class="admin-muted">The whole-project ZIP includes the application source and deployment files as well as live data. On restore, the site validates and activates its database and media; it never executes or overwrites running application code from an uploaded archive.</p>
       </section>
 
       <section class="admin-panel">
@@ -70,14 +70,14 @@
           <input type="hidden" name="_csrf" value="{{ csrfToken }}">
           <label for="vault-backup-file"><strong>Choose backup file</strong></label>
           <input id="vault-backup-file" type="file" name="backup_file" accept=".sqlite,.db,.json,.zip,application/zip,application/json,application/vnd.sqlite3" required>
-          <small class="admin-field-help">Accepted: .sqlite, .db, .json, or complete .zip · Upload limit: 800 MB · Code archives are not valid data backups.</small>
+          <small class="admin-field-help">Accepted: .sqlite, .db, .json, or complete .zip · Upload limit: 800 MB · A whole-project ZIP made by this Data Vault is accepted; source files inside it are never executed during restore.</small>
           <button class="button button-dark" type="submit">Validate and restore full database</button>
         </form>
       </section>
 
       <section class="admin-panel">
         <h2>Recent safety backups</h2>
-        <p class="admin-muted">Automatic and pre-restore SQLite snapshots saved on the persistent disk.</p>
+        <p class="admin-muted">Automatic and pre-restore SQLite snapshots in the active local data folder. Download copies to keep them outside Render.</p>
         {% if vaultBackups %}<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Backup file</th><th>Size</th><th>Saved</th><th>Action</th></tr></thead><tbody>{% for item in vaultBackups %}<tr><td><code>{{ item.name }}</code></td><td>{{ item.size_kb }} KB</td><td>{{ item.modified }}</td><td><a class="mini-button" href="/admin/backup/files/{{ item.name }}">Download</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty-inline">No automatic safety snapshots have been created yet.</p>{% endif %}
       </section>
 

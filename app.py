@@ -280,21 +280,37 @@ def _writable_directory(path):
   return False
 
 configured_data=os.environ.get('DATA_DIR','').strip()
-# Production has exactly one authoritative data location. Never fall back to
-# the repository checkout or /tmp: those paths can be replaced on a rebuild.
+_candidates=[]
+if configured_data:
+ _configured=Path(configured_data).expanduser().resolve()
+ # A previous deployment may have left DATA_DIR=/var/data in Render's
+ # environment. On the Free plan this is not a mounted disk, so ignore it.
+ if _configured == Path('/var/data') and not _configured.is_mount():
+  print('SCHOOLS storage: /var/data is not mounted; using the local application data folder and downloadable backups.')
+ else:
+  _candidates.append(_configured)
 if PROD:
- DATA=Path(configured_data or '/var/data').expanduser().resolve()
- if not os.path.isabs(str(DATA)) or not _writable_directory(DATA):
-  raise RuntimeError(f'SCHOOLS persistent storage at {DATA} is unavailable or not writable. Attach the Render disk at /var/data and set DATA_DIR=/var/data. Startup stopped to protect records.')
- if not DATA.is_mount():
-  raise RuntimeError(f'SCHOOLS refused to start: {DATA} is not a mounted persistent disk. Attach the Render persistent disk at /var/data; the app will not use temporary storage.')
- print(f'SCHOOLS storage verified: mounted persistent disk at {DATA}.')
+ # Use /var/data only when Render has actually mounted a persistent disk.
+ if Path('/var/data').is_mount():
+  _candidates.append(Path('/var/data'))
+ _candidates.extend([BASE/'storage', Path('/tmp/schools-data')])
 else:
- DATA=Path(configured_data).expanduser().resolve() if configured_data else (BASE/'storage').resolve()
- if not _writable_directory(DATA):
-  raise RuntimeError(f'SCHOOLS data directory is not writable: {DATA}')
- print(f'SCHOOLS development storage: {DATA}')
+ _candidates.append(BASE/'storage')
+DATA=None
+for _candidate in _candidates:
+ _candidate=_candidate.resolve()
+ if _writable_directory(_candidate):
+  DATA=_candidate
+  if _candidate == Path('/var/data'):
+   print('SCHOOLS storage: using the mounted Render data disk at /var/data.')
+  else:
+   print(f'SCHOOLS storage: using the writable local data folder at {_candidate}. Download SQLite, JSON and ZIP backups to keep copies outside Render.')
+  break
+if DATA is None:
+ raise RuntimeError('SCHOOLS cannot find a writable data directory. Check DATA_DIR and the application filesystem permissions.')
 UPLOAD=DATA/'uploads'; BACKUP=DATA/'backups'
+for folder in (UPLOAD,BACKUP):
+ folder.mkdir(parents=True,exist_ok=True)
 for folder in (UPLOAD,BACKUP):
  folder.mkdir(parents=True,exist_ok=True)
 PORT=int(os.environ.get('PORT','10000'))
@@ -320,7 +336,7 @@ def load_persistent_session_key(path):
  except FileExistsError:
   key=key_path.read_bytes()
   if len(key)<32:
-   raise RuntimeError('The stored session key is invalid. Keep the Render persistent disk attached and restore the key file.')
+   raise RuntimeError('The stored session key is invalid. Restore a valid session key in the active data folder.')
   return key
 
 app=Flask(__name__,static_folder='static',static_url_path='')
@@ -3047,7 +3063,7 @@ try:
 except Exception as _seed_error:
  app.logger.exception('Repository database seed import failed; live database was not intentionally replaced')
  if PROD:
-  raise RuntimeError('SCHOOLS could not safely import database.sqlite from the GitHub repository. Check the seed database and persistent disk; deployment stopped before serving requests.') from _seed_error
+  raise RuntimeError('SCHOOLS could not safely import database.sqlite from the GitHub repository. Check the seed database and the writable local data folder; deployment stopped before serving requests.') from _seed_error
 
 def _data_vault_sha256(path):
  digest=sha256()
@@ -3090,14 +3106,39 @@ def _data_vault_media_files():
 def create_data_vault_zip():
  db_copy,counts=_data_vault_database_copy('vault-archive-db')
  stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
- dest=BACKUP/f'kenya-schools-data-vault-{stamp}-{secrets.token_hex(3)}.zip'
+ dest=BACKUP/f'kenya-schools-project-{stamp}-{secrets.token_hex(3)}.zip'
  media_manifest=[]
  total_media_bytes=0
  try:
   media_files=_data_vault_media_files()
+  # Include the application source and deployment files, but never secrets,
+  # Git history, temporary folders or stale database copies.
+  excluded_dirs={'.git','.venv','venv','env','node_modules','__pycache__','.pytest_cache','.mypy_cache','.ruff_cache','storage','backups','flask_sessions','instance'}
+  media_roots=('uploads/','static/images/','static/media/','static/videos/')
+  project_files=[]
+  for item in sorted(BASE.rglob('*')):
+   if not item.is_file(): continue
+   relative=item.relative_to(BASE)
+   parts=relative.parts
+   if any(part in excluded_dirs for part in parts): continue
+   name=relative.name.lower()
+   if name=='.env' or name.startswith('.env.') or name in ('manifest.json','backup-manifest.json','database.sqlite'):
+    continue
+   if name.endswith(('.sqlite','.sqlite3','.db','.pyc','.pyo','.log','.pem','.key')):
+    continue
+   rel=relative.as_posix()
+   if any(rel.startswith(prefix) for prefix in media_roots): continue
+   project_files.append((rel,item))
   with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as archive:
    archive.write(db_copy,'database.sqlite')
-   archive.writestr('manifest.json',json.dumps({'format':'kenya-schools-full-archive','version':2,'created_at':now(),'includes':['complete SQLite database','all uploaded files','site-managed static images and media'],'source_release':APP_RELEASE},ensure_ascii=False,indent=2))
+   for relative,file_path in project_files:
+    archive.write(file_path,relative)
+   archive.writestr('manifest.json',json.dumps({
+    'format':'kenya-schools-full-archive','version':2,'created_at':now(),
+    'includes':['application source and templates','deployment configuration and required assets','complete live SQLite database','all uploaded files','site-managed static images and media'],
+    'excludes':['.env and other local secrets','Git history','temporary files and cached database copies'],
+    'source_release':APP_RELEASE
+   },ensure_ascii=False,indent=2))
    for relative,file_path in media_files:
     digest=_data_vault_sha256(file_path)
     size=file_path.stat().st_size
@@ -3318,7 +3359,7 @@ def _data_vault_storage_status():
   setting=c.execute("SELECT value FROM site_settings WHERE key='repo_database_seed_imported_at'").fetchone()
   latest=c.execute("SELECT detail,created_at FROM audit_events WHERE action IN ('database_restored','repository_database_seed_imported') ORDER BY id DESC LIMIT 1").fetchone()
  return {
-  'data_path':str(DATA),'database_path':str(DB),'persistent_mount':bool(DATA.is_mount()),
+  'data_path':str(DATA),'database_path':str(DB),'persistent_mount':bool(DATA.is_mount()),'local_storage':not bool(DATA.is_mount()),
   'database_exists':DB.is_file(),'database_bytes':DB.stat().st_size if DB.is_file() else 0,
   'disk_free_bytes':stat.f_bavail*stat.f_frsize,'disk_total_bytes':stat.f_blocks*stat.f_frsize,
   'table_count':len(tables),'record_total':sum(counts.values()),'counts':counts,
