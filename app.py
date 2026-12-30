@@ -2946,7 +2946,7 @@ def admin_selective_restore_preview():
   else:
    # Locate the database and its matching full-backup manifest without
    # extracting templates, source code, CSS, JavaScript or other app files.
-   with zipfile.ZipFile(io.BytesIO(raw),'r') as archive:
+   with zipfile.ZipFile(BytesIO(raw),'r') as archive:
     candidates=[]; manifests=[]; total_uncompressed=0
     for info in archive.infolist():
      if info.is_dir(): continue
