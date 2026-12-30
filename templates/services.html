@@ -1,0 +1,35 @@
+{% include 'partials/header.html' %}
+<main class="services-page">
+  <section class="services-hero">
+    <div class="container services-hero-inner">
+      <div class="services-eyebrow">KENYA SCHOOLS · CONNECTED SERVICES</div>
+      <h1>One place to find the services that move education forward.</h1>
+      <p>From discovering the right institution to supporting school operations, student life and the next opportunity, explore the services connected to Kenya Schools.</p>
+      <div class="services-hero-actions"><a class="button button-light" href="/schools">Explore institutions</a><a class="services-text-link" href="/contact">Talk to our team <span aria-hidden="true">↗</span></a></div>
+      <div class="services-hero-note">A connected service directory by Kenya Schools and its named service partners.</div>
+    </div>
+  </section>
+
+  <section class="container services-intro">
+    <div><span class="services-kicker">EXPLORE THE ECOSYSTEM</span><h2>Useful services. Clear next steps.</h2></div>
+    <p>Choose the service that matches what you need. Some services are provided directly through Kenya Schools; others open a dedicated partner website. Each provider remains responsible for its own offers, pricing, availability and fulfilment.</p>
+  </section>
+
+  <section class="container services-grid" aria-label="Kenya Schools services">
+    {% for service in services %}
+    <article class="service-card{% if service.kind == 'external' %} service-card-partner{% endif %}">
+      <div class="service-card-top"><span class="service-card-type">{{ 'PARTNER SERVICE' if service.kind == 'external' else 'KENYA SCHOOLS' }}</span><span class="service-card-index">{{ '%02d'|format(loop.index) }}</span></div>
+      <h2>{{ service.name }}</h2>
+      <div class="service-card-audience">{{ service.audience }}</div>
+      <p>{{ service.description }}</p>
+      <a href="{{ service.url }}"{% if service.kind == 'external' %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ service.action }} <span aria-hidden="true">↗</span></a>
+    </article>
+    {% endfor %}
+  </section>
+
+  <section class="container services-trust">
+    <div><span class="services-kicker">CLEAR INFORMATION BUILDS TRUST</span><h2>Know who provides each service.</h2><p>Kenya Schools is an independent discovery platform operated by Toror Technology and Innovations Limited. Partner services may operate on separate websites and under separate terms. Always review the provider's current details before paying, booking, applying or sharing sensitive information.</p></div>
+    <div class="services-trust-links"><a href="/about">About Kenya Schools</a><a href="/help">How the platform works</a><a href="/privacy">Privacy information</a><a href="/contact">Contact the team</a></div>
+  </section>
+</main>
+{% include 'partials/footer.html' %}

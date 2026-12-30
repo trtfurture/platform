@@ -19,12 +19,6 @@
         <p>{{ request.args.get('records','0') }} records across {{ request.args.get('tables','0') }} tables were restored. {{ request.args.get('media','0') }} media files were added. A pre-restore safety copy was made automatically.</p>
       </section>
       {% endif %}
-      {% if request.args.get('seeded') == '1' %}
-      <section class="admin-panel" role="status" style="border-color:#b8d6ca;background:#f4fbf7">
-        <div class="eyebrow">GITHUB DATA IMPORTED</div><h2>The repository database has been reconciled</h2>
-        <p>{{ request.args.get('added','0') }} missing records were added and {{ request.args.get('matched','0') }} existing records were matched. Live records were not intentionally deleted. A safety snapshot was created first.</p>
-      </section>
-      {% endif %}
 
       <section class="admin-panel">
         <div class="admin-panel-heading"><div><div class="eyebrow">LIVE STORAGE</div><h2>Where the live data actually lives</h2></div><span class="status-pill approved">Local data folder active</span></div>
@@ -37,16 +31,10 @@
         <div class="restore-panel">
           <p><strong>Live database:</strong> <code>{{ vault.database_path }}</code></p>
           <p><strong>Active data folder:</strong> <code>{{ vault.data_path }}</code></p>
+          <p><strong>Source control:</strong> GitHub code deployments do not import or replace this live database. Restore only from an administrator-selected backup.</p>
           <p><strong>Database size:</strong> {{ (vault.database_bytes / 1048576)|round(2) }} MB · <strong>Disk free:</strong> {{ (vault.disk_free_bytes / 1073741824)|round(2) }} GB of {{ (vault.disk_total_bytes / 1073741824)|round(2) }} GB</p>
-          <p><strong>GitHub seed import:</strong> {% if vault.repo_seed_imported_at %}completed {{ vault.repo_seed_imported_at }}{% else %}not recorded yet{% endif %} · {% if vault.repo_seed_available %}<code>/database.sqlite</code> is present in the deployed repository{% else %}no repository-root database.sqlite found{% endif %}.</p>
           <p class="admin-muted">The live database runs from this service's writable local folder. Render Free storage is temporary, so download your SQLite, JSON and whole-project ZIP backups and keep them somewhere outside Render before a rebuild or redeploy.</p>
         </div>
-        {% if vault.repo_seed_available %}
-        <form method="post" action="/admin/data-vault/import-repository-seed" onsubmit="return confirm('Merge the database.sqlite stored in GitHub into the live database? Existing live records will be retained, and a safety backup will be created first.')">
-          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-          <button class="button button-outline" type="submit">Merge GitHub database into live storage</button>
-        </form>
-        {% endif %}
       </section>
 
       <section class="admin-panel">

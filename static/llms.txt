@@ -46,6 +46,17 @@ An interest profile is not a university, employer or visa application. No admiss
 - [Portals by Toror Technology](https://portal.kenyanschools.co.ke/) — separate commercial service site for websites, mobile apps, school portals and custom software development.
 - [School portal packages](https://portal.kenyanschools.co.ke/school-portals) — Basic, VIP and VVIP school portal information and demonstrations.
 
+## Connected services for schools, students and families
+- [All Kenya Schools services](https://kenyanschools.co.ke/services) — a service directory connecting institution discovery, school promotion, digital school portals, global opportunities, jobs, private teachers, specialist hiring and named partner services.
+- [Institution advertising and listings](https://kenyanschools.co.ke/advertise) — submit an institution profile and review available promotion options. Paid visibility does not mean institution verification.
+- [School websites and portals](https://portal.kenyanschools.co.ke/school-portals) — digital school website and management portal services from Toror Technology and Innovations Limited.
+- [Education and specialist jobs](https://kenyanschools.co.ke/jobs) — browse published employment opportunities and related professional directories.
+- [Private teachers and tutors](https://kenyanschools.co.ke/private-teachers) — discover reviewed teacher and tutor profiles by subject, curriculum and lesson format.
+- [Specialist hiring](https://kenyanschools.co.ke/specialist-hiring) — discover reviewed specialist professional profiles.
+- [Campus Living](https://trorinovationstech.co.ke/) — connected accommodation and student-living service hub. Confirm property details and availability with the provider.
+- [School travel](https://travel.trorinovationstech.co.ke/) — connected school travel and trip enquiry service.
+- [Luxhari](https://luxhari.co.ke/) — connected school uniform and essentials service.
+
 ## Discovery and data
 - [XML sitemap](https://kenyanschools.co.ke/sitemap.xml) — published canonical pages and image references.
 - [Robots policy](https://kenyanschools.co.ke/robots.txt) — crawler access rules.
