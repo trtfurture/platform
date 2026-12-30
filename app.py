@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-50-fast'
+APP_RELEASE='ks-2026-12-30-kenyanschools-51-admin-indexing'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1275,6 +1275,14 @@ def migrate_schema(c):
    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
    FOREIGN KEY(account_id) REFERENCES workforce_accounts(id) ON DELETE SET NULL
  );
+ CREATE TABLE IF NOT EXISTS google_indexing_queue (
+   id INTEGER PRIMARY KEY AUTOINCREMENT,
+   url TEXT NOT NULL, notification_type TEXT NOT NULL CHECK(notification_type IN ('URL_UPDATED','URL_DELETED')),
+   status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','retry','notified','failed','superseded')),
+   attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT DEFAULT '',
+   last_error TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_at TEXT DEFAULT ''
+ );
+ CREATE INDEX IF NOT EXISTS idx_google_indexing_queue_due ON google_indexing_queue(status,next_attempt_at,id);
  CREATE INDEX IF NOT EXISTS idx_workforce_accounts_role ON workforce_accounts(role,account_status,created_at);
  CREATE INDEX IF NOT EXISTS idx_workforce_profiles_public ON workforce_profiles(review_status,public_visible,county);
  CREATE INDEX IF NOT EXISTS idx_tutor_services_public ON tutor_services(status,subject,county,delivery_mode);
@@ -2021,8 +2029,60 @@ def admin_guard():
  if r:return r
  if not csrf_ok():return error_page('Session check failed','Please reload the admin page and try again.',403)
  return None
+def google_indexing_access_token():
+ raw=os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_JSON','').strip()
+ file_path=os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_FILE','').strip()
+ if not raw and file_path:raw=Path(file_path).read_text(encoding='utf-8')
+ if not raw:
+  raw=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON','').strip()
+  file_path=os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE','').strip()
+  if not raw and file_path:raw=Path(file_path).read_text(encoding='utf-8')
+ if not raw:raise RuntimeError('Google Indexing API credentials are not configured.')
+ info=json.loads(raw)
+ from google.oauth2 import service_account
+ from google.auth.transport.requests import Request as GoogleAuthRequest
+ credentials=service_account.Credentials.from_service_account_info(info,scopes=['https://www.googleapis.com/auth/indexing'])
+ credentials.refresh(GoogleAuthRequest())
+ return credentials.token
+
+def google_indexing_enqueue(url, notification_type):
+ if notification_type not in ('URL_UPDATED','URL_DELETED'):return False
+ parsed=urlparse(url or '')
+ if parsed.scheme!='https' or parsed.netloc.lower()!=urlparse(SITE).netloc.lower():return False
+ stamp=now()
+ with conn() as c:
+  c.execute("UPDATE google_indexing_queue SET status='superseded',updated_at=? WHERE url=? AND status IN ('queued','retry')",(stamp,url))
+  c.execute("INSERT INTO google_indexing_queue(url,notification_type,status,attempts,next_attempt_at,last_error,created_at,updated_at) VALUES(?,?,'queued',0,?,'',?,?)",(url,notification_type,stamp,stamp,stamp))
+ return True
+
+def google_indexing_process_queue(limit=5):
+ with conn() as c:
+  rows=[dict(r) for r in c.execute("SELECT * FROM google_indexing_queue WHERE status IN ('queued','retry') AND (COALESCE(next_attempt_at,'')='' OR next_attempt_at<=?) ORDER BY id LIMIT ?",(now(),max(1,min(int(limit),20)))).fetchall()]
+ if not rows:return 0
+ try:token=google_indexing_access_token()
+ except Exception:return 0
+ sent=0
+ for item in rows:
+  try:
+   payload=json.dumps({'url':item['url'],'type':item['notification_type']}).encode('utf-8')
+   req=urllib.request.Request('https://indexing.googleapis.com/v3/urlNotifications:publish',data=payload,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'},method='POST')
+   with urllib.request.urlopen(req,timeout=8) as response:response.read(200000)
+   with conn() as c:c.execute("UPDATE google_indexing_queue SET status='notified',attempts=attempts+1,last_error='',sent_at=?,updated_at=? WHERE id=?",(now(),now(),item['id']))
+   sent+=1
+  except Exception as exc:
+   attempts=int(item.get('attempts') or 0)+1; code=getattr(exc,'code',0) or 0
+   delay=min(24*60*60,300*(2**min(attempts,8)))
+   status='failed' if attempts>=6 or (400<=code<500 and code not in (401,403,408,429)) else 'retry'
+   with conn() as c:c.execute('UPDATE google_indexing_queue SET status=?,attempts=?,next_attempt_at=?,last_error=?,updated_at=? WHERE id=?',(status,attempts,(datetime.now(timezone.utc)+timedelta(seconds=delay)).isoformat(),safe(str(exc),500),now(),item['id']))
+ return sent
+
 def expire_listings():
- with conn() as c:c.execute("UPDATE schools SET status='expired',updated_at=? WHERE status='published' AND is_seeded=0 AND expires_at<>'' AND expires_at<?",(now(),now()))
+ stamp=now()
+ with conn() as c:
+  c.execute("UPDATE schools SET status='expired',updated_at=? WHERE status='published' AND is_seeded=0 AND expires_at<>'' AND expires_at<?",(stamp,stamp))
+  expired_jobs=[dict(r) for r in c.execute("SELECT id,slug FROM workforce_jobs WHERE status='published' AND ((expires_at<>'' AND expires_at<?) OR (application_deadline<>'' AND application_deadline<date('now'))) ORDER BY id LIMIT 100",(stamp,)).fetchall()]
+  if expired_jobs:c.executemany("UPDATE workforce_jobs SET status='expired',updated_at=? WHERE id=?",[(stamp,r['id']) for r in expired_jobs])
+ for job in expired_jobs:google_indexing_enqueue(current_site()+'/jobs/'+job['slug'],'URL_DELETED')
 expire_listings()
 
 def create_backup():
@@ -2332,6 +2392,8 @@ def maintenance_loop():
    engine_tick=globals().get('global_automation_tick')
    if callable(engine_tick): engine_tick(force=False)
   except Exception as exc: log_error(exc, 'global-opportunities-engine')
+  try: google_indexing_process_queue(limit=5)
+  except Exception as exc: log_error(exc, 'google-indexing-queue')
   if time.monotonic()-last_backup >= 86400:
    try: create_backup(); last_backup=time.monotonic()
    except Exception as exc: log_error(exc, 'scheduled-backup')
@@ -3796,6 +3858,8 @@ def admin_search_performance():
     source_counts=[dict(x) for x in c.execute("SELECT COALESCE(NULLIF(acquisition_source,''),'not_measured') AS source,COUNT(*) AS count FROM global_applicant_intakes WHERE date(created_at)>=date(?) AND date(created_at)<=date(?) GROUP BY COALESCE(NULLIF(acquisition_source,''),'not_measured') ORDER BY count DESC",(report['start_date'],report['end_date'])).fetchall()]
   except Exception:applicant_counts=[];source_counts=[]
  ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Search Visibility | Kenya Schools',activeAdminPage='search-performance',gscProperty=_gsc_site_property(),gscConfigured=bool(os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')),gscReport=report,gscError=settings.get('gsc_last_report_error',''),gscInspection=inspection,gscHistory=history,gscApplicantCounts=applicant_counts,gscSourceCounts=source_counts)
+ with conn() as c:indexing_stats={r['status']:r['n'] for r in c.execute('SELECT status,COUNT(*) AS n FROM google_indexing_queue GROUP BY status').fetchall()}
+ ctx.update(googleIndexingStats=indexing_stats,googleIndexingConfigured=bool(os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_INDEXING_SERVICE_ACCOUNT_FILE') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_JSON') or os.environ.get('GOOGLE_SEARCH_CONSOLE_SERVICE_ACCOUNT_FILE')))
  return render_template('admin-search-performance.html',**ctx)
 
 @app.post('/admin/search-performance/refresh')
@@ -4483,8 +4547,16 @@ def admin_global_feed_add():
 def admin_global_feed_toggle(feed_id):
  r=admin_guard()
  if r:return r
- with conn() as c:c.execute('UPDATE global_feed_sources SET active=CASE active WHEN 1 THEN 0 ELSE 1 END WHERE id=?',(feed_id,))
- global_audit('global_feed_source_toggled','feed',feed_id,'active state toggled')
+ with conn() as c:
+  row=c.execute('SELECT active FROM global_feed_sources WHERE id=?',(feed_id,)).fetchone()
+  if not row:abort(404)
+  if row['active']:
+   c.execute('UPDATE global_feed_sources SET active=0 WHERE id=?',(feed_id,))
+   action='paused'
+  else:
+   c.execute("UPDATE global_feed_sources SET active=1,failure_streak=0,last_error='',last_http_status=0,last_checked_at='' WHERE id=?",(feed_id,))
+   action='reactivated; retry backoff cleared'
+ global_audit('global_feed_source_toggled','feed',feed_id,action)
  return redirect('/admin/global-opportunities#sources')
 
 @app.post('/admin/global-opportunities/matches/<int:match_id>/release')
@@ -4730,7 +4802,7 @@ def global_fetch_feed(feed):
    return super().redirect_request(req,fp,code,msg,headers,absolute)
  opener=urllib.request.build_opener(SafeRedirect())
  req=urllib.request.Request(url,headers={'User-Agent':'KenyaSchools-GlobalOpportunities/2.0 (+https://kenyanschools.co.ke)','Accept':'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9,*/*;q=0.5'})
- with opener.open(req,timeout=18) as response:
+ with opener.open(req,timeout=10) as response:
   data=response.read(2_000_000)
   http_status=getattr(response,'status',200)
  if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
@@ -4765,11 +4837,37 @@ def global_fetch_feed(feed):
   if len(items)>=60:break
  return items,http_status
 
+def global_feed_retry_delay_seconds(feed):
+ # Keep unreliable external sources from slowing the scheduled engine or
+ # flooding the administrator's error log. A manual off/on toggle retries now.
+ streak=max(1,int(feed.get('failure_streak') or 1))
+ status=int(feed.get('last_http_status') or 0)
+ if status in (401,403,404,410):
+  return 7*24*60*60
+ if status==429:
+  return 6*60*60
+ if 500<=status<=599:
+  return min(24*60*60,15*60*(2**min(streak,7)))
+ return min(24*60*60,15*60*(2**min(streak,7)))
+
+def global_feed_is_due(feed, now_dt=None):
+ last=feed.get('last_checked_at') or ''
+ if not last or not int(feed.get('failure_streak') or 0):return True
+ try:
+  checked=datetime.fromisoformat(last.replace('Z','+00:00'))
+  if checked.tzinfo is None:checked=checked.replace(tzinfo=timezone.utc)
+  current=now_dt or datetime.now(timezone.utc)
+  return (current-checked).total_seconds()>=global_feed_retry_delay_seconds(feed)
+ except Exception:
+  return True
+
 def global_run_feed_sources():
  with conn() as c:feeds=[dict(r) for r in c.execute('SELECT * FROM global_feed_sources WHERE active=1 ORDER BY id').fetchall()]
  imported=checked=errors=0
+ current_dt=datetime.now(timezone.utc)
  for feed in feeds:
-  checked+=1; stamp=now(); count=0; err=''
+  if not global_feed_is_due(feed,current_dt):continue
+  checked+=1; stamp=now(); count=0; err=''; http_status=200
   try:
    entries,http_status=global_fetch_feed(feed)
    for item in entries:
@@ -4788,8 +4886,14 @@ def global_run_feed_sources():
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)''',(feed['id'],guid,link,item['published'],feed['source_name'],title,feed['opportunity_type'],feed['country'],feed['source_name'],'Imported feed item — administrator must verify eligibility and details.',deadline,link,summary,stamp,stamp))
      count+=1;imported+=1
   except Exception as exc:
-   err=safe(str(exc),500);errors+=1;log_error(exc,'global-feed-'+str(feed['id']))
+   err=safe(str(exc),500);errors+=1
    http_status=getattr(exc,'code',0) or 0
+   previous_streak=int(feed.get('failure_streak') or 0)
+   previous_status=int(feed.get('last_http_status') or 0)
+   previous_error=safe(feed.get('last_error') or '',500)
+   # Log the first failure and changes in failure type/message, not every retry.
+   if previous_streak==0 or previous_status!=int(http_status) or previous_error!=err:
+    log_error(exc,'global-feed-'+str(feed['id']))
   with conn() as c:
    c.execute("UPDATE global_feed_sources SET last_checked_at=?,last_success_at=CASE WHEN ?='' THEN ? ELSE last_success_at END,last_error=?,items_imported=items_imported+?,failure_streak=CASE WHEN ?='' THEN 0 ELSE failure_streak+1 END,last_error_at=CASE WHEN ?='' THEN last_error_at ELSE ? END,last_item_seen_at=CASE WHEN ?>0 THEN ? ELSE last_item_seen_at END,last_http_status=? WHERE id=?",(stamp,err,stamp,err,count,err,err,stamp,count,stamp,int(http_status or 0),feed['id']))
  return checked,imported,errors
@@ -5475,7 +5579,11 @@ def jobs_category(category_slug):
  titles={'teaching':'Teaching Jobs in Kenya | KenyaSchools','ict':'ICT Jobs in Kenya | KenyaSchools','education-support':'Education Support Jobs in Kenya | KenyaSchools'}
  description={'teaching':'Find reviewed teaching vacancies for teachers and education professionals in Kenya.','ict':'Explore cybersecurity, software engineering, networking, data, cloud and other ICT vacancies in Kenya.','education-support':'Find school administration, laboratory, library, counselling and other education-sector vacancies in Kenya.'}
  canonical=current_site()+'/jobs/category/'+category_slug
- return page('jobs-category',jobs=jobs,category=category,label=labels[category_slug],county=county,q=q,robots='noindex,follow' if noindex else 'index,follow',canonical=canonical,metaTitle=titles[category_slug],metaDescription=description[category_slug])
+ schema={'@context':'https://schema.org','@graph':[
+  {'@type':'CollectionPage','@id':canonical+'#page','name':labels[category_slug],'description':description[category_slug],'url':canonical,'numberOfItems':len(jobs),'mainEntity':{'@type':'ItemList','numberOfItems':len(jobs),'itemListElement':[{'@type':'ListItem','position':i+1,'name':job['title'],'url':current_site()+'/jobs/'+job['slug']} for i,job in enumerate(jobs[:50])]}},
+  {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Jobs','item':current_site()+'/jobs'},{'@type':'ListItem','position':3,'name':labels[category_slug],'item':canonical}]}
+ ]}
+ return page('jobs-category',jobs=jobs,category=category,label=labels[category_slug],county=county,q=q,robots='noindex,follow' if noindex else 'index,follow',structured_data=schema,canonical=canonical,metaTitle=titles[category_slug],metaDescription=description[category_slug])
 
 @app.get('/jobs/<slug>')
 def job_detail(slug):
@@ -5498,8 +5606,14 @@ def job_detail(slug):
   'employmentType':employment_schema.get(item.get('employment_type'), 'FULL_TIME'),'identifier':{'@type':'PropertyValue','name':item['organisation_name'],'value':str(item['id'])},
   'hiringOrganization':{'@type':'Organization','name':item['organisation_name']},
   'url':detail_url}
- if item.get('expires_at'):
-  schema_job['validThrough']=item['expires_at'][:10]
+ valid_through=item.get('application_deadline') or item.get('expires_at') or ''
+ if item.get('application_deadline') and item.get('expires_at'):
+  try:
+   valid_through=min(item['application_deadline'][:10],item['expires_at'][:10])
+  except Exception:pass
+ if valid_through:
+  schema_job['validThrough']=valid_through[:10]
+ schema_job['directApply']=True
  if item.get('employer_website'):
   schema_job['hiringOrganization']['sameAs']=item['employer_website']
  if item.get('workplace_type')=='Remote':
@@ -6001,7 +6115,7 @@ def admin_workforce():
    'tickets':c.execute("SELECT COUNT(*) FROM workforce_support_tickets WHERE status IN ('open','in_progress')").fetchone()[0],
    'commission':c.execute("SELECT COALESCE(SUM(amount_kes),0) FROM workforce_ledger_entries WHERE entry_type='platform_commission'").fetchone()[0],
   }
- settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'workforce_%'")}
+  settings={r['key']:r['value'] for r in c.execute("SELECT key,value FROM site_settings WHERE key LIKE 'workforce_%'").fetchall()}
  ctx=base_context();ctx.update(robots='noindex,nofollow',metaTitle='Employment & Learning Administration | KenyaSchools',metaDescription='Review teachers, professionals, employers, vacancies, tutoring transactions and learning support.',activeAdminPage='workforce',csrfToken=session.get('csrfToken',''),profiles=profiles,employers=employers,jobs=jobs,payments=payments,bookings=bookings,payouts=payouts,tickets=tickets,stats=stats,settings=settings)
  return render_template('admin-workforce.html',**ctx)
 
@@ -6067,6 +6181,8 @@ def admin_workforce_job_review(job_id):
    status='rejected' if decision=='reject' else 'closed'
    c.execute('UPDATE workforce_jobs SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),job_id))
  audit('workforce_job_review','workforce_job',job_id,decision)
+ if decision=='publish':google_indexing_enqueue(current_site()+'/jobs/'+job['slug'],'URL_UPDATED')
+ else:google_indexing_enqueue(current_site()+'/jobs/'+job['slug'],'URL_DELETED')
  return redirect('/admin/workforce#jobs')
 
 @app.post('/admin/workforce/payments/<int:payment_id>/review')
@@ -7658,7 +7774,7 @@ def sitemap():
   fixed=['/','/schools','/find-school','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya','/jobs']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
   live_jobs=[dict(r) for r in c.execute("""SELECT j.slug,j.updated_at FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) ORDER BY j.id DESC""",(t,)).fetchall()]
   tutor_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active'""").fetchone()[0]
-  live_tutors=[r[0] for r in c.execute("""SELECT DISTINCT p.public_slug FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
+  live_tutors=[dict(r) for r in c.execute("""SELECT DISTINCT p.public_slug,p.updated_at FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
   live_professionals=[dict(r) for r in c.execute("""SELECT DISTINCT p.public_slug,p.updated_at FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN ict_profiles ip ON ip.account_id=a.id WHERE a.role='ict_professional' AND a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND ip.verification_status='approved' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
   specialist_slugs=[r[0] for r in c.execute("""SELECT p.public_slug FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.role='education_professional' AND a.account_status='active' AND p.review_status='approved' AND p.public_visible=1 AND sp.verification_status='approved' AND COALESCE(sp.group_slug,'')<>'' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
 
@@ -7703,6 +7819,9 @@ def sitemap():
     county_cluster_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND senior_school_cluster=? AND lower(county)=lower(?) AND (expires_at='' OR expires_at IS NULL OR expires_at>?)",(cluster,county,t)).fetchone()[0]
     if county_cluster_count>=3:fixed.append('/'+cluster.lower()+'-senior-schools-in-'+slugify(county))
  origin=current_site(); entries=[]
+ def sitemap_lastmod_tag(value):
+  raw=str(value or '')[:10]
+  return '<lastmod>'+xml_escape(raw)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',raw) else ''
  for path in fixed:
   entries.append('<url><loc>'+xml_escape(origin+path)+'</loc></url>')
  for r in rows:
@@ -7717,17 +7836,17 @@ def sitemap():
   lastmod_xml='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
  for offer in public_global_offers():
-  entries.append('<url><loc>'+xml_escape(origin+'/global-opportunity/'+str(offer['id']))+'</loc></url>')
+  entries.append('<url><loc>'+xml_escape(origin+'/global-opportunity/'+str(offer['id']))+'</loc>'+sitemap_lastmod_tag(offer.get('updated_at'))+'</url>')
  for job in live_jobs:
   job_url=origin+'/jobs/'+job['slug']; lastmod=(job.get('updated_at') or '')[:10]
   lm='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(job_url)+'</loc>'+lm+'</url>')
- for tutor_slug in live_tutors:
-  entries.append('<url><loc>'+xml_escape(origin+'/private-teachers/'+tutor_slug)+'</loc></url>')
+ for tutor in live_tutors:
+  entries.append('<url><loc>'+xml_escape(origin+'/private-teachers/'+tutor['public_slug'])+'</loc>'+sitemap_lastmod_tag(tutor.get('updated_at'))+'</url>')
  for professional in live_professionals:
-  entries.append('<url><loc>'+xml_escape(origin+'/professionals/ict/'+professional['public_slug'])+'</loc></url>')
+  entries.append('<url><loc>'+xml_escape(origin+'/professionals/ict/'+professional['public_slug'])+'</loc>'+sitemap_lastmod_tag(professional.get('updated_at'))+'</url>')
  for specialist in specialist_slugs:
-  entries.append('<url><loc>'+xml_escape(origin+'/specialist-hiring/profile/'+specialist)+'</loc></url>')
+  entries.append('<url><loc>'+xml_escape(origin+'/specialist-hiring/profile/'+specialist['public_slug'])+'</loc>'+sitemap_lastmod_tag(specialist.get('updated_at'))+'</url>')
  xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">'+''.join(entries)+'</urlset>'
  return app.response_class(xml,mimetype='application/xml')
 @app.get('/robots.txt')
