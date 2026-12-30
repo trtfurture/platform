@@ -2919,16 +2919,59 @@ def admin_selective_restore_preview():
  r=admin_guard()
  if r:return r
  uploaded=request.files.get('backup_file')
- if not uploaded or not uploaded.filename: return selective_restore_page(error='Choose your SQLite backup file first.')
+ if not uploaded or not uploaded.filename: return selective_restore_page(error='Choose a backup file first.')
  filename=safe(uploaded.filename,180)
- if Path(filename).suffix.lower() not in ('.sqlite','.db'): return selective_restore_page(error='Upload a SQLite .sqlite or .db backup. Do not use the full JSON restore file here.')
- raw=uploaded.read(SELECTIVE_RESTORE_MAX_BYTES+1)
- if len(raw)>SELECTIVE_RESTORE_MAX_BYTES: return selective_restore_page(error='The uploaded SQLite file is larger than the 120 MB limit.')
- if not raw.startswith(b'SQLite format 3\x00'): return selective_restore_page(error='This file is not a valid SQLite database.')
+ suffix=Path(filename).suffix.lower()
+ if suffix not in ('.sqlite','.db','.json','.zip'):
+  return selective_restore_page(error='Choose a complete ZIP backup, a SQLite .sqlite/.db backup, or a supported JSON backup.')
  token=secrets.token_hex(20)
  staged=BACKUP/f'selective-restore-{token}.sqlite'
  try:
-  staged.write_bytes(raw)
+  raw=uploaded.read(SELECTIVE_RESTORE_MAX_BYTES+1)
+  if len(raw)>SELECTIVE_RESTORE_MAX_BYTES:
+   return selective_restore_page(error='The uploaded backup is larger than the 120 MB upload limit.')
+  if suffix in ('.sqlite','.db'):
+   if not raw.startswith(b'SQLite format 3\x00'):
+    raise ValueError('This file is not a valid SQLite database.')
+   staged.write_bytes(raw)
+  elif suffix=='.json':
+   from base64 import b64decode
+   payload=json.loads(raw.decode('utf-8'))
+   if not isinstance(payload,dict) or payload.get('format')!='kenya-schools-backup' or payload.get('version')!=1:
+    raise ValueError('Unrecognised JSON backup format. Use a Kenya Schools JSON backup.')
+   database_encoded=payload.get('database_base64')
+   if not isinstance(database_encoded,str):
+    raise ValueError('The JSON backup does not contain its database snapshot.')
+   staged.write_bytes(b64decode(database_encoded,validate=True))
+  else:
+   # Locate the database and its matching full-backup manifest without
+   # extracting templates, source code, CSS, JavaScript or other app files.
+   with zipfile.ZipFile(io.BytesIO(raw),'r') as archive:
+    candidates=[]; manifests=[]; total_uncompressed=0
+    for info in archive.infolist():
+     if info.is_dir(): continue
+     member=Path(info.filename)
+     if member.is_absolute() or not member.parts or '..' in member.parts or '\\' in info.filename or ':' in info.filename:
+      raise ValueError('The ZIP backup contains an unsafe file path.')
+     if getattr(info,'flag_bits',0)&0x1:
+      raise ValueError('Encrypted ZIP backups are not supported.')
+     total_uncompressed+=info.file_size
+     if total_uncompressed>1500*1024*1024:
+      raise ValueError('The expanded ZIP backup exceeds the 1.5 GB safety limit.')
+     if member.name.lower()=='database.sqlite': candidates.append((info,member))
+     elif member.name.lower()=='manifest.json': manifests.append((info,member))
+    valid=[]
+    for db_info,db_name in candidates:
+     for manifest_info,manifest_name in manifests:
+      if manifest_name.parent==db_name.parent:
+       try: manifest_data=json.loads(archive.read(manifest_info).decode('utf-8'))
+       except Exception: continue
+       if isinstance(manifest_data,dict) and manifest_data.get('format')=='kenya-schools-full-archive' and manifest_data.get('version')==1:
+        valid.append(db_info); break
+    if len(valid)!=1:
+     raise ValueError('The ZIP must contain exactly one database.sqlite with a matching Kenya Schools full-backup manifest.')
+    with archive.open(valid[0]) as source_file, open(staged,'wb') as target_file:
+     shutil.copyfileobj(source_file,target_file)
   source=sqlite3.connect(f'file:{staged}?mode=ro',uri=True,timeout=30); source.row_factory=sqlite3.Row
   try:
    integrity=source.execute('PRAGMA integrity_check').fetchone()[0]
