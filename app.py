@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-30-kenyanschools-52-data-seo'
+APP_RELEASE='ks-2026-12-31-seo-crawlability-1'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -2477,7 +2477,12 @@ def security_headers(resp):
   resp.set_cookie('schools_visit',request._visit_cookie,max_age=31536000,httponly=True,samesite='Lax',secure=PROD)
  if request.cookies.get('schools_analytics') != '1' and request.cookies.get('schools_visit'):
   resp.delete_cookie('schools_visit',path='/')
- if request.path.startswith(('/admin','/track-portal','/conversation','/jobs/account','/classroom/','/invite/dashboard/','/my-opportunities','/api/')):
+ private_page_prefixes=('/admin','/school-owner','/track-portal','/conversation','/jobs/account','/classroom/','/invite/dashboard/','/my-opportunities','/api/')
+ if request.path.startswith(private_page_prefixes):
+  # These routes are protected by server-side authentication or are private
+  # application endpoints. Let crawlers read this signal instead of blocking
+  # them in robots.txt, which would prevent Google from seeing noindex.
+  resp.headers.setdefault('X-Robots-Tag','noindex, nofollow')
   resp.headers['Cache-Control']='private, no-store, max-age=0'
   resp.headers['Pragma']='no-cache'
  if request.endpoint=='static':
@@ -7151,14 +7156,17 @@ def privacy():return page('privacy')
 @app.get('/admin/login')
 def admin_login():
  if session.get('admin'):return redirect('/admin')
- session['csrfToken']=secrets.token_hex(32); response=page('admin-login',error=''); return response
+ session['csrfToken']=secrets.token_hex(32)
+ return page('admin-login',error='',robots='noindex,nofollow',metaTitle='Administrator Sign In | Kenya Schools')
 @app.post('/admin/login')
 @limiter.limit('8 per 15 minutes')
 def admin_login_post():
  username=safe(request.form.get('username'),120); password=request.form.get('password','')
  valid_user=hmac.compare_digest(username.encode(),ADMIN_USERNAME.encode())
  valid_pw=bcrypt.checkpw(password.encode(),ADMIN_PASSWORD_HASH) if ADMIN_PASSWORD_HASH and password else (not PROD and password=='admin12345')
- if not(valid_user and valid_pw):audit('admin_login_failed','admin',None,username); return page('admin-login',error='Those login details did not match.'),401
+ if not(valid_user and valid_pw):
+  audit('admin_login_failed','admin',None,username)
+  return page('admin-login',error='Those login details did not match.',robots='noindex,nofollow',metaTitle='Administrator Sign In | Kenya Schools'),401
  session.clear()
  try: app.session_interface.regenerate(session)
  except Exception: pass
@@ -8141,14 +8149,11 @@ def sitemap():
  return app.response_class(xml,mimetype='application/xml')
 @app.get('/robots.txt')
 def robots():
+ # Do not block private routes here: robots.txt prevents crawlers from seeing
+ # their noindex headers. Sensitive content remains protected by the route-level
+ # authentication checks; X-Robots-Tag excludes those URLs from search results.
  rules=(f'User-agent: *\n'
         'Allow: /\n'
-        'Disallow: /admin\n'
-        'Disallow: /admin/\n'
-        'Disallow: /school-owner\n'
-        'Disallow: /jobs/account\n'
-        'Disallow: /classroom/\n'
-        'Disallow: /invite/dashboard/\n'
         f'Sitemap: {current_site()}/sitemap.xml\n')
  response=app.response_class(rules,status=200,mimetype='text/plain')
  response.headers['Cache-Control']='public, max-age=300'
