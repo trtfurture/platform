@@ -2,7 +2,7 @@ services:
   - type: web
     name: schoolskenya
     runtime: python
-    plan: starter
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app --workers 1 --threads 8 --timeout 120
     healthCheckPath: /healthz
@@ -19,7 +19,3 @@ services:
         value: https://kenyanschools.co.ke
       - key: PORTALS_SITE_URL
         value: https://portal.kenyanschools.co.ke
-    disk:
-      name: schools-data
-      mountPath: /var/data
-      sizeGB: 1
