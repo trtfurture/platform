@@ -19,3 +19,9 @@ services:
         value: https://kenyanschools.co.ke
       - key: PORTALS_SITE_URL
         value: https://portal.kenyanschools.co.ke
+      - key: GITHUB_BACKUP_TOKEN
+        sync: false
+      - key: GITHUB_BACKUP_REPOSITORY
+        sync: false
+      - key: GITHUB_BACKUP_RELEASE_TAG
+        value: kenya-schools-live-backup
