@@ -36,14 +36,60 @@ def _row_count(db):
         return sum(con.execute('SELECT COUNT(*) FROM "' + t.replace('"','""') + '"').fetchone()[0] for t in tables)
     finally: con.close()
 
+def _github_error(response, operation):
+    """Raise a useful, secret-safe error from GitHub's JSON error response."""
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = response.text[:1500]
+
+    if isinstance(payload, dict):
+        message = payload.get('message', str(payload))
+        details = payload.get('errors')
+        documentation = payload.get('documentation_url')
+    else:
+        message, details, documentation = str(payload), None, None
+
+    accepted = response.headers.get('X-Accepted-GitHub-Permissions', 'not provided')
+    remaining = response.headers.get('X-RateLimit-Remaining', 'not provided')
+    retry_after = response.headers.get('Retry-After', 'not provided')
+    extra = []
+    if details:
+        extra.append(f'details={details}')
+    if documentation:
+        extra.append(f'documentation={documentation}')
+    extra_text = '; ' + '; '.join(extra) if extra else ''
+
+    # Never include request headers or the configured token in diagnostics.
+    raise RuntimeError(
+        f'GitHub {operation} failed: HTTP {response.status_code}; '
+        f'message={message}{extra_text}; '
+        f'accepted_permissions={accepted}; rate_limit_remaining={remaining}; '
+        f'retry_after={retry_after}'
+    )
+
+
 def _release(s, repo, tag):
     r = s.get(f'{API}/repos/{repo}/releases/tags/{tag}', timeout=TIMEOUT)
-    if r.status_code == 200: return r.json()
-    if r.status_code != 404: r.raise_for_status()
-    r = s.post(f'{API}/repos/{repo}/releases', json={'tag_name':tag, 'name':'Kenya Schools live data backup',
-        'body':'Automatically maintained full database and uploads snapshot. Do not edit manually.',
-        'draft':False, 'prerelease':False}, timeout=TIMEOUT)
-    r.raise_for_status(); return r.json()
+    if r.status_code == 200:
+        return r.json()
+    if r.status_code != 404:
+        _github_error(r, 'checking the configured release')
+
+    r = s.post(
+        f'{API}/repos/{repo}/releases',
+        json={
+            'tag_name': tag,
+            'name': 'Kenya Schools live data backup',
+            'body': 'Automatically maintained full database and uploads snapshot. Do not edit manually.',
+            'draft': False,
+            'prerelease': False,
+        },
+        timeout=TIMEOUT,
+    )
+    if not r.ok:
+        _github_error(r, 'creating the release')
+    return r.json()
 
 def _make_archive(db, uploads, destination):
     tmp_db = destination.with_suffix('.sqlite.tmp')
@@ -81,14 +127,19 @@ def push_full_backup(db, uploads):
         upload_url = rel['upload_url'].split('{',1)[0] + '?name=' + archive.name
         with archive.open('rb') as f:
             r = s.post(upload_url, headers={'Content-Type':'application/zip'}, data=f, timeout=TIMEOUT)
-        r.raise_for_status()
+        if not r.ok:
+            _github_error(r, 'uploading the backup asset')
         asset = r.json()
         # Keep the latest three verified snapshots. Never delete before the new
         # asset has been accepted by GitHub.
-        assets = s.get(rel['assets_url'], timeout=TIMEOUT); assets.raise_for_status()
+        assets = s.get(rel['assets_url'], timeout=TIMEOUT)
+        if not assets.ok:
+            _github_error(assets, 'listing release assets')
         ordered = sorted(assets.json(), key=lambda a:a.get('created_at',''), reverse=True)
         for old in ordered[3:]:
-            s.delete(old['url'], timeout=TIMEOUT).raise_for_status()
+            deleted = s.delete(old['url'], timeout=TIMEOUT)
+            if not deleted.ok:
+                _github_error(deleted, 'removing an old backup asset')
         return {'asset':asset.get('name'), 'database_rows':manifest['database_rows'], 'sha256':manifest['database_sha256']}
 
 def restore_if_local_is_empty_or_smaller(db, uploads):
