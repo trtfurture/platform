@@ -22,7 +22,7 @@ from hashlib import sha256
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 BASE=Path(__file__).resolve().parent
-APP_RELEASE='ks-2026-12-31-seo-crawlability-1'
+APP_RELEASE='ks-2027-01-02-global-opportunities-access-1'
 load_dotenv(BASE/'.env')
 PROD=os.environ.get('RENDER')=='true' or bool(os.environ.get('RENDER_EXTERNAL_URL')) or os.environ.get('FLASK_ENV')=='production'
 # Public launch tariff (KES). Keep this table as the single source of truth for
@@ -1984,8 +1984,8 @@ def page(template,**kwargs):
  elif template=='campus':
   ctx.update(metaTitle='Student Accommodation, Hostels & Rentals in Kenya | Kenya Schools',metaDescription='Explore student hostels, rental accommodation and campus-area services. Find places near colleges and universities.')
  elif template=='opportunities-abroad':
-  ctx.update(metaTitle='Study Abroad for Kenyans | Scholarships & Overseas Work | Kenya Schools',
-   metaDescription='Study abroad from Kenya, scholarships and overseas work information. Explore Canada, the UK, USA, Australia and Europe, compare requirements and register interest.',
+  ctx.update(metaTitle='International Opportunities for Kenyans | Kenya Schools',
+   metaDescription='See the destinations where verified international opportunities are currently available. Register your interests for private applicant review.',
    pageImage=current_site()+'/images/kenya-schools-profile.jpg?v=ks-brand-20261229',
    pageImageAlt='Kenya Schools — study abroad, scholarship and overseas opportunity information for Kenyans')
   hub_url=current_site()+'/opportunities-abroad'
@@ -1997,14 +1997,14 @@ def page(template,**kwargs):
    {'@type':'Question','name':'Can Kenyan applicants register interest in study abroad or overseas work information?','acceptedAnswer':{'@type':'Answer','text':'Yes. Applicants can privately submit their study, scholarship or overseas-work interests for review. Submitting an interest profile is not an admission, job or visa application.'}}
   ]
   ctx['structured_data']={'@context':'https://schema.org','@graph':[
-   {'@type':'CollectionPage','@id':hub_url+'#webpage','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':hub_url,'inLanguage':'en-KE','isPartOf':{'@type':'WebSite','@id':current_site()+'/#website'},'about':[{'@type':'Thing','name':'Study abroad for Kenyan students'},{'@type':'Thing','name':'Scholarships for Kenyan applicants'},{'@type':'Thing','name':'Overseas work information'}],'mainEntity':{'@type':'ItemList','name':'Study abroad destination guides','numberOfItems':len(destination_items),'itemListElement':destination_items}},
+   {'@type':'CollectionPage','@id':hub_url+'#webpage','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':hub_url,'inLanguage':'en-KE','isPartOf':{'@type':'WebSite','@id':current_site()+'/#website'},'about':[{'@type':'Thing','name':'Study abroad for Kenyan students'},{'@type':'Thing','name':'Scholarships for Kenyan applicants'},{'@type':'Thing','name':'Overseas work information'}],'mainEntity':{'@type':'ItemList','name':'Destinations with verified opportunities','itemListElement':destination_items}},
    {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Study and Work Abroad','item':hub_url}]},
    {'@type':'FAQPage','mainEntity':faq_items}
   ]}
  elif template=='global-country':
   country_name=kwargs.get('destination',{}).get('name','your destination')
-  ctx.update(metaTitle='Study in '+country_name+' from Kenya | Scholarships & Universities | Kenya Schools',
-   metaDescription='Explore study in '+country_name+' from Kenya. Compare university routes, entry requirements, scholarships and current verified opportunities for Kenyan students.',
+  ctx.update(metaTitle='International Opportunities in '+country_name+' | Kenya Schools',
+   metaDescription='Check destination-level availability for '+country_name+'. Individual opportunity details are shared privately with eligible applicants.',
    pageImage=current_site()+'/images/kenya-schools-profile.jpg?v=ks-brand-20261229',pageImageAlt='Kenya Schools study abroad destination guide for '+country_name)
  elif template=='study-abroad-guide':
   guide=kwargs.get('guide',{}); guide_slug=kwargs.get('guideSlug','study-abroad-for-kenyans'); guide_url=current_site()+'/'+guide_slug
@@ -2018,11 +2018,11 @@ def page(template,**kwargs):
   items=[{'@type':'ListItem','position':i+1,'name':d['name'],'url':current_site()+'/opportunities-abroad/'+d['slug']} for i,d in enumerate(kwargs.get('destinations',[])) if d.get('slug')!='global-multiple-destinations']
   ctx.update(metaTitle='Study Abroad Countries Map for Kenyans | Kenya Schools',metaDescription='Explore overseas study destinations for Kenyan students on an interactive country map. Open destination guides and official scholarship, university and course resources.',canonical=map_url)
   ctx['structured_data']={'@context':'https://schema.org','@graph':[
-   {'@type':'CollectionPage','@id':map_url+'#page','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':map_url,'inLanguage':'en-KE','mainEntity':{'@type':'ItemList','name':'Study abroad destinations','numberOfItems':len(items),'itemListElement':items}},
+   {'@type':'CollectionPage','@id':map_url+'#page','name':ctx['metaTitle'],'description':ctx['metaDescription'],'url':map_url,'inLanguage':'en-KE','mainEntity':{'@type':'ItemList','name':'Destinations with verified opportunities','itemListElement':items}},
    {'@type':'BreadcrumbList','itemListElement':[{'@type':'ListItem','position':1,'name':'Home','item':current_site()+'/'},{'@type':'ListItem','position':2,'name':'Study and Work Abroad','item':current_site()+'/opportunities-abroad'},{'@type':'ListItem','position':3,'name':'World destination map','item':map_url}]}
   ]}
  elif template=='global-listings':
-  ctx.update(metaTitle='Verified Study, Scholarship & Global Opportunity Listings | Kenya Schools',metaDescription='Browse manually reviewed opportunity information and open official institution or employer application pages.')
+  ctx.update(metaTitle='Private Opportunity Access | Kenya Schools',metaDescription='Individual opportunity details are shared privately with eligible applicants after profile review and confirmed access.')
  elif template=='global-offer':
   ctx.setdefault('metaTitle', kwargs.get('offer',{}).get('title','Global Opportunity')+' | Kenya Schools')
   ctx.setdefault('metaDescription', kwargs.get('offer',{}).get('summary','Review opportunity eligibility and official application details.'))
@@ -3794,6 +3794,39 @@ def public_global_offers(country='', offer_type=''):
    filtered.append(row)
  return filtered
 
+def global_public_availability():
+ # Public pages expose only destination-level availability, never listing titles,
+ # providers, direct application URLs, counts or the underlying opportunity rows.
+ flags=global_service_flags()
+ with conn() as c:
+  rows=[dict(r) for r in c.execute("SELECT DISTINCT country,opportunity_type FROM global_opportunities WHERE status='verified' AND (COALESCE(deadline,'')='' OR date(deadline)>=date('now'))").fetchall()]
+ available_names=set()
+ global_available=False
+ for row in rows:
+  kind=row['opportunity_type']
+  allowed=(kind in ('study','scholarship') and flags.get('study_active')) or (kind=='employment' and flags.get('employment_active'))
+  if not allowed:continue
+  country=safe(row.get('country'),80)
+  if country=='Global / multiple destinations':
+   global_available=True
+  elif country in {d['name'] for d in GLOBAL_DESTINATIONS}:
+   available_names.add(country)
+ countries=[dict(d) for d in GLOBAL_DESTINATIONS if d['name'] in available_names]
+ return countries,global_available,available_names
+
+def global_enforce_match_review_queue():
+ # Earlier engine releases were automatic. Re-queue those legacy records unless
+ # the audit log proves that an administrator explicitly released the match.
+ # This is a data correction using existing tables; it does not alter the schema.
+ with conn() as c:
+  cur=c.execute("""UPDATE global_matches SET status='pending_review',reviewed_at='',notified_at=''
+   WHERE status='released' AND NOT EXISTS (
+    SELECT 1 FROM global_service_audit audit
+    WHERE audit.action='global_match_released' AND audit.record_type='match'
+      AND audit.record_id=global_matches.id
+   )""")
+  return cur.rowcount
+
 def global_intake_reference(prefix='GO'):
  return prefix+'-'+datetime.now(timezone.utc).strftime('%y%m')+'-'+secrets.token_hex(3).upper()
 
@@ -4059,27 +4092,27 @@ def admin_leadership_authority_review(reference_id):
 
 @app.get('/study-abroad-for-kenyans')
 def study_abroad_for_kenyans():
- return _study_abroad_guide('study-abroad-for-kenyans')
+ return redirect('/opportunities-abroad',code=302)
 
 @app.get('/scholarships-for-kenyan-students')
 def scholarships_for_kenyan_students():
- return _study_abroad_guide('scholarships-for-kenyan-students')
+ return redirect('/opportunities-abroad',code=302)
 
 @app.get('/study-abroad-courses')
 def study_abroad_courses():
- return _study_abroad_guide('study-abroad-courses')
+ return redirect('/opportunities-abroad',code=302)
 
 @app.get('/study-abroad-universities')
 def study_abroad_universities():
- return _study_abroad_guide('study-abroad-universities')
+ return redirect('/opportunities-abroad',code=302)
 
 @app.get('/international-opportunities-for-kenyans')
 def international_opportunities_for_kenyans():
- return _study_abroad_guide('international-opportunities-for-kenyans')
+ return redirect('/opportunities-abroad',code=302)
 
 @app.get('/overseas-jobs-for-kenyans')
 def overseas_jobs_for_kenyans():
- return _study_abroad_guide('overseas-jobs-for-kenyans')
+ return redirect('/opportunities-abroad',code=302)
 
 def _study_abroad_guide(slug):
  guide=GLOBAL_GUIDES[slug]
@@ -4097,68 +4130,70 @@ def _study_abroad_guide(slug):
  elif slug=='study-abroad-universities':
   resources=[x for x in resources if any(word in (x['name']+' '+x['kind']).lower() for word in ('university','official study portal','programme search','study portal','education authority'))]
  offer_type='scholarship' if slug=='scholarships-for-kenyan-students' else ('employment' if slug=='overseas-jobs-for-kenyans' else ('study' if slug in ('study-abroad-courses','study-abroad-universities') else ''))
- guide_offers=public_global_offers(offer_type=offer_type)[:8] if offer_type else public_global_offers()[:8]
- return page('study-abroad-guide',guide=guide,guideSlug=slug,destinations=destinations,resources=resources,guideOffers=guide_offers,canonical=current_site()+'/'+slug,robots='index,follow')
+ guide_offers=[]
+ return page('study-abroad-guide',guide=guide,guideSlug=slug,destinations=destinations,resources=[],guideOffers=guide_offers,canonical=current_site()+'/'+slug,robots='index,follow')
 
 @app.get('/opportunities-abroad/map')
 def global_destination_map():
- points=[{'name':d['name'],'slug':d['slug'],'lat':d['lat'],'lon':d['lon'],'group':d['group']} for d in GLOBAL_DESTINATIONS if 'lat' in d and 'lon' in d]
- resources={d['slug']:GLOBAL_COUNTRY_RESOURCES.get(d['slug'],[]) for d in GLOBAL_DESTINATIONS}
- return page('global-world-map',destinations=GLOBAL_DESTINATIONS,mapPoints=points,countryResources=resources,includeLeaflet=True,
+ available_destinations,global_available,available_names=global_public_availability()
+ points=[{'name':d['name'],'slug':d['slug'],'lat':d['lat'],'lon':d['lon'],'group':d['group']} for d in available_destinations if 'lat' in d and 'lon' in d]
+ return page('global-world-map',destinations=available_destinations,mapPoints=points,globalAvailable=global_available,includeLeaflet=True,
   canonical=current_site()+'/opportunities-abroad/map',robots='index,follow',
-  metaTitle='Study Abroad Destinations Map | Countries for Kenyan Students | Kenya Schools',
-  metaDescription='Explore study abroad destinations for Kenyan students on an interactive world map. Open country guides, official education portals and scholarship resources.')
+  metaTitle='International Opportunity Destinations | Kenya Schools',
+  metaDescription='See the destinations where verified international opportunities are currently available. Register your interests for private review.')
 
 @app.get('/opportunities-abroad')
 def global_opportunities_home():
- flags=global_service_flags()
- offers=public_global_offers()[:6]
- with conn() as c:
-  counts={
-   'applicants':c.execute('SELECT COUNT(*) FROM global_applicant_intakes').fetchone()[0],
-   'providers':c.execute("SELECT COUNT(*) FROM global_provider_requests WHERE status='approved'").fetchone()[0],
-   'offers':len(offers),
-  }
- return page('opportunities-abroad',destinations=GLOBAL_DESTINATIONS,plans=global_plan_catalog(),
-             offers=offers,flags=flags,counts=counts,
+ available_destinations,global_available,available_names=global_public_availability()
+ return page('opportunities-abroad',destinations=available_destinations,availableDestinations=available_destinations,globalAvailable=global_available,
              canonical=current_site()+'/opportunities-abroad',robots='index,follow')
 
 @app.get('/opportunities-abroad/<country_slug>')
 def global_country_page(country_slug):
  destination=GLOBAL_DESTINATION_BY_SLUG.get(country_slug)
  if not destination: abort(404)
- offers=public_global_offers(country=destination['name'])
- return page('global-country',destination=destination,offers=offers,flags=global_service_flags(),countryResources=GLOBAL_COUNTRY_RESOURCES.get(country_slug,[]),
-             destinations=GLOBAL_DESTINATIONS,canonical=current_site()+'/opportunities-abroad/'+country_slug,
+ _,global_available,available_names=global_public_availability()
+ is_available=(destination['name'] in available_names) or (destination['name']=='Global / multiple destinations' and global_available)
+ if not is_available:return redirect('/opportunities-abroad',code=302)
+ return page('global-country',destination=destination,isAvailable=True,
+             canonical=current_site()+'/opportunities-abroad/'+country_slug,
              robots='index,follow')
 
 @app.get('/opportunities-abroad/listings')
 def global_opportunity_listings():
- offer_type=safe(request.args.get('type'),20)
- if offer_type not in ('','study','scholarship','employment'): offer_type=''
- country=safe(request.args.get('country'),80)
- offers=public_global_offers(country=country,offer_type=offer_type)
- return page('global-listings',offers=offers,destinations=GLOBAL_DESTINATIONS,
-             selectedCountry=country,selectedType=offer_type,flags=global_service_flags(),
-             canonical=current_site()+'/opportunities-abroad/listings',robots='index,follow')
+ # Keep legacy URLs working, but never expose public inventory or filters.
+ response=make_response(page('global-listings',robots='noindex,nofollow',
+             metaTitle='Private Opportunity Access | Kenya Schools'))
+ response.headers['Cache-Control']='private, no-store, max-age=0'
+ return response
 
 @app.get('/opportunities-abroad/type/<offer_type>')
 def seo_abroad_type(offer_type):
- type_map={'scholarships':('scholarship','Scholarships for Kenyan Students','Explore verified scholarship and funding opportunities relevant to Kenyan students. Review eligibility, official provider details and deadlines before applying.'),'study':('study','Study Abroad Opportunities for Kenyans','Explore reviewed overseas study opportunities, courses and institutions for Kenyan applicants.'),'overseas-jobs':('employment','Overseas Jobs for Kenyans','Explore verified overseas employment opportunities that are open to Kenyan applicants. Check eligibility, employer details and official requirements.')}
- config=type_map.get(offer_type)
- if not config:abort(404)
- kind,title,description=config
- offers=public_global_offers(offer_type=kind)
- items=[{**offer,'title':offer['title'],'url':current_site()+'/global-opportunity/'+str(offer['id']),'summary':offer.get('country','')+' · '+offer.get('institution_or_employer','')} for offer in offers]
- return render_workforce_seo_collection(kind='opportunities',title=title,description=description,canonical=current_site()+'/opportunities-abroad/type/'+offer_type,items=items,keywords=[title.lower(),'verified '+title.lower(),'international opportunities for Kenyans'],related=[('All opportunities abroad','/opportunities-abroad'),('Explore destinations','/opportunities-abroad/map')])
+ if offer_type not in ('scholarships','study','overseas-jobs'):abort(404)
+ return redirect('/opportunities-abroad/apply',code=302)
 
 @app.get('/global-opportunity/<int:offer_id>')
 def global_opportunity_detail(offer_id):
- offers=public_global_offers()
- offer=next((row for row in offers if int(row['id'])==offer_id),None)
- if not offer: abort(404)
- return page('global-offer',offer=offer,flags=global_service_flags(),
-             canonical=current_site()+'/global-opportunity/'+str(offer_id),robots='index,follow')
+ global_enforce_match_review_queue()
+ applicant=current_global_applicant()
+ if not applicant:return redirect('/my-opportunities/login')
+ if applicant.get('pathway') in ('study','scholarship'):
+  paid=(applicant.get('status')=='approved' and applicant.get('payment_state')=='confirmed'
+        and applicant.get('monitoring_status')=='active' and applicant.get('monitoring_ends_at','')>now())
+ elif applicant.get('pathway')=='employment':
+  paid=(applicant.get('status')=='approved' and applicant.get('monitoring_status')=='active'
+        and applicant.get('monitoring_ends_at','')>now())
+ else:paid=False
+ if not paid:abort(403)
+ with conn() as c:
+  offer=c.execute("SELECT o.* FROM global_opportunities o JOIN global_matches m ON m.opportunity_id=o.id WHERE o.id=? AND o.status='verified' AND (o.deadline='' OR o.deadline IS NULL OR date(o.deadline)>=date('now')) AND m.applicant_id=? AND m.status='released'",(offer_id,applicant['id'])).fetchone()
+ if not offer:abort(404)
+ response=make_response(page('global-offer',offer=dict(offer),flags=global_service_flags(),
+             canonical=current_site()+'/global-opportunity/'+str(offer_id),robots='noindex,nofollow'))
+ response.headers['Cache-Control']='private, no-store, max-age=0'
+ response.headers['Pragma']='no-cache'
+ response.headers['Vary']='Cookie'
+ return response
 
 @app.get('/opportunities-abroad/apply')
 def global_applicant_form():
@@ -4388,6 +4423,7 @@ def global_traffic_summary():
 def admin_global_opportunities():
  r=admin_required()
  if r:return r
+ global_enforce_match_review_queue()
  with conn() as c:
   applicants=[dict(x) for x in c.execute('SELECT * FROM global_applicant_intakes ORDER BY CASE status WHEN \'new\' THEN 0 WHEN \'reviewing\' THEN 1 ELSE 2 END,id DESC LIMIT 150').fetchall()]
   for item in applicants:
@@ -4410,8 +4446,9 @@ def admin_global_opportunities():
   globalFeeds=[dict(x) for x in c.execute('SELECT * FROM global_feed_sources ORDER BY id DESC').fetchall()]
   deadlineAlerts=[dict(x) for x in c.execute("SELECT id,title,country,opportunity_type,provider_name,deadline FROM global_opportunities WHERE status='verified' AND deadline<>'' AND date(deadline)>=date('now') AND date(deadline)<=date('now','+14 days') ORDER BY date(deadline),id DESC LIMIT 100").fetchall()]
   expiredOpportunityCount=c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='expired'").fetchone()[0]
-  feedFailureCount=c.execute("SELECT COUNT(*) FROM global_feed_sources WHERE active=1 AND failure_streak>0").fetchone()[0]
+  feedFailureCount=c.execute("SELECT COUNT(*) FROM global_feed_sources WHERE active=1 AND failure_streak>0 AND COALESCE(last_http_status,0) NOT IN (401,403,429,404,410)").fetchone()[0]
   feedNeverCheckedCount=c.execute("SELECT COUNT(*) FROM global_feed_sources WHERE active=1 AND COALESCE(last_checked_at,'')=''").fetchone()[0]
+  feedRestrictedCount=c.execute("SELECT COUNT(*) FROM global_feed_sources WHERE active=1 AND last_http_status IN (401,403)").fetchone()[0]
   globalAccounts=[dict(x) for x in c.execute("SELECT id,reference,account_id,full_name,email,phone,pathway,status,monitoring_status,payment_state,created_at FROM global_applicant_intakes ORDER BY id DESC LIMIT 150").fetchall()]
   globalRuns=[dict(x) for x in c.execute('SELECT * FROM global_engine_runs ORDER BY id DESC LIMIT 10').fetchall()]
   globalApplications=[dict(x) for x in c.execute("SELECT ar.*,a.full_name,a.account_id,a.email,a.phone,o.title,o.country FROM global_application_requests ar JOIN global_applicant_intakes a ON a.id=ar.applicant_id JOIN global_matches m ON m.id=ar.match_id JOIN global_opportunities o ON o.id=m.opportunity_id ORDER BY ar.id DESC LIMIT 150").fetchall()]
@@ -4422,7 +4459,11 @@ def admin_global_opportunities():
  interval=max(15,int(global_setting('global_engine_interval_minutes','60')))
  now_utc=datetime.now(timezone.utc)
  for feed in globalFeeds:
+  status_code=int(feed.get('last_http_status') or 0)
   if not feed.get('active'):feed['health_status']='paused'
+  elif status_code in (401,403):feed['health_status']='access restricted · manual review'
+  elif status_code==429:feed['health_status']='rate limited'
+  elif status_code in (404,410):feed['health_status']='source unavailable'
   elif not feed.get('last_checked_at'):feed['health_status']='never checked'
   elif int(feed.get('failure_streak') or 0)>0 or feed.get('last_error'):feed['health_status']='failing'
   else:
@@ -4431,14 +4472,14 @@ def admin_global_opportunities():
     if checked_at.tzinfo is None:checked_at=checked_at.replace(tzinfo=timezone.utc)
     feed['health_status']='overdue' if (now_utc-checked_at).total_seconds()>max(interval*2,interval+15)*60 else 'healthy'
    except Exception:feed['health_status']='check timestamp'
- healthSummary={'failures':feedFailureCount,'never_checked':feedNeverCheckedCount,'overdue':sum(1 for f in globalFeeds if f.get('health_status')=='overdue'),'upcoming_deadlines':len(deadlineAlerts),'expired':expiredOpportunityCount}
+ healthSummary={'failures':feedFailureCount,'restricted':feedRestrictedCount,'never_checked':feedNeverCheckedCount,'overdue':sum(1 for f in globalFeeds if f.get('health_status')=='overdue'),'upcoming_deadlines':len(deadlineAlerts),'expired':expiredOpportunityCount}
  traffic=global_traffic_summary()
  ctx=base_context()
  ctx.update(robots='noindex,nofollow',metaTitle='Global Opportunities Admin | Kenya Schools',activeAdminPage='global-opportunities',
             applicants=applicants,providers=providers,globalOffers=opportunities,globalStats=stats,globalFlags=flags,globalSettings=settings,
             plans=global_plan_catalog(),partnerFees=global_partner_fee_catalog(),traffic=traffic,destinations=GLOBAL_DESTINATIONS,globalMatches=globalMatches,globalPayments=globalPayments,
             globalFeeds=globalFeeds,globalAccounts=globalAccounts,globalRuns=globalRuns,globalApplications=globalApplications,deadlineAlerts=deadlineAlerts,expiredOpportunityCount=expiredOpportunityCount,globalHealth=healthSummary,engineFlash=session.pop('global_engine_flash',''),
-            recoveryCodeFlash=session.pop('global_recovery_code_flash',None))
+            recoveryCodeFlash=session.pop('global_recovery_code_flash',None),globalAdminFlash=session.pop('global_admin_flash',''))
  return render_template('admin-global-opportunities.html',**ctx)
 
 @app.post('/admin/global-opportunities/applicants/<int:applicant_id>/review')
@@ -4452,7 +4493,13 @@ def admin_global_applicant_review(applicant_id):
  with conn() as c:
   cur=c.execute('UPDATE global_applicant_intakes SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),applicant_id))
   if cur.rowcount!=1:abort(404)
+  if status in ('not_suitable','closed'):
+   c.execute("UPDATE global_applicant_intakes SET monitoring_status='rejected' WHERE id=?",(applicant_id,))
+   c.execute("UPDATE global_matches SET status='withdrawn',reviewed_at=? WHERE applicant_id=? AND status IN ('pending_review','released')",(now(),applicant_id))
+  elif status in ('new','reviewing','contacted','needs_info'):
+   c.execute("UPDATE global_applicant_intakes SET monitoring_status=CASE WHEN payment_state='confirmed' THEN 'active' ELSE 'awaiting_payment' END WHERE id=? AND status='approved'",(applicant_id,))
  global_audit('applicant_review_updated','applicant',applicant_id,status)
+ session['global_admin_flash']='Applicant review saved: '+status.replace('_',' ')+'.'
  return redirect('/admin/global-opportunities#applicants')
 
 @app.post('/admin/global-opportunities/providers/<int:provider_id>/review')
@@ -4466,7 +4513,9 @@ def admin_global_provider_review(provider_id):
  with conn() as c:
   cur=c.execute('UPDATE global_provider_requests SET status=?,admin_note=?,updated_at=? WHERE id=?',(status,note,now(),provider_id))
   if cur.rowcount!=1:abort(404)
+  c.execute('UPDATE global_provider_accounts SET active=? WHERE provider_request_id=?',(1 if status=='approved' else 0,provider_id))
  global_audit('provider_verification_decision','provider',provider_id,status)
+ session['global_admin_flash']='Provider decision saved: '+status+'.'
  return redirect('/admin/global-opportunities#providers')
 
 @app.post('/admin/global-opportunities/offers/create')
@@ -4544,7 +4593,12 @@ def admin_global_offer_status(offer_id):
    return error_page('Employment pathway is disabled','Enable the employment pathway in Settings & systems before publishing employment opportunities.',400)
   c.execute('UPDATE global_opportunities SET status=?,verified_by=?,verified_at=?,updated_at=? WHERE id=?',
             (status,safe(session.get('adminUsername') or 'admin',100) if status=='verified' else '',now() if status=='verified' else '',now(),offer_id))
+  if status!='verified':
+   c.execute("UPDATE global_matches SET status='withdrawn',reviewed_at=? WHERE opportunity_id=? AND status IN ('pending_review','released')",(now(),offer_id))
+  else:
+   c.execute("UPDATE global_matches SET status='pending_review',reviewed_at='',notified_at='' WHERE opportunity_id=? AND status='withdrawn' AND applicant_id IN (SELECT id FROM global_applicant_intakes WHERE status='approved' AND monitoring_status='active' AND monitoring_ends_at>? AND (pathway='employment' OR (pathway IN ('study','scholarship') AND payment_state='confirmed')))",(offer_id,now()))
  global_audit('opportunity_status_changed','opportunity',offer_id,status)
+ session['global_admin_flash']='Opportunity status saved: '+status+'.'
  return redirect('/admin/global-opportunities#opportunities')
 
 @app.post('/admin/global-opportunities/compliance')
@@ -4576,7 +4630,7 @@ def admin_global_engine_run():
  r=admin_guard()
  if r:return r
  result=global_automation_tick(force=True,run_type='manual_admin')
- session['global_engine_flash']=result.get('summary') or result.get('error') or 'Engine run completed.'
+ session['global_admin_flash']=result.get('summary') or result.get('error') or 'Engine run completed.'
  return redirect('/admin/global-opportunities#engine')
 
 @app.post('/admin/global-opportunities/feeds/add')
@@ -4609,20 +4663,54 @@ def admin_global_feed_toggle(feed_id):
  global_audit('global_feed_source_toggled','feed',feed_id,action)
  return redirect('/admin/global-opportunities#sources')
 
+@app.post('/admin/global-opportunities/feeds/<int:feed_id>/retry')
+def admin_global_feed_retry(feed_id):
+ r=admin_guard()
+ if r:return r
+ with conn() as c:
+  row=c.execute('SELECT id,source_name,active FROM global_feed_sources WHERE id=?',(feed_id,)).fetchone()
+  if not row:abort(404)
+  if not row['active']:return error_page('Source is paused','Activate the source before retrying it.',400)
+ checked,imported,errors=global_run_feed_sources(force=True,feed_ids={feed_id})
+ detail=f'{row["source_name"]}: {checked} checked, {imported} new draft items, {errors} errors.'
+ global_audit('global_feed_source_manual_retry','feed',feed_id,detail)
+ session['global_admin_flash']=detail
+ return redirect('/admin/global-opportunities#sources')
+
 @app.post('/admin/global-opportunities/matches/<int:match_id>/release')
 def admin_global_match_release(match_id):
  r=admin_guard()
  if r:return r
  with conn() as c:
-  row=c.execute("SELECT m.*,a.email,a.phone,a.full_name,a.pathway,o.title,o.opportunity_type FROM global_matches m JOIN global_applicant_intakes a ON a.id=m.applicant_id JOIN global_opportunities o ON o.id=m.opportunity_id WHERE m.id=?",(match_id,)).fetchone()
+  row=c.execute("SELECT m.*,a.email,a.phone,a.full_name,a.pathway,a.status AS applicant_status,a.monitoring_status,a.payment_state,a.monitoring_ends_at,o.title,o.opportunity_type,o.status AS offer_status,o.deadline FROM global_matches m JOIN global_applicant_intakes a ON a.id=m.applicant_id JOIN global_opportunities o ON o.id=m.opportunity_id WHERE m.id=?",(match_id,)).fetchone()
   if not row:return error_page('Match not found','This match no longer exists.',404)
-  if row['budget_fit']=='over_budget' and request.form.get('confirm_over_budget')!='1':return error_page('Budget confirmation required','This opportunity exceeds the applicant maximum budget. Contact the applicant and explicitly confirm they wish to consider it before release.',400)
   flags=global_service_flags()
-  if row['pathway'] in ('study','scholarship') and (not flags.get('study_active') or not flags.get('plans_active')):return error_page('Study matching is paused','Switch the study pathway and applicant plans back on in Settings & systems to release this match.',400)
+  if row['status']!='pending_review':return error_page('Match already reviewed','Only pending recommendations can be released. Refresh the review queue.',409)
+  if row['applicant_status']!='approved' or row['monitoring_status']!='active' or row['monitoring_ends_at']<=now():return error_page('Applicant access is not active','Approve the applicant and confirm the required service access before releasing a match.',403)
+  if row['offer_status']!='verified' or (row['deadline'] and row['deadline']<datetime.now(timezone.utc).date().isoformat()):return error_page('Opportunity is no longer publishable','Verify that the opportunity is still current before releasing it.',409)
+  if row['pathway'] in ('study','scholarship') and (row['payment_state']!='confirmed' or not flags.get('study_active') or not flags.get('plans_active')):return error_page('Paid study access is required','Confirm an active study plan and keep study matching enabled before releasing this match.',403)
   if row['pathway']=='employment' and not flags.get('employment_active'):return error_page('Employment pathway is paused','Switch the employment pathway back on in Settings & systems to release this match.',400)
-  c.execute("UPDATE global_matches SET status='released',reviewed_at=?,notified_at=? WHERE id=?",(now(),now(),match_id))
-  c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','available',?,?,?,?)",(row['applicant_id'],match_id,row['email'],'A potential opportunity match is ready',row['title'],now()))
+  if row['budget_fit']=='over_budget' and request.form.get('confirm_over_budget')!='1':return error_page('Budget confirmation required','This opportunity exceeds the applicant maximum budget. Contact the applicant and explicitly confirm they wish to consider it before release.',400)
+  stamp=now()
+  c.execute("UPDATE global_matches SET status='released',reviewed_at=?,notified_at=? WHERE id=? AND status='pending_review'",(stamp,stamp,match_id))
+  if not c.execute("SELECT 1 FROM global_notifications WHERE applicant_id=? AND match_id=? AND channel='dashboard' LIMIT 1",(row['applicant_id'],match_id)).fetchone():
+   c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','available',?,?,?,?)",(row['applicant_id'],match_id,row['email'],'A potential opportunity match is ready',row['title'],stamp))
  global_audit('global_match_released','match',match_id,row['title'])
+ session['global_admin_flash']='Match released to the applicant dashboard.'
+ return redirect('/admin/global-opportunities#matches')
+
+@app.post('/admin/global-opportunities/matches/<int:match_id>/reject')
+def admin_global_match_reject(match_id):
+ r=admin_guard()
+ if r:return r
+ note=safe(request.form.get('admin_note'),500)
+ with conn() as c:
+  row=c.execute("SELECT id,status FROM global_matches WHERE id=?",(match_id,)).fetchone()
+  if not row:return error_page('Match not found','This recommendation no longer exists.',404)
+  if row['status']!='pending_review':return error_page('Match already reviewed','Only pending recommendations can be rejected.',409)
+  c.execute("UPDATE global_matches SET status='rejected',reviewed_at=? WHERE id=?",(now(),match_id))
+ global_audit('global_match_rejected','match',match_id,note or 'Administrator rejected recommendation')
+ session['global_admin_flash']='Match rejected and kept out of the applicant dashboard.'
  return redirect('/admin/global-opportunities#matches')
 
 @app.post('/admin/global-opportunities/payments/<int:payment_id>/review')
@@ -4634,6 +4722,8 @@ def admin_global_payment_review(payment_id):
  with conn() as c:
   payment=c.execute('SELECT * FROM global_payment_requests WHERE id=?',(payment_id,)).fetchone()
   if not payment:return error_page('Payment not found','This payment request no longer exists.',404)
+  if payment['status'] not in ('requested','submitted'):
+   return error_page('Payment already reviewed','This payment request has already been confirmed or rejected.',409)
   if decision=='confirm':
    if not safe(payment['submitted_reference'],100):return error_page('Payment reference required','Ask the applicant to submit the transaction reference before confirming payment.',400)
    days=max(30,min(365,int(global_setting('global_monitoring_days','180'))));start=datetime.now(timezone.utc);end=start+timedelta(days=days)
@@ -4651,6 +4741,9 @@ def admin_global_payment_review(payment_id):
    c.execute("UPDATE global_payment_requests SET status='rejected',reviewed_by=?,admin_note=? WHERE id=?",(safe(session.get('adminUsername') or 'admin',100),note,payment_id))
    c.execute("UPDATE global_applicant_intakes SET payment_state='rejected' WHERE id=?",(payment['applicant_id'],))
  global_audit('global_payment_reviewed','payment',payment_id,decision)
+ session['global_admin_flash']='Payment '+decision+'ed.'
+ if decision=='confirm':
+  global_run_matching()
  return redirect('/admin/global-opportunities#payments')
 
 @app.post('/admin/global-opportunities/applicants/<int:applicant_id>/reset-code')
@@ -4673,12 +4766,20 @@ def admin_global_applicant_approve(applicant_id):
  if r:return r
  with conn() as c:row=c.execute('SELECT * FROM global_applicant_intakes WHERE id=?',(applicant_id,)).fetchone()
  if not row:return error_page('Applicant not found','This applicant account no longer exists.',404)
+ if row['status'] in ('not_suitable','closed'):
+  return error_page('Applicant is closed to service','Reopen the applicant review status before approving service access.',409)
  if row['pathway']=='employment':
   days=max(30,min(365,int(global_setting('global_monitoring_days','180'))));start=datetime.now(timezone.utc);end=start+timedelta(days=days)
   with conn() as c:c.execute("UPDATE global_applicant_intakes SET monitoring_status='active',monitoring_starts_at=?,monitoring_ends_at=?,credits_total=0,admin_approved_at=?,status='approved',updated_at=? WHERE id=?",(start.isoformat(),end.isoformat(),now(),now(),applicant_id))
  else:
-  with conn() as c:c.execute("UPDATE global_applicant_intakes SET monitoring_status='awaiting_payment',admin_approved_at=?,status='approved',updated_at=? WHERE id=?",(now(),now(),applicant_id))
+  still_paid=(row['payment_state']=='confirmed' and row['monitoring_ends_at']>now())
+  next_monitoring='active' if still_paid else 'awaiting_payment'
+  with conn() as c:c.execute("UPDATE global_applicant_intakes SET monitoring_status=?,admin_approved_at=?,status='approved',updated_at=? WHERE id=?",(next_monitoring,now(),now(),applicant_id))
+ with conn() as c:
+  c.execute("UPDATE global_matches SET status='pending_review',reviewed_at='',notified_at='' WHERE applicant_id=? AND status='withdrawn' AND EXISTS (SELECT 1 FROM global_applicant_intakes a WHERE a.id=global_matches.applicant_id AND a.status='approved' AND a.monitoring_status='active' AND a.monitoring_ends_at>? AND (a.pathway='employment' OR (a.pathway IN ('study','scholarship') AND a.payment_state='confirmed')))",(applicant_id,now()))
  global_audit('applicant_approved_for_service','applicant',applicant_id,row['pathway'])
+ session['global_admin_flash']='Applicant approved. Study and scholarship profiles move to payment review before matching.' if row['pathway'] in ('study','scholarship') else 'Applicant approved for employment matching.'
+ global_run_matching()
  return redirect('/admin/global-opportunities#applicants')
 
 
@@ -4911,12 +5012,13 @@ def global_feed_is_due(feed, now_dt=None):
  except Exception:
   return True
 
-def global_run_feed_sources():
+def global_run_feed_sources(force=False,feed_ids=None):
  with conn() as c:feeds=[dict(r) for r in c.execute('SELECT * FROM global_feed_sources WHERE active=1 ORDER BY id').fetchall()]
+ if feed_ids is not None:feeds=[feed for feed in feeds if feed['id'] in feed_ids]
  imported=checked=errors=0
  current_dt=datetime.now(timezone.utc)
  for feed in feeds:
-  if not global_feed_is_due(feed,current_dt):continue
+  if not force and not global_feed_is_due(feed,current_dt):continue
   checked+=1; stamp=now(); count=0; err=''; http_status=200
   try:
    entries,http_status=global_fetch_feed(feed)
@@ -4953,7 +5055,7 @@ def global_run_matching():
  if not flags.get('plans_active') and not flags.get('employment_active'):return 0
  stamp=now(); created=0
  with conn() as c:
-  applicants=[dict(r) for r in c.execute("SELECT * FROM global_applicant_intakes WHERE monitoring_status='active' AND monitoring_ends_at>? AND (payment_state='confirmed' OR pathway='employment')",(stamp,)).fetchall()]
+  applicants=[dict(r) for r in c.execute("SELECT * FROM global_applicant_intakes WHERE status='approved' AND monitoring_status='active' AND monitoring_ends_at>? AND (payment_state='confirmed' OR pathway='employment')",(stamp,)).fetchall()]
   offers=[dict(r) for r in c.execute("SELECT * FROM global_opportunities WHERE status='verified' AND (deadline='' OR deadline IS NULL OR date(deadline)>=date('now'))").fetchall()]
   for applicant in applicants:
    if applicant.get('pathway') in ('study','scholarship') and (not flags.get('study_active') or not flags.get('plans_active')):continue
@@ -4961,16 +5063,8 @@ def global_run_matching():
    for offer in offers:
     score,reason,budget_fit,net_cost,budget_basis=global_match_score(applicant,offer)
     if score<60:continue
-    cur=c.execute("INSERT OR IGNORE INTO global_matches(applicant_id,opportunity_id,match_score,match_reason,budget_fit,net_cost_kes,budget_basis,status,created_at,reviewed_at,notified_at) VALUES(?,?,?,?,?,?,?, 'released',?,?,?)",(applicant['id'],offer['id'],score,reason,budget_fit,net_cost,budget_basis,stamp,stamp,stamp))
-    match_id=cur.lastrowid if cur.rowcount else None
+    cur=c.execute("INSERT OR IGNORE INTO global_matches(applicant_id,opportunity_id,match_score,match_reason,budget_fit,net_cost_kes,budget_basis,status,created_at,reviewed_at,notified_at) VALUES(?,?,?,?,?,?,?, 'pending_review',?,'','')",(applicant['id'],offer['id'],score,reason,budget_fit,net_cost,budget_basis,stamp))
     if cur.rowcount:created+=1
-    else:
-     existing=c.execute('SELECT id,status FROM global_matches WHERE applicant_id=? AND opportunity_id=?',(applicant['id'],offer['id'])).fetchone()
-     if existing and existing['status']=='pending_review':
-      match_id=existing['id']
-      c.execute("UPDATE global_matches SET status='released',reviewed_at=?,notified_at=? WHERE id=?",(stamp,stamp,match_id))
-    if match_id and not c.execute("SELECT 1 FROM global_notifications WHERE applicant_id=? AND match_id=? AND channel='dashboard' LIMIT 1",(applicant['id'],match_id)).fetchone():
-     c.execute("INSERT INTO global_notifications(applicant_id,match_id,channel,status,recipient,subject,detail,created_at) VALUES(?,?, 'dashboard','available',?,?,?,?)",(applicant['id'],match_id,applicant.get('email',''),'A potential opportunity match is ready',offer['title'],stamp))
    c.execute('UPDATE global_applicant_intakes SET last_match_check_at=? WHERE id=?',(stamp,applicant['id']))
  return created
 
@@ -4990,7 +5084,7 @@ def global_automation_tick(force=False,run_type='scheduled'):
  started=now(); checked=imported=matches=errors=expired=0
  with conn() as c:cur=c.execute("INSERT INTO global_engine_runs(run_type,status,started_at) VALUES(?,'running',?)",(run_type,started)); run_id=cur.lastrowid
  try:
-  checked,imported,errors=global_run_feed_sources(); expired=global_expire_opportunities(); matches=global_run_matching()
+  checked,imported,errors=global_run_feed_sources(force=(run_type=='manual_admin')); expired=global_expire_opportunities(); matches=global_run_matching()
   summary=f'{checked} sources checked; {imported} new draft items; {matches} potential matches; {expired} expired offers marked; {errors} source errors.'
   with conn() as c:c.execute("UPDATE global_engine_runs SET status='completed',feeds_checked=?,items_imported=?,matches_created=?,errors_count=?,summary=?,finished_at=? WHERE id=?",(checked,imported,matches,errors,summary,now(),run_id))
   global_audit('automation_engine_run','engine',run_id,summary)
@@ -5030,14 +5124,18 @@ def global_applicant_login():
 
 @app.get('/my-opportunities/dashboard')
 def global_applicant_dashboard():
+ global_enforce_match_review_queue()
  applicant=current_global_applicant()
  if not applicant:return redirect('/my-opportunities/login')
  try:applicant['countries']=json.loads(applicant.get('preferred_countries_json') or '[]')
  except Exception:applicant['countries']=[]
+ has_access=(applicant.get('status')=='approved' and applicant.get('monitoring_status')=='active'
+              and applicant.get('monitoring_ends_at','')>now()
+              and (applicant.get('pathway')=='employment' or applicant.get('payment_state')=='confirmed'))
  with conn() as c:
-  matches=[dict(r) for r in c.execute("SELECT m.*,o.title,o.country,o.opportunity_type,o.institution_or_employer,o.programme_or_role,o.eligibility_summary,o.deadline,o.official_url,o.summary,o.estimated_cost_kes,o.cost_basis,o.confirmed_funding_kes,o.funding_status FROM global_matches m JOIN global_opportunities o ON o.id=m.opportunity_id WHERE m.applicant_id=? AND m.status='released' ORDER BY m.match_score DESC,m.created_at DESC",(applicant['id'],)).fetchall()]
+  matches=[dict(r) for r in c.execute("SELECT m.*,o.title,o.country,o.opportunity_type,o.institution_or_employer,o.programme_or_role,o.eligibility_summary,o.deadline,o.official_url,o.summary,o.estimated_cost_kes,o.cost_basis,o.confirmed_funding_kes,o.funding_status FROM global_matches m JOIN global_opportunities o ON o.id=m.opportunity_id WHERE m.applicant_id=? AND m.status='released' AND o.status='verified' AND (o.deadline='' OR o.deadline IS NULL OR date(o.deadline)>=date('now'))",(applicant['id'],)).fetchall()] if has_access else []
   payments=[dict(r) for r in c.execute('SELECT * FROM global_payment_requests WHERE applicant_id=? ORDER BY id DESC LIMIT 8',(applicant['id'],)).fetchall()]
-  notifications=[dict(r) for r in c.execute('SELECT * FROM global_notifications WHERE applicant_id=? ORDER BY id DESC LIMIT 15',(applicant['id'],)).fetchall()]
+  notifications=[dict(r) for r in c.execute("SELECT n.* FROM global_notifications n LEFT JOIN global_matches m ON m.id=n.match_id WHERE n.applicant_id=? AND (n.match_id IS NULL OR m.status='released') ORDER BY n.id DESC LIMIT 15",(applicant['id'],)).fetchall()] if has_access else []
   applications=[dict(r) for r in c.execute('SELECT * FROM global_application_requests WHERE applicant_id=? ORDER BY id DESC',(applicant['id'],)).fetchall()]
   used_match_ids={r['match_id'] for r in applications}
   pending=c.execute("SELECT COUNT(*) FROM global_matches WHERE applicant_id=? AND status='pending_review'",(applicant['id'],)).fetchone()[0]
@@ -5062,6 +5160,7 @@ def global_applicant_update_countries():
 
 @app.post('/my-opportunities/matches/<int:match_id>/request')
 def global_applicant_request_application(match_id):
+ global_enforce_match_review_queue()
  applicant=current_global_applicant()
  if not applicant:return redirect('/my-opportunities/login')
  if not global_applicant_csrf_ok():return error_page('Session check failed','Reload your dashboard and try again.',403)
@@ -8026,13 +8125,12 @@ def public_market_insights():
   jobs_by_category=[dict(r) for r in c.execute("""SELECT j.category,COUNT(*) AS n FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) GROUP BY j.category ORDER BY n DESC""",(now(),)).fetchall()]
   tutors=c.execute("""SELECT COUNT(DISTINCT a.id) AS n,COUNT(ts.id) AS services,MIN(NULLIF(ts.hourly_rate_kes,0)) AS min_rate,MAX(NULLIF(ts.hourly_rate_kes,0)) AS max_rate FROM tutor_services ts JOIN workforce_accounts a ON a.id=ts.provider_account_id JOIN workforce_profiles p ON p.account_id=a.id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND tp.verification_status='approved'""").fetchone()
   specialist_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved'))""").fetchone()[0]
-  offers_count=c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified' AND (deadline='' OR date(deadline)>=date('now'))").fetchone()[0]
- sample={'tutors':int(tutors['n'] or 0),'tutor_services':int(tutors['services'] or 0),'min_rate':tutors['min_rate'],'max_rate':tutors['max_rate'],'specialists':int(specialist_count or 0),'jobs':sum(int(x['n']) for x in jobs_by_category),'opportunities':int(offers_count or 0)}
- total=sample['tutors']+sample['specialists']+sample['jobs']+sample['opportunities']
+ sample={'tutors':int(tutors['n'] or 0),'tutor_services':int(tutors['services'] or 0),'min_rate':tutors['min_rate'],'max_rate':tutors['max_rate'],'specialists':int(specialist_count or 0),'jobs':sum(int(x['n']) for x in jobs_by_category)}
+ total=sample['tutors']+sample['specialists']+sample['jobs']
  title='Kenya Education, Teaching and Professional Opportunities: Live Platform Snapshot'
- description='A dated snapshot of currently approved teaching, employment, specialist and international opportunity listings published on KenyaSchools.'
- report_indexable=(sample['jobs']>=5 or sample['tutors']>=5 or sample['specialists']>=5 or sample['opportunities']>=5)
- result=render_workforce_seo_collection(kind='insights',title=title,description=description,canonical=current_site()+'/insights/kenya-education-market',items=[{'title':f"{x['category'].replace('_',' ').title()} vacancies",'url':current_site()+'/jobs/category/'+('education-support' if x['category']=='education_support' else x['category']),'summary':f"{x['n']} current reviewed listings"} for x in jobs_by_category]+[{'title':'Private teacher and tutor directory','url':current_site()+'/private-teachers','summary':f"{sample['tutors']} approved tutor profiles"},{'title':'Specialist hiring directory','url':current_site()+'/specialist-hiring','summary':f"{sample['specialists']} approved specialists"},{'title':'Verified opportunities abroad','url':current_site()+'/opportunities-abroad/listings','summary':f"{sample['opportunities']} current verified opportunities"}],keywords=['Kenya education employment data','teaching jobs Kenya report','private tutor availability Kenya','specialist professionals Kenya'],related=[('Jobs in Kenya','/jobs'),('Private teachers','/private-teachers'),('Specialist hiring','/specialist-hiring'),('Opportunities abroad','/opportunities-abroad')],as_of=datetime.now(timezone.utc).date().isoformat(),force_noindex=not report_indexable,metrics=[('Active teaching and ICT vacancies',sample['jobs']),('Approved private teacher profiles',sample['tutors']),('Approved specialist professionals',sample['specialists']),('Verified international opportunities',sample['opportunities']),('Published tutor services',sample['tutor_services'])]+([('Listed hourly rate range',f"KES {int(sample['min_rate']):,}–{int(sample['max_rate']):,}")] if sample['min_rate'] and sample['max_rate'] else []))
+ description='A dated snapshot of currently approved teaching, employment and specialist listings published on KenyaSchools.'
+ report_indexable=(sample['jobs']>=5 or sample['tutors']>=5 or sample['specialists']>=5)
+ result=render_workforce_seo_collection(kind='insights',title=title,description=description,canonical=current_site()+'/insights/kenya-education-market',items=[{'title':f"{x['category'].replace('_',' ').title()} vacancies",'url':current_site()+'/jobs/category/'+('education-support' if x['category']=='education_support' else x['category']),'summary':f"{x['n']} current reviewed listings"} for x in jobs_by_category]+[{'title':'Private teacher and tutor directory','url':current_site()+'/private-teachers','summary':f"{sample['tutors']} approved tutor profiles"},{'title':'Specialist hiring directory','url':current_site()+'/specialist-hiring','summary':f"{sample['specialists']} approved specialists"}],keywords=['Kenya education employment data','teaching jobs Kenya report','private tutor availability Kenya','specialist professionals Kenya'],related=[('Jobs in Kenya','/jobs'),('Private teachers','/private-teachers'),('Specialist hiring','/specialist-hiring'),('Opportunities abroad','/opportunities-abroad')],as_of=datetime.now(timezone.utc).date().isoformat(),force_noindex=not report_indexable,metrics=[('Active teaching and ICT vacancies',sample['jobs']),('Approved private teacher profiles',sample['tutors']),('Approved specialist professionals',sample['specialists']),('Published tutor services',sample['tutor_services'])]+([('Listed hourly rate range',f"KES {int(sample['min_rate']):,}–{int(sample['max_rate']):,}")] if sample['min_rate'] and sample['max_rate'] else []))
  # Keep the data snapshot visible on the report, while withholding indexing until a useful sample exists.
  return result
 
@@ -8057,7 +8155,10 @@ def sitemap():
     if count>=3:county_kind_pages.append(f'/{kind}-schools-in-{slugify(county)}')
   category_counts={r['category']:r['n'] for r in c.execute("SELECT category,COUNT(*) AS n FROM schools WHERE status='published' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) GROUP BY category",(t,)).fetchall()}
   international_count=c.execute("SELECT COUNT(*) FROM schools WHERE status='published' AND category='school' AND (expires_at='' OR expires_at IS NULL OR expires_at>?) AND (lower(levels) LIKE '%international%' OR lower(curriculum) LIKE '%international%' OR lower(name) LIKE '%international%')",(t,)).fetchone()[0]
-  fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/listings','/opportunities-abroad/map','/study-abroad-for-kenyans','/scholarships-for-kenyan-students','/study-abroad-courses','/study-abroad-universities','/international-opportunities-for-kenyans','/overseas-jobs-for-kenyans','/senior-schools-in-kenya','/grade-10-schools-in-kenya','/jobs']+[('/opportunities-abroad/'+d['slug']) for d in GLOBAL_DESTINATIONS]
+  fixed=['/','/schools','/shule-za-kenya','/map','/advertise','/about','/privacy','/contact','/help','/opportunities-abroad','/opportunities-abroad/map','/senior-schools-in-kenya','/grade-10-schools-in-kenya','/jobs']
+  available_destinations,global_available,_=global_public_availability()
+  fixed.extend('/opportunities-abroad/'+d['slug'] for d in available_destinations)
+  if global_available:fixed.append('/opportunities-abroad/global-multiple-destinations')
   live_jobs=[dict(r) for r in c.execute("""SELECT j.slug,j.updated_at FROM workforce_jobs j JOIN employer_profiles e ON e.account_id=j.employer_account_id JOIN workforce_accounts a ON a.id=j.employer_account_id WHERE j.status='published' AND j.payment_status='confirmed' AND e.verification_status='verified' AND a.account_status='active' AND (j.expires_at='' OR j.expires_at>?) AND (j.application_deadline='' OR j.application_deadline>=date('now')) ORDER BY j.id DESC""",(t,)).fetchall()]
   tutor_count=c.execute("""SELECT COUNT(DISTINCT p.account_id) FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active'""").fetchone()[0]
   live_tutors=[dict(r) for r in c.execute("""SELECT DISTINCT p.public_slug,p.updated_at FROM tutor_services ts JOIN workforce_profiles p ON p.account_id=ts.provider_account_id JOIN workforce_accounts a ON a.id=p.account_id JOIN teacher_profiles tp ON tp.account_id=a.id WHERE ts.status='published' AND p.review_status='approved' AND p.public_visible=1 AND tp.verification_status='approved' AND a.account_status='active' AND COALESCE(p.public_slug,'')<>'' ORDER BY p.public_slug""").fetchall()]
@@ -8129,9 +8230,7 @@ def sitemap():
    if item['group_slug'] in SPECIALIST_GROUP_BY_SLUG:fixed.append('/specialist-hiring/'+item['group_slug']+'/in/'+slugify(item['county']))
   specialist_county_totals=c.execute("""SELECT p.county,COUNT(DISTINCT p.account_id) AS n FROM workforce_profiles p JOIN workforce_accounts a ON a.id=p.account_id LEFT JOIN ict_profiles ip ON ip.account_id=a.id LEFT JOIN specialist_profiles sp ON sp.account_id=a.id WHERE a.account_status='active' AND p.public_visible=1 AND p.review_status='approved' AND COALESCE(p.county,'')<>'' AND ((a.role='ict_professional' AND ip.verification_status='approved') OR (a.role='education_professional' AND sp.verification_status='approved')) GROUP BY p.county HAVING COUNT(DISTINCT p.account_id)>=3""").fetchall()
   for item in specialist_county_totals:fixed.append('/specialist-hiring/county/'+slugify(item['county']))
-  for offer_type,slug in [('scholarship','scholarships'),('study','study'),('employment','overseas-jobs')]:
-   n=c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified' AND opportunity_type=? AND (deadline='' OR date(deadline)>=date('now'))",(offer_type,)).fetchone()[0]
-   if n>=3:fixed.append('/opportunities-abroad/type/'+slug)
+  # Individual opportunity records and type-specific inventory pages are private.
   if len(live_jobs)>=5 or tutor_count>=5 or specialist_count>=5 or c.execute("SELECT COUNT(*) FROM global_opportunities WHERE status='verified' AND (deadline='' OR date(deadline)>=date('now'))").fetchone()[0]>=5:
    fixed.append('/insights/kenya-education-market')
   fixed=list(dict.fromkeys(fixed))
@@ -8163,8 +8262,6 @@ def sitemap():
   lastmod=(r.get('updated_at') or '')[:10]
   lastmod_xml='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
   entries.append('<url><loc>'+xml_escape(page_url)+'</loc>'+lastmod_xml+image_xml+'</url>')
- for offer in public_global_offers():
-  entries.append('<url><loc>'+xml_escape(origin+'/global-opportunity/'+str(offer['id']))+'</loc>'+sitemap_lastmod_tag(offer.get('updated_at'))+'</url>')
  for job in live_jobs:
   job_url=origin+'/jobs/'+job['slug']; lastmod=(job.get('updated_at') or '')[:10]
   lm='<lastmod>'+xml_escape(lastmod)+'</lastmod>' if re.match(r'^\d{4}-\d{2}-\d{2}$',lastmod) else ''
@@ -8208,12 +8305,7 @@ def llms_txt():
   '## Study abroad, scholarships and overseas work information',
   '',
   f'- [Study and Work Abroad hub]({origin}/opportunities-abroad) — Kenya-focused destination guidance and private interest registration for people researching international education, scholarships and overseas work information.',
-  f'- [Study abroad for Kenyans]({origin}/study-abroad-for-kenyans) — applicant guidance for courses, university admission, funding and visas.',
-  f'- [Scholarships for Kenyan students]({origin}/scholarships-for-kenyan-students) — official scholarship discovery and funding resources.',
-  f'- [Study abroad courses]({origin}/study-abroad-courses) and [universities abroad]({origin}/study-abroad-universities) — course and institution search resources.',
-  f'- [International opportunities for Kenyans]({origin}/international-opportunities-for-kenyans) — study, scholarship, fellowship and internship discovery.',
-  f'- [Overseas jobs for Kenyans]({origin}/overseas-jobs-for-kenyans) — international vacancy and employer verification resources.',
-  f'- [Study abroad destination map]({origin}/opportunities-abroad/map) — country-level study destination reference map.',
+  f'- [Study abroad destination map]({origin}/opportunities-abroad/map) — destination-availability map showing only countries with verified opportunities.',
   f'- [Senior schools and Grade 10]({origin}/senior-schools-in-kenya) — national senior school discovery based on published records.',
   '',
   '## Related digital development services',
@@ -8223,28 +8315,31 @@ def llms_txt():
   'Kenya Schools is the education discovery directory. Portals by Toror is the related digital-development service site; links between the sites are provided for school owners and institutions seeking website or software services.',
   '',
   'This section is intended for Kenyan students, graduates, skilled applicants and families researching study abroad, international universities, scholarship opportunities and overseas employment information.',
-  'Destination guides currently cover the United Kingdom, United States, Canada, Australia, New Zealand, Ireland, South Africa, Germany, France, Italy and Türkiye.',
-  'Public opportunity listings are conditional: study and scholarship items appear only when the study-service authorisation control is active; overseas employment items appear only when the employment-service authorisation control is active. Every public listing is manually reviewed and should link to an official institution, scholarship provider, employer or government source.',
+  'Public destination pages are listed only while at least one current opportunity for that destination has passed administrator verification.',
+  'Public pages show destination-level availability only. Individual opportunity titles, eligibility details, deadlines and official application routes are private to applicants whose accounts have been approved and whose required access is active.',
   'Provider submissions and imported feed items are private drafts until reviewed. No admission, scholarship, employment offer, salary, work permit or visa outcome is guaranteed. An interest profile is not an application to a university, employer or immigration authority.',
   'For current course entry requirements, tuition, living costs, funding terms, deadlines, work eligibility and visa rules, confirm details with the relevant official institution, employer or government authority.',
   '',
   '## Main pages',
   '',
   f'- [Global Opportunities]({origin}/opportunities-abroad)',
-  f'- [Public verified listings]({origin}/opportunities-abroad/listings)',
+  f'- [Private applicant access]({origin}/opportunities-abroad/listings) — individual opportunity details are not published in the public directory.',
   f'- [Partner verification information]({origin}/opportunities-abroad/partner)',
   f'- [Privacy notice]({origin}/privacy)',
   '',
   '## Destination pages',
   '',
  ]
- for d in GLOBAL_DESTINATIONS:
+ available_destinations,global_available,_=global_public_availability()
+ for d in available_destinations:
   lines.append(f"- [{d['name']}]({origin}/opportunities-abroad/{d['slug']})")
- lines += ['', '## Current public opportunities', '']
- for offer in public_global_offers()[:100]:
-  lines.append(f"- [{offer['title']}]({origin}/global-opportunity/{offer['id']}) — {offer['opportunity_type']}, {offer['country']}; official application: {offer['official_url']}")
- if not public_global_offers():lines.append('- No public verified opportunities are currently listed.')
- lines += ['', '## Source and accuracy', '', 'Use the individual opportunity page and its official source link as the authority for requirements, fees, deadlines and application procedures. Treat destination guidance as general information, not immigration, legal or admissions advice.', '']
+ if global_available:lines.append(f'- [Multiple destinations]({origin}/opportunities-abroad/global-multiple-destinations)')
+ lines += ['', '## Destination availability', '']
+ for destination in available_destinations:
+  lines.append(f"- {destination['name']} — verified opportunities currently available.")
+ if global_available:lines.append('- Multiple destinations — verified opportunities currently available.')
+ if not available_destinations and not global_available:lines.append('- Availability is being updated as new opportunities pass review.')
+ lines += ['', '## Source and accuracy', '', 'Destination-level availability is a general discovery signal. Individual listings and official application details are shown only inside authorised applicant accounts. Confirm all current requirements and deadlines with the original provider.', '']
  response=app.response_class('\n'.join(lines),status=200,mimetype='text/plain')
  response.headers['Cache-Control']='public, max-age=900'
  return response

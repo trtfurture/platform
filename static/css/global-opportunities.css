@@ -133,3 +133,36 @@
 
 /* Collapsed official source links keep the applicant journey focused while preserving verification access. */
 .global-source-disclosure{border:1px solid var(--go-line);border-radius:11px;background:#fff;overflow:hidden}.global-source-disclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;color:var(--go-ink);cursor:pointer;font-size:12px;font-weight:850;list-style:none}.global-source-disclosure>summary::-webkit-details-marker{display:none}.global-source-disclosure>summary:after{content:'+';color:var(--go-muted);font-size:17px}.global-source-disclosure[open]>summary:after{content:'−'}.global-source-disclosure>summary span{margin-left:auto;color:var(--go-muted);font-size:10px;font-weight:650}.global-source-disclosure .global-resource-grid{padding:0 14px 14px}
+
+
+/* Interest registration: dark navy section panels with accessible form controls. */
+.global-form-card{padding:0;overflow:hidden;border:1px solid #173b65;border-radius:16px;background:#0b2342;color:#f4f7fc;box-shadow:0 14px 36px rgba(8,25,48,.18)}
+.global-form-section{padding:22px 22px;border-bottom:1px solid rgba(219,233,250,.17);background:#0b2342}
+.global-form-section:last-child{border-bottom:0}
+.global-form-section-title>span{background:#24466c;color:#f4d49e}
+.global-form-section-title strong{color:#fff}
+.global-form-section-title small{color:#c4d2e4}
+.global-form-card label{color:#e7eef8}
+.global-form-card input:not([type=checkbox]):not([type=radio]),.global-form-card select,.global-form-card textarea{border-color:#cad6e4;background:#fff;color:#12263f}
+.global-form-card input:focus,.global-form-card select:focus,.global-form-card textarea:focus{border-color:#74b5e8;box-shadow:0 0 0 3px rgba(116,181,232,.2)}
+.global-form-card input::placeholder,.global-form-card textarea::placeholder{color:#78899c}
+.global-form-card .global-country-check{border-color:#345577;background:#132f50;color:#f2f6fc}
+.global-country-check input,.global-consent input{accent-color:#8fc6f2}
+.global-plan-choice{background:#132f50;border:1px solid #345577}
+.global-plan-choice>strong{color:#fff}
+.global-plan-choice>small{color:#c2d2e6}
+.global-plan-choice-grid label>span{border-color:#456487;background:#1a3b61;color:#fff}
+.global-plan-choice-grid b{color:#d2deed}
+.global-plan-choice-grid strong{color:#fff}
+.global-plan-choice-grid small{color:#c4d4e8}
+.global-plan-choice-grid input:checked+span{border-color:#9ac9ec;background:#244d75;box-shadow:inset 0 0 0 1px #9ac9ec}
+.global-form-card .global-consent{color:#d7e2f0}
+.global-consent a{color:#9ed0f8}
+.global-form-footnote{color:#b9cbe0}
+.global-form-card .global-submit{background:#d5a75f;color:#132945;border:1px solid #e4bd7c}
+.global-form-card .global-submit:hover{background:#e3b971;color:#10223a}
+.global-availability-grid .global-country-card{position:relative}
+.global-availability-dot{display:inline-block;width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#3a9b70;box-shadow:0 0 0 4px rgba(58,155,112,.13)}
+.global-availability-state .global-availability-dot{margin:5px 8px 0 0}
+.global-admin-flash{margin:0 0 16px;padding:12px 15px;border:1px solid #a9c9e9;border-radius:9px;background:#edf6ff;color:#163d63;font-size:12px;font-weight:700}
+@media(max-width:680px){.global-form-card{padding:0}.global-form-section{padding:18px 15px}.global-plan-choice-grid{grid-template-columns:1fr}.global-form-card .global-consent{font-size:10px}}
