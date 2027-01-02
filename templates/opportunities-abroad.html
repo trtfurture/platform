@@ -6,32 +6,18 @@
       <div class="global-hero-copy">
         <span class="global-kicker">KENYA SCHOOLS · GLOBAL OPPORTUNITIES</span>
         <h1>Explore opportunities <em>beyond Kenya.</em></h1>
-        <p>See the destinations where current, verified international opportunities are available. Share your interests to be considered for relevant private access.</p>
+        <p>Explore study, scholarship and overseas work opportunities. Share your interests to be considered for relevant options.</p>
         <div class="global-hero-actions">
-          <a class="global-button global-button-light" href="/opportunities-abroad/apply">Register your interests <span aria-hidden="true">↗</span></a>
+          <a class="global-button global-button-navy" href="/opportunities-abroad/apply">Register your interests <span aria-hidden="true">↗</span></a>
           <a class="global-hero-secondary" href="/my-opportunities/login">Applicant sign in</a>
         </div>
       </div>
       <aside class="global-hero-panel global-hero-panel-compact" aria-label="Private applicant access">
         <div class="global-panel-top"><span>PRIVATE APPLICANT ACCESS</span><b>PROFILE REVIEW</b></div>
         <p>Register your interests first. Relevant opportunity details are shown privately after review and confirmed payment where applicable.</p>
-        <a class="global-button global-button-light global-panel-apply" href="/opportunities-abroad/apply">Start your profile <span>↗</span></a>
+        <a class="global-button global-button-navy global-panel-apply" href="/opportunities-abroad/apply">Start your profile <span>↗</span></a>
       </aside>
     </div>
-  </section>
-
-  <section class="container global-section global-destination-map-section" aria-labelledby="global-destinations-title">
-    <div class="global-section-heading"><div><span class="global-kicker">DESTINATION AVAILABILITY</span><h2 id="global-destinations-title">Where opportunities are available</h2><p>Only destinations with current opportunities that have passed review are shown here. Individual listings and application routes remain private.</p></div></div>
-    {% if availableDestinations or globalAvailable %}
-      <div class="global-country-grid global-availability-grid">
-        {% for destination in availableDestinations %}
-          <a class="global-country-card" href="/opportunities-abroad/{{ destination.slug }}"><span class="global-availability-dot" aria-hidden="true"></span><strong>{{ destination.name }}</strong><small>Opportunities available</small></a>
-        {% endfor %}
-        {% if globalAvailable %}<a class="global-country-card" href="/opportunities-abroad/global-multiple-destinations"><span class="global-availability-dot" aria-hidden="true"></span><strong>Multiple destinations</strong><small>Opportunities available</small></a>{% endif %}
-      </div>
-    {% else %}
-      <div class="global-empty-state"><span class="global-empty-mark">◎</span><div><strong>Destination availability is being updated.</strong><p>Verified opportunities will appear here when they are current and ready for applicant review. You can still register your interests so your profile is ready for suitable options.</p></div><a href="/opportunities-abroad/apply">Register interest ↗</a></div>
-    {% endif %}
   </section>
 
   <section class="container global-country-cta"><div><strong>Have a destination in mind?</strong><small>Tell us your interests, qualifications and preferred countries. Your profile is private.</small></div><a class="global-button global-button-dark" href="/opportunities-abroad/apply">Register your interests <span>↗</span></a></section>
